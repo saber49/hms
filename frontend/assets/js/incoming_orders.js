@@ -981,7 +981,7 @@ function beWizardBodyHtml(customerOpts, prefill = {}) {
                         <md-outlined-text-field type="text" maxlength="10" placeholder="TT.MM.JJJJ" class="form-control" id="wiz_range_bis" onkeydown="if (event.key === 'Enter') { event.preventDefault(); wizGenerateRange(); }"></md-outlined-text-field>
                     </div>
                     <md-filled-button onclick="wizGenerateRange()" style="--md-filled-button-container-color:var(--be-accent)"><md-icon slot="icon">event_repeat</md-icon>Zeitraum generieren</md-filled-button>
-                    <div class="be-vl-panel-info">Ohne gewählte Wochentage wird jeder Tag im Zeitraum erzeugt.</div>
+                    <div class="be-vl-panel-info">Ohne gewählte Wochentage wird jeder Tag im Zeitraum erzeugt (max. 366 Tage ab Beginn des Bestellmonats).</div>
                 </div>
                 <div class="be-vl-panel" data-panel="einzel">
                     <div class="be-vl-field">
@@ -1740,14 +1740,16 @@ function wizDateInOrder(iso) {
     const m = parseInt(document.getElementById('wiz_monat')?.value);
     const y = parseInt(document.getElementById('wiz_jahr')?.value);
     if (!m || !y || !iso) return true;
-    if (parseInt(iso.substring(5, 7)) === m && parseInt(iso.substring(0, 4)) === y) return true;
+    const start = Date.UTC(y, m - 1, 1);
+    const day = Date.parse(iso + 'T00:00:00Z');
+    if (Number.isFinite(day) && day >= start && day <= start + 365 * 86400000) return true;
     return !!(_beState.isEdit && window._wizStoredDates && window._wizStoredDates.has(iso));
 }
 
 function wizOrderMonthLabel() {
     const m = parseInt(document.getElementById('wiz_monat')?.value);
     const y = parseInt(document.getElementById('wiz_jahr')?.value);
-    return (m && y) ? `${MONTHS_DE[m]} ${y}` : 'Bestellmonat';
+    return (m && y) ? `${MONTHS_DE[m]} ${y} (max. 366 Tage ab Monatsbeginn)` : 'Bestellzeitraum';
 }
 
 function wizVorlageGuard() {
@@ -1927,7 +1929,7 @@ function wizGenerateRange() {
 
     wizSortAndRenumberDays();
 
-    if (outside) showToast(`${outside} Tag(e) außerhalb des Bestellmonats ${wizOrderMonthLabel()} übersprungen`, 'warning');
+    if (outside) showToast(`${outside} Tag(e) außerhalb des Bestellzeitraums ${wizOrderMonthLabel()} übersprungen`, 'warning');
     if (added === 0 && skipped === 0) {
         if (!outside) showToast('Keine passenden Tage im Zeitraum', 'error');
     } else if (added === 0) {
@@ -2196,7 +2198,7 @@ function wizSaveDayEdit(btnOrRow) {
     if (autoP !== null && !row._pauseTouched && (timesChanged || !row.dataset.pauseOverride)) pause = autoP;
     if (!datum) { showToast('Bitte ein gültiges Datum im Format TT.MM.JJJJ angeben', 'error'); return false; }
     if (datum !== row.dataset.datum && !wizDateInOrder(datum)) {
-        showToast(`${formatDate(datum)} liegt außerhalb des Bestellmonats ${wizOrderMonthLabel()}`, 'error');
+        showToast(`${formatDate(datum)} liegt außerhalb des Bestellzeitraums ${wizOrderMonthLabel()}`, 'error');
         return false;
     }
     if (!von || !bis) { showToast('Bitte Von- und Bis-Zeit angeben', 'error'); return false; }
@@ -2366,7 +2368,7 @@ async function wizAddSingleDay() {
         return;
     }
     if (!wizDateInOrder(dateStr)) {
-        showToast(`${formatDate(dateStr)} liegt außerhalb des Bestellmonats ${wizOrderMonthLabel()}`, 'error');
+        showToast(`${formatDate(dateStr)} liegt außerhalb des Bestellzeitraums ${wizOrderMonthLabel()}`, 'error');
         return;
     }
     const von = document.getElementById('wiz_shift_von').value;
@@ -2848,7 +2850,7 @@ function wizRenderDaysCal() {
         const addable = !_beCalReadOnly && wizDateInOrder(iso);
         const cls = ['be-cal-day', i % 7 >= 5 ? 'is-we' : '', iso === todayIso ? 'is-today' : '', list.length ? 'has-items' : '', !addable && !list.length && !_beCalReadOnly ? 'is-off' : ''].join(' ');
         const more = list.length > BE_CAL_DAY_MAX ? `<span class="be-cal-more">+${list.length - BE_CAL_DAY_MAX} weitere</span>` : '';
-        cells += `<div class="${cls}" ${list.length || addable ? `onclick="wizCalOpenDay('${iso}')" role="button" tabindex="0"` : ''} title="${list.length ? list.length + ' Schicht(en) — Details anzeigen' : (addable ? 'Schicht an diesem Tag hinzufügen' : (_beCalReadOnly ? '' : 'Außerhalb des Bestellmonats'))}">
+        cells += `<div class="${cls}" ${list.length || addable ? `onclick="wizCalOpenDay('${iso}')" role="button" tabindex="0"` : ''} title="${list.length ? list.length + ' Schicht(en) — Details anzeigen' : (addable ? 'Schicht an diesem Tag hinzufügen' : (_beCalReadOnly ? '' : 'Außerhalb des Bestellzeitraums'))}">
             <div class="be-cal-day-head"><span class="be-cal-num">${d}</span>${list.length ? `<span class="be-cal-count">${list.length}</span>` : (addable ? `<span class="be-cal-add">${beIcon('add', 'font-size:15px')}</span>` : '')}</div>
             <div class="be-cal-list">${list.slice(0, BE_CAL_DAY_MAX).map(_beCalChipHtml).join('')}${more}</div>
         </div>`;
@@ -3082,7 +3084,7 @@ function _beCalRenderPop() {
             ${wizDateInOrder(iso)
                 ? `<md-filled-button data-act="add"><md-icon slot="icon">add</md-icon>Schicht hinzufügen</md-filled-button>
             <span>Vorlage: ${escapeHtml(tVon)}–${escapeHtml(tBis)} · Pause ${tPause} Min</span>`
-                : `<span>${beIcon('block', 'font-size:15px;vertical-align:-3px')} Außerhalb des Bestellmonats ${escapeHtml(wizOrderMonthLabel())} — hier können keine neuen Schichten angelegt werden.</span>`}
+                : `<span>${beIcon('block', 'font-size:15px;vertical-align:-3px')} Außerhalb des Bestellzeitraums ${escapeHtml(wizOrderMonthLabel())} — hier können keine neuen Schichten angelegt werden.</span>`}
         </div>`}
     </div>`;
     const body = _beCalPop.querySelector('.be-cal-sheet-body');
@@ -3147,7 +3149,7 @@ async function _beCalSaveEdit(row, form) {
     const newDatum = wizParseDateInput(v('datum'));
     if (!newDatum) { showToast('Bitte ein gültiges Datum im Format TT.MM.JJJJ angeben', 'error'); return; }
     if (newDatum !== row.dataset.datum && !wizDateInOrder(newDatum)) {
-        showToast(`${formatDate(newDatum)} liegt außerhalb des Bestellmonats ${wizOrderMonthLabel()}`, 'error');
+        showToast(`${formatDate(newDatum)} liegt außerhalb des Bestellzeitraums ${wizOrderMonthLabel()}`, 'error');
         return;
     }
     const editBtn = row.querySelector('[onclick^="wizEditDay"]');
@@ -3951,23 +3953,20 @@ function wizRequireBeschreibung() { return wizRequireField('wiz_shift_beschreibu
 
 // Two shifts on one date (e.g. 06–18 + 18–06) are normal — only rows with
 // the same date, service AND start/end time are real duplicates.
-// Days outside the selected Bestellmonat are allowed (orders may span
-// months) but must be deliberate: warn for NEW dates outside the month.
+// Keep previously stored dates, but reject new dates outside the one-year
+// window anchored to the order month (same check as the API).
 async function wizConfirmOutOfMonth(tage, storedDates) {
-    // Days belong to the order month — the server refuses NEW days outside
-    // it (already stored ones of older multi-month orders stay valid).
     const monat = parseInt(document.getElementById('wiz_monat').value);
     const jahr = parseInt(document.getElementById('wiz_jahr').value);
     if (!monat || !jahr) return true;
     const outside = [...new Set(tage.map(t => t.datum).filter(d => {
         if (!d || (storedDates && storedDates.has(d))) return false;
-        return parseInt(d.substring(5, 7)) !== monat || parseInt(d.substring(0, 4)) !== jahr;
+        return !wizDateInOrder(d);
     }))].sort();
     if (!outside.length) return true;
-    const monthLabel = new Date(jahr, monat - 1, 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
-    await mdAlert('Folgende Tage liegen <strong>außerhalb des Bestellmonats ' + monthLabel + '</strong>:<br><br>&bull; ' +
-        outside.map(formatDate).join('<br>&bull; ') + '<br><br>Bitte diese Tage entfernen oder für den anderen Monat eine eigene Bestellung anlegen (Kopieren).',
-        'Tage außerhalb des Monats');
+    await mdAlert('Folgende Tage liegen <strong>außerhalb des Bestellzeitraums ' + wizOrderMonthLabel() + '</strong>:<br><br>&bull; ' +
+        outside.map(formatDate).join('<br>&bull; ') + '<br><br>Bitte Datum prüfen oder eine separate Bestellung anlegen.',
+        'Tage außerhalb des Bestellzeitraums');
     return false;
 }
 
