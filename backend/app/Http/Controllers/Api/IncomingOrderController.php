@@ -459,7 +459,7 @@ class IncomingOrderController extends Controller
         $fkError = $this->validateForeignKeys($data);
         if ($fkError) return $fkError;
 
-        // Days belong to the order month (Dispo, AB and billing group by it).
+        // Keep new days within a bounded period starting with the order month.
         if ($err = $this->monthError($data['tage'] ?? [], (int) $data['monat'], (int) $data['jahr'], [])) {
             return response()->json(['error' => $err], 400);
         }
@@ -781,8 +781,8 @@ class IncomingOrderController extends Controller
         $fkError = $this->validateForeignKeys($data);
         if ($fkError) return $fkError;
 
-        // NEW days must lie in the order month; days already stored outside
-        // it (older multi-month orders) stay valid.
+        // New days may extend into later months within one year of the
+        // order month. Keep previously stored dates, including legacy ones.
         $storedDates = DB::connection('tenant')->table('bestelleingang_tage')->where('eingang_id', $id)
             ->pluck('datum')->map(fn ($d) => substr((string) $d, 0, 10))->all();
         if ($err = $this->monthError($data['tage'] ?? [], (int) $data['monat'], (int) $data['jahr'], $storedDates)) {
@@ -1619,23 +1619,26 @@ class IncomingOrderController extends Controller
         ];
     }
 
-    /** Error text when payload days that are not yet stored fall outside monat/jahr, else null. */
+    /** Limit new days to a one-year window starting with the order month. */
     protected function monthError($tage, int $monat, int $jahr, array $storedDates): ?string
     {
-        if (!is_array($tage) || $monat < 1 || $jahr < 1) return null;
+        if (!is_array($tage) || $monat < 1 || $monat > 12 || $jahr < 1) return null;
+        $start = new \DateTimeImmutable(sprintf('%04d-%02d-01', $jahr, $monat));
+        $end = $start->modify('+365 days');
         $stored = array_flip($storedDates);
         $outside = [];
         foreach ($tage as $t) {
             $d = is_array($t) ? substr((string) ($t['datum'] ?? ''), 0, 10) : '';
             if ($d === '' || isset($stored[$d])) continue;
-            if ((int) substr($d, 5, 2) !== $monat || (int) substr($d, 0, 4) !== $jahr) $outside[$d] = true;
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $d);
+            if (!$date || $date->format('Y-m-d') !== $d || $date < $start || $date > $end) $outside[$d] = true;
         }
         if (!$outside) return null;
-        $list = array_map(fn ($d) => date('d.m.Y', strtotime($d)), array_keys($outside));
+        $list = array_map(fn ($d) => $d, array_keys($outside));
         sort($list);
-        return 'Folgende Tage liegen außerhalb des Bestellmonats ' . sprintf('%02d/%04d', $monat, $jahr) . ': '
+        return 'Neue Einsatztage müssen zwischen ' . $start->format('d.m.Y') . ' und ' . $end->format('d.m.Y') . ' liegen: '
             . implode(', ', array_slice($list, 0, 8)) . (count($list) > 8 ? ' …' : '')
-            . '. Bitte für einen anderen Monat eine eigene Bestellung anlegen (Kopieren).';
+            . '. Bitte Datum prüfen oder eine separate Bestellung anlegen.';
     }
 
     /** Optimistic lock: the client's loaded updated_at no longer matches. */
