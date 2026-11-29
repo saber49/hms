@@ -685,7 +685,6 @@ function beShowDispoStorno(eingangId) {
         </div>
     `;
     const footer = `
-        <md-text-button onclick="closeBeDialog()">Schließen</md-text-button>
         <md-filled-button onclick="closeBeDialog();viewIncomingOrder('${escapeHtml(item.eingang_id)}')" style="--md-filled-button-container-color:var(--be-accent)"><md-icon slot="icon">visibility</md-icon>Bestellung öffnen</md-filled-button>
     `;
     openBeDialog('Aus Dispo gelöschte Schichten', body, footer, true);
@@ -4310,7 +4309,6 @@ async function viewIncomingOrder(id) {
     `;
 
     const footer = `
-        <md-text-button onclick="closeBeDialog()">Schließen</md-text-button>
         ${order.bestell_id && beCanPlanung() ? `<md-outlined-button onclick="beOpenInPlanung({eingangId: window._beViewOrder.eingang_id, monat: window._beViewOrder.monat, jahr: window._beViewOrder.jahr})"><md-icon slot="icon">calendar_month</md-icon>In der Planung anzeigen</md-outlined-button>` : ''}
         <md-filled-button onclick="editIncomingOrder('${order.eingang_id}')" style="--md-filled-button-container-color:var(--be-accent)"><md-icon slot="icon">edit</md-icon>Bearbeiten</md-filled-button>
     `;
