@@ -190,7 +190,7 @@ header('Expires: 0');
     <link rel="stylesheet" href="assets/css/subcontractors.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/price_history.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/workers.css?v=20261117docui1">
-    <link rel="stylesheet" href="assets/css/absences.css?v=20261128abtoggle1">
+    <link rel="stylesheet" href="assets/css/absences.css?v=20261129abtoggle2">
     <link rel="stylesheet" href="assets/css/notifications.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/tasks.css?v=20261123wx1">
     <link rel="stylesheet" href="assets/css/monatsabschluss.css?v=20261126contrast1">

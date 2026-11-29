@@ -373,8 +373,8 @@ function abCalCardHtml(monthLabel, inner) {
                 <md-icon-button onclick="abCalNav(1)" title="Nächster Monat"><md-icon>chevron_right</md-icon></md-icon-button>
                 <md-outlined-button class="ab-cal-todaybtn" onclick="abCalToday()">Heute</md-outlined-button>
                 <div class="ab-cal-mode" role="tablist" aria-label="Kalenderansicht">
-                    <button type="button" role="tab" aria-selected="${_abCalMode === 'month' ? 'true' : 'false'}" class="${_abCalMode === 'month' ? 'active' : ''}" onclick="abCalSetMode('month')"><span class="material-symbols-outlined">calendar_view_month</span>Monat</button>
-                    <button type="button" role="tab" aria-selected="${_abCalMode === 'rows' ? 'true' : 'false'}" class="${_abCalMode === 'rows' ? 'active' : ''}" onclick="abCalSetMode('rows')"><span class="material-symbols-outlined">view_timeline</span>Mitarbeiter</button>
+                    <button type="button" role="tab" aria-selected="${_abCalMode === 'month' ? 'true' : 'false'}" class="${_abCalMode === 'month' ? 'active' : ''}" onclick="abCalSetMode('month')">Monat</button>
+                    <button type="button" role="tab" aria-selected="${_abCalMode === 'rows' ? 'true' : 'false'}" class="${_abCalMode === 'rows' ? 'active' : ''}" onclick="abCalSetMode('rows')">Mitarbeiter</button>
                 </div>
                 <div class="ab-cal-legend">
                     ${Object.values(AB_KATEGORIEN).map(k => `<span class="ab-legend-item"><span class="ab-legend-dot" style="--kat-color:${k.color}"></span>${k.label}</span>`).join('')}
