@@ -13,7 +13,7 @@ header('Expires: 0');
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Clood-X — System</title>
     <style>
-        #hmsBoot{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background: var(--md-sys-color-primary-container,#e3e9f7);color: var(--md-sys-color-on-primary-container,#17285b);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;transition:opacity .2s ease}
+        #hmsBoot{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background: var(--md-sys-color-surface,#f8fafc);color: var(--md-sys-color-on-surface,#1a1c1e);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;transition:opacity .2s ease}
         [data-theme="dark"] #hmsBoot{background: var(--md-sys-color-surface,#111318);color: var(--md-sys-color-on-surface,#e4e6eb)}
         #hmsBoot.hms-boot-done{opacity:0;pointer-events:none}
         .hms-boot-box{display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}
