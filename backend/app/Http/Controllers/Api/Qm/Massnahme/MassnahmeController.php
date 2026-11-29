@@ -57,16 +57,30 @@ class MassnahmeController extends Controller
     {
         $m = Qm::t('qm_massnahmen as m')->leftJoin('objekte as o', 'o.obj_id', '=', 'm.obj_id')->where('m.id', $id)->first(['m.*', 'o.objektname']);
         if (!$m || !$this->sichtbar($request->user(), $m)) return response()->json(['error' => 'Maßnahme nicht gefunden'], 404);
+        $u = $request->user();
         $users = Qm::userNames();
+        // Source and follow-up records are re-scoped independently: a legacy or
+        // moved link must never expose text of an object outside the user's scope.
         $quelle = null;
-        if ($m->quelle_typ === 'reklamation' && $m->quelle_id) $quelle = Qm::t('qm_reklamationen')->where('id', (int) $m->quelle_id)->first(['id', 'nr', 'text']);
-        if ($m->quelle_typ === 'wachbuch' && $m->quelle_id) $quelle = Qm::t('qm_wb_eintraege')->where('id', (int) $m->quelle_id)->first(['id', 'nr', 'art', 'text', 'zeit']);
+        if ($m->quelle_typ === 'reklamation' && $m->quelle_id) {
+            $q = Qm::t('qm_reklamationen')->where('id', (int) $m->quelle_id)->first(['id', 'nr', 'text', 'obj_id']);
+            if ($q) $quelle = QmScope::allowsObjekt($u, (string) $q->obj_id) ? $q : (object) ['id' => $q->id, 'nr' => $q->nr];
+        }
+        if ($m->quelle_typ === 'wachbuch' && $m->quelle_id) {
+            $q = Qm::t('qm_wb_eintraege')->where('id', (int) $m->quelle_id)->first(['id', 'nr', 'art', 'text', 'zeit', 'obj_id']);
+            if ($q) $quelle = QmScope::allowsObjekt($u, (string) $q->obj_id) ? $q : (object) ['id' => $q->id, 'nr' => $q->nr, 'art' => $q->art];
+        }
+        $folge = null;
+        if ($m->folge_id) {
+            $f = Qm::t('qm_massnahmen')->where('id', $m->folge_id)->first(['id', 'nr', 'titel', 'status', 'obj_id']);
+            if ($f) $folge = $this->sichtbar($u, $f) ? $f : (object) ['id' => $f->id, 'nr' => $f->nr, 'status' => $f->status];
+        }
         return response()->json($this->zeile($m, $users) + [
             'ursache' => $m->ursache, 'text' => $m->text, 'nachweis' => $m->nachweis,
             'erledigt_am' => $m->erledigt_am, 'erledigt_von' => $m->erledigt_von ? ($users[(int) $m->erledigt_von] ?? null) : null,
             'wirksamkeit_text' => $m->wirksamkeit_text, 'wirksamkeit_am' => $m->wirksamkeit_am,
             'wirksamkeit_von' => $m->wirksamkeit_von ? ($users[(int) $m->wirksamkeit_von] ?? null) : null,
-            'folge' => $m->folge_id ? Qm::t('qm_massnahmen')->where('id', $m->folge_id)->first(['id', 'nr', 'titel', 'status']) : null,
+            'folge' => $folge,
             'quelle' => $quelle,
             'verlauf' => Qm::verlauf('massnahme', $id),
         ]);
