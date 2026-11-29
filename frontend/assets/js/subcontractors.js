@@ -498,7 +498,6 @@ async function openSubModal(id = null) {
     const body = tabs + uebersichtTab + stammdatenTab + dokumenteTab + portalTab + mitarbeiterTab;
 
     const footer = `
-        <md-text-button onclick="closeSubDialog()">Abbrechen</md-text-button>
         <md-filled-button onclick="saveSub('${id || ''}')">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
     `;
     openSubDialog(id ? 'Nachunternehmer bearbeiten — ' + (sub.nu_id || '') : 'Neuer Nachunternehmer', body, footer, true);

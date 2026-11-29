@@ -619,7 +619,7 @@ document.addEventListener('click', () => {
 async function wkOpenExpiringDocs() {
     openWorkersDialog('Ablaufende Dokumente',
         `<div class="ph-loading" style="padding:30px;text-align:center;color:var(--wk-text-muted)">${wkSpinner()} Laden...</div>`,
-        '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+        '', true);
 
     let rows = [], renewals = [];
     try {
