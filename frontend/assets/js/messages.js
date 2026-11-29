@@ -10,6 +10,8 @@ let chatMessagePollInterval = null;
 let chatConvParticipants = [];   // other members of the open conversation (for @mentions)
 let chatConvIsGroup = false;
 let chatConvData = null;         // open conversation record (participants, created_by, …)
+let chatMessages = [];           // newest window of the open conversation (max. 50 initially)
+let chatLastMessageId = 0;       // incremental polling watermark
 
 function initChat() {
     updateChatBadge();
@@ -138,7 +140,9 @@ async function openConversation(convId) {
     const body = document.getElementById('chatPanelBody');
     body.innerHTML = '<div class="chat-loading"><md-circular-progress indeterminate class="ms-progress-sm"></md-circular-progress> Laden...</div>';
 
-    const messages = await apiGet(API.messages + '/messages?conversation_id=' + convId);
+    chatMessages = [];
+    chatLastMessageId = 0;
+    const messages = await apiGet(API.messages + '/messages?conversation_id=' + convId + '&limit=50');
 
     // Update title from conversation info
     const convs = await apiGet(API.messages + '/conversations');
@@ -160,7 +164,9 @@ async function openConversation(convId) {
         document.getElementById('chatPanelTitle').innerHTML = '<i class="material-symbols-outlined">forum</i> <span class="chat-title-text">Chat</span>';
     }
 
-    renderChatMessages(messages || [], true);
+    chatMessages = Array.isArray(messages) ? messages : [];
+    chatLastMessageId = chatMessages.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0);
+    renderChatMessages(chatMessages, true);
     updateChatBadge();
 
     // Start polling for new messages
@@ -193,15 +199,17 @@ function renderChatMessages(messages, scrollToBottom) {
             html += `<div class="chat-date-separator">${formatDate(msgDate)}</div>`;
             lastDate = msgDate;
         }
-        const isSent = m.sender_id == currentUserId;
+        const isSent = typeof m.is_me !== 'undefined' ? !!Number(m.is_me) : m.sender_id == currentUserId;
         const timeStr = d ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }) : '';
 
         let bubbleContent = '';
         if (m.image_path) {
-            bubbleContent += `<img src="${m.image_path}" class="chat-msg-image" onclick="window.open('${m.image_path}','_blank')" alt="Bild">`;
+            const imgUrl = m.image_url || m.image_path;
+            const safeImgUrl = escapeHtml(imgUrl);
+            bubbleContent += `<a href="${safeImgUrl}" target="_blank" rel="noopener"><img src="${safeImgUrl}" class="chat-msg-image" alt="Bild"></a>`;
         }
         if (m.message) {
-            bubbleContent = escapeHtml(m.message);
+            bubbleContent += escapeHtml(m.message);
             // Highlight '@Firstname' mentions of any conversation member.
             const names = chatConvParticipants
                 .map(p => (p.full_name || '').trim().split(/\s+/)[0])
@@ -259,8 +267,7 @@ async function sendChatImage() {
         });
         const result = await res.json();
         if (result.success) {
-            const msgs = await apiGet(API.messages + '/messages?conversation_id=' + chatCurrentConv);
-            renderChatMessages(msgs || [], true);
+            await pollMessages(chatCurrentConv, true);
         } else {
             showToast(result.error || 'Upload fehlgeschlagen', 'error');
         }
@@ -309,12 +316,24 @@ async function deleteChat() {
     }
 }
 
-async function pollMessages(convId) {
+function chatMergeMessages(incoming) {
+    if (!Array.isArray(incoming) || !incoming.length) return false;
+    const byId = new Map(chatMessages.map(m => [Number(m.id), m]));
+    incoming.forEach(m => byId.set(Number(m.id), m));
+    chatMessages = Array.from(byId.values()).sort((a, b) => Number(a.id) - Number(b.id));
+    chatLastMessageId = chatMessages.reduce((max, m) => Math.max(max, Number(m.id) || 0), chatLastMessageId);
+    return true;
+}
+
+async function pollMessages(convId, scrollToBottom) {
     if (!chatOpen || chatCurrentConv !== convId) return;
     try {
-        const messages = await apiGet(API.messages + '/messages?conversation_id=' + convId);
-        if (messages && chatCurrentConv === convId) {
-            renderChatMessages(messages, false);
+        const suffix = chatLastMessageId
+            ? '&after_id=' + encodeURIComponent(chatLastMessageId)
+            : '&limit=50';
+        const incoming = await apiGet(API.messages + '/messages?conversation_id=' + convId + suffix);
+        if (Array.isArray(incoming) && chatCurrentConv === convId && chatMergeMessages(incoming)) {
+            renderChatMessages(chatMessages, !!scrollToBottom);
         }
     } catch (e) { /* silent */ }
 }
@@ -332,8 +351,7 @@ async function sendChatMessage() {
     });
 
     if (result && result.success) {
-        const msgs2 = await apiGet(API.messages + '/messages?conversation_id=' + chatCurrentConv);
-        renderChatMessages(msgs2 || [], true);
+        await pollMessages(chatCurrentConv, true);
     } else {
         input.value = msg;   // restore so a failed send doesn't lose the text
         showToast('Nachricht konnte nicht gesendet werden', 'error');

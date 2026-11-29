@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Support\BereichScope;
+use App\Support\TenantUserResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -92,6 +93,9 @@ class WorkerMessageController extends Controller
         if (!$dienstNr || !$nachricht) {
             return response()->json(['error' => 'dienst_nr und nachricht erforderlich'], 400);
         }
+        if (mb_strlen($nachricht) > 2000) {
+            return response()->json(['error' => 'Nachricht zu lang (max. 2000 Zeichen)'], 422);
+        }
         if (!BereichScope::allowsWorker($request->user(), $dienstNr)) {
             return response()->json(['error' => 'Mitarbeiter nicht gefunden'], 404);
         }
@@ -100,10 +104,11 @@ class WorkerMessageController extends Controller
             'dienst_nr' => $dienstNr,
             'richtung' => 'admin',
             'nachricht' => $nachricht,
-            'admin_user_id' => null,
+            'admin_user_id' => TenantUserResolver::tenantUserId($request->user(), true),
         ]);
 
         $this->pushWorkerMessageNotification($dienstNr, $nachricht);
+        \App\Helpers\Realtime::changed('worker_messages', ['dienst_nr' => $dienstNr]);
 
         return response()->json(['success' => true, 'id' => $id], 201);
     }
@@ -144,12 +149,13 @@ class WorkerMessageController extends Controller
             'dienst_nr' => $dienstNr,
             'richtung' => 'admin',
             'nachricht' => $nachricht,
-            'admin_user_id' => null,
+            'admin_user_id' => TenantUserResolver::tenantUserId($request->user(), true),
             'datei_pfad' => $filePath,
             'datei_name' => $dateiName,
         ]);
 
         $this->pushWorkerMessageNotification($dienstNr, $nachricht . ' 📎');
+        \App\Helpers\Realtime::changed('worker_messages', ['dienst_nr' => $dienstNr]);
 
         return response()->json(['success' => true, 'id' => $id]);
     }

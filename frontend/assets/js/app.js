@@ -121,7 +121,6 @@ let _apiErrorCount = 0;
 document.addEventListener('DOMContentLoaded', () => {
     initNavigation();
     initModal();
-    setCurrentDate();
     // Keep --topbar-height in sync with the real topbar height: on tablets
     // the topbar wraps to two rows, and sticky day/month headers (Dispo)
     // offset from this variable — a stale 60px would leave a gap or overlap.
@@ -144,6 +143,9 @@ document.addEventListener('DOMContentLoaded', () => {
         updateIncomingBadge();
         initChat();
         updateWmBadge();
+        if (typeof hasPermission === 'function' && hasPermission('auftraege.nachrichten.view')) {
+            setInterval(() => { if (typeof updateWmBadge === 'function') updateWmBadge(); }, 60000);
+        }
     }, 150);
 
     // Browser / Android hardware BACK: loadPage() pushes `#page` into the
@@ -180,12 +182,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
-function setCurrentDate() {
-    const now = new Date();
-    document.getElementById('currentDate').textContent = now.toLocaleDateString('de-DE', {
-        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-    });
-}
 
 // ============================================
 // NAVIGATION + PERMISSION GATING
@@ -1380,6 +1376,15 @@ function renderProfileTab(ctx, c) {
         </div>
 
         <div class="acc-section">
+            <div class="acc-section-header"><i class="material-symbols-outlined">contrast</i> Erscheinungsbild</div>
+            <div class="account-detail-row">
+                <span class="account-label"><i class="material-symbols-outlined">dark_mode</i> Dunkles Design</span>
+                <md-switch id="profileThemeSwitch" ${document.documentElement.getAttribute('data-theme') === 'dark' ? 'selected' : ''} onchange="setTheme(this.selected ? 'dark' : 'light')" aria-label="Dunkles Design"></md-switch>
+            </div>
+            <div class="md-typescale-body-small" style="color:var(--md-sys-color-on-surface-variant);margin-top:6px">Die Auswahl wird auf diesem Gerät gespeichert.</div>
+        </div>
+
+        <div class="acc-section">
             <div class="acc-section-header"><i class="material-symbols-outlined">vpn_key</i> Passwort ändern</div>
             <div class="acc-grid acc-grid-3">
                 <div class="form-group">
@@ -2396,13 +2401,20 @@ function applyTheme(theme) {
         btn.innerHTML = theme === 'dark' ? '<i class="material-symbols-outlined">light_mode</i>' : '<i class="material-symbols-outlined">dark_mode</i>';
         btn.title = theme === 'dark' ? 'Helles Design' : 'Dunkles Design';
     }
+    const profileSwitch = document.getElementById('profileThemeSwitch');
+    if (profileSwitch) profileSwitch.selected = theme === 'dark';
 }
 window.applyTheme = applyTheme;
 
+function setTheme(theme) {
+    if (theme !== 'light' && theme !== 'dark') return;
+    localStorage.setItem('hms_theme', theme);
+    applyTheme(theme);
+}
+window.setTheme = setTheme;
+
 function toggleTheme() {
-    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    localStorage.setItem('hms_theme', next);
-    applyTheme(next);
+    setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
 }
 window.toggleTheme = toggleTheme;
 

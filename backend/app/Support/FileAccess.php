@@ -69,6 +69,19 @@ class FileAccess
             $nu = $row('nu_dokumente', 'dateipfad', 'nu_id');
             return $nu !== null && $can('stammdaten.nu.view') && BereichScope::allowsNu($user, (string) $nu);
         }
+        // Internal office-chat images are private to their conversation.
+        // The signed URL is only a transport token; participation is checked
+        // again here whenever a new link is requested.
+        if (str_starts_with($path, 'uploads/chat/')) {
+            $message = $db->table('chat_messages')->where('image_path', $path)->first(['conversation_id']);
+            if (!$message) return false;
+            $tenantUserId = TenantUserResolver::tenantUserId($user, false);
+            return $tenantUserId !== null && $db->table('chat_participants')
+                ->where('conversation_id', $message->conversation_id)
+                ->where('user_id', $tenantUserId)
+                ->exists();
+        }
+
         // Worker message attachments (Stundennachweise, documents, photos).
         $nr = $row('mitarbeiter_nachrichten', 'datei_pfad', 'dienst_nr');
         if ($nr !== null) return $can('auftraege.nachrichten.view') && BereichScope::allowsWorker($user, (string) $nr);

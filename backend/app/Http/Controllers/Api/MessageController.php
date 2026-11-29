@@ -6,7 +6,8 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
+use App\Support\FileAccess;
+use App\Support\TenantUserResolver;
 
 class MessageController extends Controller
 {
@@ -54,8 +55,8 @@ class MessageController extends Controller
     public function messages(Request $request)
     {
         $userId = $this->getTenantUserId($request);
-        $convId = $request->query('conversation_id');
-        if (!$convId) return response()->json(['error' => 'conversation_id erforderlich'], 400);
+        $convId = (int) $request->query('conversation_id');
+        if ($convId <= 0) return response()->json(['error' => 'conversation_id erforderlich'], 400);
 
         $participant = DB::connection('tenant')->table('chat_participants')
             ->where('conversation_id', $convId)->where('user_id', $userId)->first();
@@ -65,13 +66,32 @@ class MessageController extends Controller
             ->where('conversation_id', $convId)->where('user_id', $userId)
             ->update(['last_read_at' => now()]);
 
-        $msgs = DB::connection('tenant')
+        // Bounded sync: opening a conversation returns the newest 50 rows;
+        // polling passes after_id and receives only genuinely new rows.
+        $limit = min(100, max(1, (int) $request->query('limit', 50)));
+        $afterId = (int) $request->query('after_id', 0);
+        $beforeId = (int) $request->query('before_id', 0);
+
+        $query = DB::connection('tenant')
             ->table('chat_messages as m')
             ->join('users as u', 'u.id', '=', 'm.sender_id')
             ->where('m.conversation_id', $convId)
-            ->select('m.id', 'm.conversation_id', 'm.sender_id', 'm.message', 'm.image_path', 'm.created_at', 'u.full_name as sender_name')
-            ->orderBy('m.id')
-            ->get();
+            ->select('m.id', 'm.conversation_id', 'm.sender_id', 'm.message', 'm.image_path', 'm.created_at', 'u.full_name as sender_name');
+
+        if ($afterId > 0) {
+            $msgs = $query->where('m.id', '>', $afterId)->orderBy('m.id')->limit(100)->get();
+        } elseif ($beforeId > 0) {
+            $msgs = $query->where('m.id', '<', $beforeId)->orderByDesc('m.id')->limit($limit)->get()->reverse()->values();
+        } else {
+            $msgs = $query->orderByDesc('m.id')->limit($limit)->get()->reverse()->values();
+        }
+
+        $msgs->each(function ($m) use ($userId) {
+            $m->is_me = (int) $m->sender_id === (int) $userId;
+            if (!empty($m->image_path)) {
+                $m->image_url = FileAccess::signedUrl((string) $m->image_path);
+            }
+        });
 
         return response()->json($msgs);
     }
@@ -79,10 +99,11 @@ class MessageController extends Controller
     public function send(Request $request)
     {
         $userId = $this->getTenantUserId($request);
-        $convId = $request->input('conversation_id');
-        $message = trim($request->input('message', ''));
+        $convId = (int) $request->input('conversation_id');
+        $message = trim((string) $request->input('message', ''));
 
-        if (!$convId || !$message) return response()->json(['error' => 'conversation_id und message erforderlich'], 400);
+        if ($convId <= 0 || !$message) return response()->json(['error' => 'conversation_id und message erforderlich'], 400);
+        if (mb_strlen($message) > 5000) return response()->json(['error' => 'Nachricht zu lang (max. 5000 Zeichen)'], 422);
 
         // Only participants may post into a conversation — otherwise any
         // authenticated tenant user could write into arbitrary chats by
@@ -104,7 +125,7 @@ class MessageController extends Controller
 
         $this->notifyMentions((int) $convId, $userId, $message);
 
-        \App\Helpers\Realtime::changed('chat');
+        $this->broadcastChatChange((int) $convId);
         return response()->json(['success' => true, 'message_id' => $id]);
     }
 
@@ -171,13 +192,20 @@ class MessageController extends Controller
     public function create(Request $request)
     {
         $userId = $this->getTenantUserId($request);
-        $title = trim($request->input('title', ''));
-        $participantIds = $request->input('participants', []);
-        $firstMessage = trim($request->input('message', ''));
+        $title = trim((string) $request->input('title', ''));
+        $participantIds = array_values(array_unique(array_filter(array_map('intval', (array) $request->input('participants', [])))));
+        $firstMessage = trim((string) $request->input('message', ''));
 
         if (empty($participantIds)) return response()->json(['error' => 'Mindestens ein Teilnehmer erforderlich'], 400);
+        if (mb_strlen($firstMessage) > 5000) return response()->json(['error' => 'Nachricht zu lang (max. 5000 Zeichen)'], 422);
 
-        if (!in_array($userId, $participantIds)) $participantIds[] = $userId;
+        if (!in_array($userId, $participantIds, true)) $participantIds[] = $userId;
+        $validIds = DB::connection('tenant')->table('users')
+            ->whereIn('id', $participantIds)->where('aktiv', 1)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        sort($validIds);
+        $expected = $participantIds;
+        sort($expected);
+        if ($validIds !== $expected) return response()->json(['error' => 'Ungültige oder inaktive Teilnehmer'], 422);
 
         DB::connection('tenant')->beginTransaction();
         try {
@@ -203,7 +231,7 @@ class MessageController extends Controller
             }
 
             DB::connection('tenant')->commit();
-            \App\Helpers\Realtime::changed('chat');
+            $this->broadcastChatChange((int) $convId);
             return response()->json(['success' => true, 'conversation_id' => $convId], 201);
         } catch (\Exception $e) {
             DB::connection('tenant')->rollBack();
@@ -219,10 +247,10 @@ class MessageController extends Controller
     public function addMembers(Request $request)
     {
         $userId = $this->getTenantUserId($request);
-        $convId = $request->input('conversation_id');
+        $convId = (int) $request->input('conversation_id');
         $newIds = array_values(array_unique(array_filter(array_map('intval', (array) $request->input('participants', [])))));
 
-        if (!$convId || empty($newIds)) {
+        if ($convId <= 0 || empty($newIds)) {
             return response()->json(['error' => 'conversation_id und participants erforderlich'], 400);
         }
 
@@ -248,6 +276,7 @@ class MessageController extends Controller
         }
 
         DB::connection('tenant')->table('chat_conversations')->where('id', $convId)->update(['updated_at' => now()]);
+        if ($added > 0) $this->broadcastChatChange((int) $convId);
 
         return response()->json(['success' => true, 'added' => $added]);
     }
@@ -274,8 +303,8 @@ class MessageController extends Controller
         $userId = $this->getTenantUserId($request);
         if (!$userId) return response()->json(['error' => 'Kein Chat-Profil für dieses Konto gefunden'], 403);
 
-        $convId = $request->input('conversation_id');
-        if (!$convId) return response()->json(['error' => 'conversation_id erforderlich'], 400);
+        $convId = (int) $request->input('conversation_id');
+        if ($convId <= 0) return response()->json(['error' => 'conversation_id erforderlich'], 400);
 
         // Only a participant of this conversation may delete it — otherwise
         // any authenticated tenant user could delete arbitrary conversations
@@ -287,38 +316,50 @@ class MessageController extends Controller
         $conv = DB::connection('tenant')->table('chat_conversations')->where('id', $convId)->first();
         if (!$conv) return response()->json(['error' => 'Chat nicht gefunden'], 404);
 
-        $memberCount = DB::connection('tenant')->table('chat_participants')
-            ->where('conversation_id', $convId)->count();
+        $memberIds = DB::connection('tenant')->table('chat_participants')
+            ->where('conversation_id', $convId)->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+        $memberCount = count($memberIds);
 
         // Group chats (3+ members) may only be deleted by their creator.
         // Other members "leave" instead — the group stays alive for the rest.
         if ($memberCount > 2 && (int) $conv->created_by !== (int) $userId) {
             DB::connection('tenant')->table('chat_participants')
                 ->where('conversation_id', $convId)->where('user_id', $userId)->delete();
+            $this->broadcastChatChange((int) $convId, $memberIds);
             return response()->json(['success' => true, 'left' => true]);
         }
 
         DB::connection('tenant')->table('chat_conversations')->where('id', $convId)->delete();
-        \App\Helpers\Realtime::changed('chat');
+        $this->broadcastChatChange((int) $convId, $memberIds);
         return response()->json(['success' => true]);
     }
 
     public function uploadImage(Request $request)
     {
         $userId = $this->getTenantUserId($request);
-        $convId = $request->input('conversation_id');
-        if (!$convId) return response()->json(['error' => 'conversation_id erforderlich'], 400);
+        $convId = (int) $request->input('conversation_id');
+        if ($convId <= 0) return response()->json(['error' => 'conversation_id erforderlich'], 400);
 
-        $request->validate(['image' => 'required|image|max:5120']);
+        // Same write guard as send(): a conversation id must never be enough
+        // to inject content into somebody else's chat.
+        $participant = DB::connection('tenant')->table('chat_participants')
+            ->where('conversation_id', $convId)->where('user_id', $userId)->first();
+        if (!$participant) return response()->json(['error' => 'Kein Zugriff'], 403);
+
+        $request->validate(['image' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120']);
 
         $file = $request->file('image');
-        $ext = $file->getClientOriginalExtension();
-        $filename = 'chat_' . $convId . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension());
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            return response()->json(['error' => 'Nur JPG, PNG und WEBP sind erlaubt'], 422);
+        }
+        $filename = 'chat_' . $convId . '_' . time() . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
         $filepath = 'uploads/chat/' . $filename;
 
-        $file->storeAs('uploads/chat', $filename, 'public');
+        $caption = trim((string) $request->input('message', ''));
+        if (mb_strlen($caption) > 1000) return response()->json(['error' => 'Bildunterschrift zu lang'], 422);
 
-        $caption = trim($request->input('message', ''));
+        $file->storeAs('uploads/chat', $filename, 'public');
 
         $id = DB::connection('tenant')->table('chat_messages')->insertGetId([
             'conversation_id' => $convId,
@@ -328,13 +369,24 @@ class MessageController extends Controller
         ]);
 
         DB::connection('tenant')->table('chat_conversations')->where('id', $convId)->update(['updated_at' => now()]);
+        DB::connection('tenant')->table('chat_participants')
+            ->where('conversation_id', $convId)->where('user_id', $userId)
+            ->update(['last_read_at' => now()]);
+        if ($caption) $this->notifyMentions((int) $convId, $userId, $caption);
+        $this->broadcastChatChange((int) $convId);
 
-        return response()->json(['success' => true, 'message_id' => $id, 'image_path' => $filepath]);
+        return response()->json([
+            'success' => true,
+            'message_id' => $id,
+            'image_path' => $filepath,
+            'image_url' => FileAccess::signedUrl($filepath),
+        ]);
     }
 
     public function users(Request $request)
     {
         $userId = $this->getTenantUserId($request);
+        if (!$userId) return response()->json(['error' => 'Kein Chat-Profil für dieses Konto gefunden'], 403);
 
         // Only list tenant users that actually have a live central account
         // for this tenant. This prevents orphan rows in tenant.users
@@ -371,47 +423,24 @@ class MessageController extends Controller
 
     protected function getTenantUserId(Request $request): ?int
     {
-        $central = $request->user();
-        if (!$central) return null;
-
-        // Resolve the matching tenant.users row for the authenticated
-        // central account. Match by username first (common case), and
-        // fall back to full_name so legacy/owner rows still resolve
-        // (the owner row is seeded as username='admin' regardless of
-        // the central account name). tenant.users has no email column.
-        $row = DB::connection('tenant')->table('users')
-            ->where(function ($q) use ($central) {
-                $q->where('username', $central->name)
-                  ->orWhere('full_name', $central->full_name);
-            })
-            ->where('aktiv', 1)
-            ->select('id')
-            ->first();
-        if ($row) return (int) $row->id;
-
-        // Active central account without its tenant.users mirror (e.g. an
-        // owner account whose seeded row was renamed to another person):
-        // create the mirror once — the same row UserController::store writes
-        // for every new user. Without it every chat call failed and the old
-        // 401 made the frontend log the user out.
-        if (empty($central->aktiv) || str_starts_with((string) $central->name, 'deleted_')) return null;
-        $username = trim((string) $central->name);
-        if ($username === '') return null;
-        $taken = DB::connection('tenant')->table('users')->where('username', $username)->first();
-        if ($taken) {
-            // Username exists but inactive / different person — never hijack it.
-            return null;
-        }
-        $isAdmin = !empty($central->is_owner) || in_array($central->role ?? '', ['tenant_admin', 'super_admin'], true);
-        $id = DB::connection('tenant')->table('users')->insertGetId([
-            'username'      => $username,
-            'password_hash' => password_hash(bin2hex(random_bytes(24)), PASSWORD_BCRYPT), // tenant.users is not used for login
-            'full_name'     => trim((string) ($central->full_name ?? '')) !== '' ? $central->full_name : $username,
-            'role'          => $isAdmin ? 'admin' : 'viewer',
-            'aktiv'         => 1,
-            'created_at'    => now(),
-        ]);
-        Log::info('Chat: created missing tenant.users mirror', ['central_user_id' => $central->id, 'tenant_user_id' => $id]);
-        return (int) $id;
+        return TenantUserResolver::tenantUserId($request->user(), true);
     }
+
+    /** Targeted chat refresh signal for current/former participants only. */
+    protected function broadcastChatChange(int $convId, array $tenantUserIds = []): void
+    {
+        try {
+            if (!$tenantUserIds) {
+                $tenantUserIds = DB::connection('tenant')->table('chat_participants')
+                    ->where('conversation_id', $convId)->pluck('user_id')->map(fn ($id) => (int) $id)->all();
+            }
+            $tenantId = \App\Services\TenantService::current()->id ?? null;
+            if (!$tenantId || !$tenantUserIds) return;
+            $centralIds = TenantUserResolver::centralIdsForTenantUserIds((int) $tenantId, $tenantUserIds);
+            \App\Helpers\Realtime::changedForUsers($centralIds, 'chat', ['conversation_id' => $convId]);
+        } catch (\Throwable $e) {
+            Log::debug('chat realtime fanout failed', ['conv' => $convId, 'error' => $e->getMessage()]);
+        }
+    }
+
 }

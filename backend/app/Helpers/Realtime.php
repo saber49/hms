@@ -4,6 +4,7 @@ namespace App\Helpers;
 
 use App\Events\AdminNotificationCreated;
 use App\Events\TenantDataChanged;
+use App\Events\UserDataChanged;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -39,6 +40,18 @@ class Realtime
             broadcast(new TenantDataChanged((int) $tenantId, $area, $hint));
         } catch (\Throwable $e) {
             Log::debug('Realtime::changed skipped', ['area' => $area, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Signal selected central users only (point-to-point data refreshes). */
+    public static function changedForUsers(array $userIds, string $area, array $hint = []): void
+    {
+        foreach (array_values(array_unique(array_filter(array_map('intval', $userIds)))) as $userId) {
+            try {
+                broadcast(new UserDataChanged($userId, $area, $hint));
+            } catch (\Throwable $e) {
+                Log::debug('Realtime::changedForUsers skipped', ['area' => $area, 'user' => $userId, 'error' => $e->getMessage()]);
+            }
         }
     }
 }

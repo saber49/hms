@@ -729,8 +729,8 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureEmailVerified::cla
     });
     Route::middleware('permission:auftraege.nachrichten.send')->group(function () {
         Route::get('/worker-messages/workers', [WorkerMessageController::class, 'workers']);
-        Route::post('/worker-messages/reply', [WorkerMessageController::class, 'reply']);
-        Route::post('/worker-messages/send-document', [WorkerMessageController::class, 'sendDocument']);
+        Route::post('/worker-messages/reply', [WorkerMessageController::class, 'reply'])->middleware('throttle:60,1');
+        Route::post('/worker-messages/send-document', [WorkerMessageController::class, 'sendDocument'])->middleware('throttle:20,1');
 
         // Office → worker WebRTC voice calls (signaling only; media is P2P
         // or via the self-hosted coturn relay on this server).
@@ -821,12 +821,12 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureEmailVerified::cla
     // Chat Messages
     Route::get('/messages/conversations', [MessageController::class, 'conversations']);
     Route::get('/messages/messages', [MessageController::class, 'messages']);
-    Route::post('/messages/send', [MessageController::class, 'send']);
-    Route::post('/messages/create', [MessageController::class, 'create']);
-    Route::post('/messages/add-members', [MessageController::class, 'addMembers']);
+    Route::post('/messages/send', [MessageController::class, 'send'])->middleware('throttle:60,1');
+    Route::post('/messages/create', [MessageController::class, 'create'])->middleware('throttle:20,1');
+    Route::post('/messages/add-members', [MessageController::class, 'addMembers'])->middleware('throttle:30,1');
     Route::get('/messages/unread', [MessageController::class, 'unread']);
-    Route::post('/messages/delete', [MessageController::class, 'deleteConversation']);
-    Route::post('/messages/upload-image', [MessageController::class, 'uploadImage']);
+    Route::post('/messages/delete', [MessageController::class, 'deleteConversation'])->middleware('throttle:30,1');
+    Route::post('/messages/upload-image', [MessageController::class, 'uploadImage'])->middleware('throttle:15,1');
     Route::get('/messages/users', [MessageController::class, 'users']);
 
     // Disposition — NU positions (subcontractor lineup for shifts)
@@ -898,7 +898,7 @@ Route::middleware(['worker.auth', 'tenant.boundary'])->prefix('worker-app')->gro
     Route::delete('/absences', [WorkerAppAbsenceController::class, 'destroy']);
     Route::get('/messages', [WorkerAppMessageController::class, 'index']);
     Route::get('/messages/unread-count', [WorkerAppMessageController::class, 'unreadCount']);
-    Route::post('/messages', [WorkerAppMessageController::class, 'store']);
+    Route::post('/messages', [WorkerAppMessageController::class, 'store'])->middleware('throttle:30,1');
     Route::get('/messages/photo-context', [\App\Http\Controllers\Api\WorkerAppPhotoController::class, 'context']);
     Route::post('/messages/photo', [\App\Http\Controllers\Api\WorkerAppPhotoController::class, 'store'])->middleware('throttle:30,1');
     // Schichtbörse (worker side) — temporarily disabled, see comment above.

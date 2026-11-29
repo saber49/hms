@@ -105,7 +105,8 @@
 
         if (user.id) {
             state.echo.private('user.' + user.id)
-                .listen('.notification.created', onNotification);
+                .listen('.notification.created', onNotification)
+                .listen('.data.changed', (e) => fire(e && e.area, e && e.hint));
         }
         if (tenant.id) {
             state.echo.private('tenant.' + tenant.id)

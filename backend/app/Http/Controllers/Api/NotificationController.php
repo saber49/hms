@@ -41,7 +41,9 @@ class NotificationController extends Controller
         $canEingang = $user->hasPermission('auftraege.eingang.view')
                    || $user->hasPermission('auftraege.eingang.edit');
         $canMitarbeiter = $user->hasPermission('stammdaten.mitarbeiter.view')
-                       || $user->hasPermission('stammdaten.mitarbeiter.edit');
+                       || $user->hasPermission('stammdaten.mitarbeiter.edit')
+                       || $user->hasPermission('auftraege.nachrichten.view')
+                       || $user->hasPermission('auftraege.nachrichten.send');
 
         $dispoTypes   = ['dispo.unplanned', 'dispo.nu.rejected', 'dispo.late_clockin', 'eingang.order.deleted'];
         $eingangTypes = ['dispo.einsatz.deleted'];

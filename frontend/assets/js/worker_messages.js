@@ -211,6 +211,17 @@ function wmStartChat(dienstNr) {
 // Poll the inbox every 8s while the inbox view is active. New messages from
 // any worker will bubble that thread to the top because the backend always
 // orders by `MAX(created_at) DESC`.
+async function refreshWmInbox() {
+    const data = await apiGet(API.worker_messages + '/inbox');
+    if (!data || !data.threads) return;
+    _wmAllThreads = data.threads;
+    const list = document.getElementById('wmThreadList');
+    if (list) list.innerHTML = wmRenderThreadList(_wmAllThreads, _wmSearchQuery);
+    const totalEl = document.getElementById('wmUnreadTotal');
+    if (totalEl) totalEl.textContent = data.total_unread > 0 ? data.total_unread + ' ungelesen' : '';
+    updateWmBadge();
+}
+
 function startWmInboxPoll() {
     stopWmInboxPoll();
     _wmInboxPollTimer = setInterval(async () => {
@@ -218,14 +229,7 @@ function startWmInboxPoll() {
             stopWmInboxPoll();
             return;
         }
-        const data = await apiGet(API.worker_messages + '/inbox');
-        if (!data || !data.threads) return;
-        _wmAllThreads = data.threads;
-        const list = document.getElementById('wmThreadList');
-        if (list) list.innerHTML = wmRenderThreadList(_wmAllThreads, _wmSearchQuery);
-        const totalEl = document.getElementById('wmUnreadTotal');
-        if (totalEl) totalEl.textContent = data.total_unread > 0 ? data.total_unread + ' ungelesen' : '';
-        updateWmBadge();
+        refreshWmInbox();
     }, 8000);
 }
 
@@ -350,15 +354,22 @@ async function sendWmReply() {
     }
 }
 
+async function refreshWmOpenThread() {
+    if (!wmCurrentThread) return;
+    const data = await apiGet(API.worker_messages + '/thread?dienst_nr=' + wmCurrentThread);
+    if (data && data.nachrichten && data.nachrichten.length) {
+        const el = document.getElementById('wmChatMessages');
+        if (!el) return;
+        el.innerHTML = data.nachrichten.map(m => wmBubble(m)).join('');
+        wmScrollBottom();
+    }
+}
+
 function startWmPoll() {
     stopWmPoll();
     wmPollTimer = setInterval(async () => {
         if (!wmCurrentThread || currentPage !== 'worker_messages') { stopWmPoll(); return; }
-        const data = await apiGet(API.worker_messages + '/thread?dienst_nr=' + wmCurrentThread);
-        if (data && data.nachrichten && data.nachrichten.length) {
-            document.getElementById('wmChatMessages').innerHTML = data.nachrichten.map(m => wmBubble(m)).join('');
-            wmScrollBottom();
-        }
+        refreshWmOpenThread();
     }, 8000);
 }
 
@@ -379,4 +390,19 @@ async function updateWmBadge() {
             }
         }
     } catch(e) {}
+}
+
+/* Realtime office refresh: worker → office messages update the sidebar
+   badge immediately; an open inbox/thread refreshes without waiting for
+   the fallback poll. realtime.js loads before this module. */
+if (window.HMSRealtime) {
+    HMSRealtime.on('worker_messages', () => {
+        try {
+            updateWmBadge();
+            if (typeof currentPage !== 'undefined' && currentPage === 'worker_messages') {
+                if (wmCurrentThread) refreshWmOpenThread();
+                else refreshWmInbox();
+            }
+        } catch (e) { /* best-effort realtime layer */ }
+    });
 }

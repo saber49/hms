@@ -80,6 +80,29 @@ class WorkerAppMessageController extends Controller
             'created_at' => now(),
         ]);
 
+        // Incoming worker mail must reach the office with the same strength as
+        // office → worker mail: bell + office push + a realtime sidebar refresh.
+        try {
+            $worker = DB::connection('tenant')->table('mitarbeiter')
+                ->where('dienst_nr', $dienstNr)
+                ->first(['vorname', 'name']);
+            $workerName = trim(($worker->vorname ?? '') . ' ' . ($worker->name ?? '')) ?: $dienstNr;
+            $tenantId = \App\Services\TenantService::current()->id ?? null;
+            if ($tenantId) {
+                \App\Helpers\NotificationDispatcher::notifyMitarbeiterManagers(
+                    (int) $tenantId,
+                    'worker.message',
+                    'Neue Nachricht von ' . $workerName,
+                    mb_strimwidth($nachricht, 0, 180, '…'),
+                    '#worker_messages',
+                    ['dienst_nr' => $dienstNr, 'worker_name' => $workerName]
+                );
+            }
+            \App\Helpers\Realtime::changed('worker_messages', ['dienst_nr' => $dienstNr]);
+        } catch (\Throwable $e) {
+            \Log::warning('worker message office notify failed: ' . $e->getMessage());
+        }
+
         return response()->json(['success' => true, 'id' => $id], 201);
     }
 

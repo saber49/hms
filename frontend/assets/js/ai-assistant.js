@@ -74,6 +74,14 @@
     let userKey = '';
     let pendingAttachments = []; // [{ name, mime, size, dataUrl }] awaiting Send
 
+    // The launcher lives in the topbar (index.php). Expose a small imperative
+    // API before DOMContentLoaded so the button never depends on widget timing.
+    window.HMSAiAssistant = {
+        toggle: function () { toggle(); },
+        open: function () { open(); },
+        close: function () { close(); },
+    };
+
     document.addEventListener('DOMContentLoaded', initAi);
 
     // ----------------------------------------------------------
@@ -83,13 +91,6 @@
         if (!getAuthToken()) return;
         purgeLegacyAnonBucket();
         userKey = readUserKey();
-
-        const launcher = document.createElement('button');
-        launcher.className = 'ai-launcher';
-        launcher.id = 'aiLauncher';
-        launcher.title = 'KI-Assistent öffnen';
-        launcher.innerHTML = '<i class="material-symbols-outlined">smart_toy</i><span class="ai-launcher-dot"></span>';
-        document.body.appendChild(launcher);
 
         const panel = document.createElement('div');
         panel.className = 'ai-panel';
@@ -120,7 +121,6 @@
         document.body.appendChild(panel);
 
         // Bindings
-        launcher.addEventListener('click', toggle);
         panel.querySelector('#aiClose').addEventListener('click', close);
         panel.querySelector('#aiExpand').addEventListener('click', toggleExpand);
         // Restore the user's preferred size (persists across sessions).
@@ -150,12 +150,16 @@
     // ----------------------------------------------------------
     function toggle() { isOpen ? close() : open(); }
     function open() {
-        document.getElementById('aiPanel').classList.add('open');
+        const panel = document.getElementById('aiPanel');
+        if (!panel) return;
+        panel.classList.add('open');
         isOpen = true;
-        setTimeout(() => document.getElementById('aiInput').focus(), 150);
+        setTimeout(() => document.getElementById('aiInput')?.focus(), 150);
     }
     function close() {
-        document.getElementById('aiPanel').classList.remove('open');
+        const panel = document.getElementById('aiPanel');
+        if (!panel) return;
+        panel.classList.remove('open');
         isOpen = false;
     }
     function toggleExpand() {

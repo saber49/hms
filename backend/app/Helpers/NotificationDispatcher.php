@@ -78,6 +78,12 @@ class NotificationDispatcher
             'group' => 'Kommunikation',
             'aud'   => 'all',
         ],
+        'worker.message' => [
+            'label' => 'Neue MA-Nachricht',
+            'desc'  => 'Ein Mitarbeiter hat dem Büro eine Nachricht gesendet.',
+            'group' => 'Kommunikation',
+            'aud'   => 'mitarbeiter',
+        ],
         'worker.absence' => [
             'label' => 'Abwesenheiten & Krankmeldungen',
             'desc'  => 'Mitarbeiter reichen Urlaubs- oder Abwesenheitsanträge ein, ändern sie oder melden sich krank.',
@@ -256,6 +262,8 @@ class NotificationDispatcher
             if ($u->is_owner
                 || $u->hasPermission('stammdaten.mitarbeiter.view')
                 || $u->hasPermission('stammdaten.mitarbeiter.edit')
+                || $u->hasPermission('auftraege.nachrichten.view')
+                || $u->hasPermission('auftraege.nachrichten.send')
             ) {
                 $out[] = $u;
             }

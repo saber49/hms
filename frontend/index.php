@@ -387,9 +387,8 @@ header('Expires: 0');
             </button>
             <h1 class="page-title" id="pageTitle">Übersicht</h1>
             <div class="topbar-right">
-                <span class="current-date" id="currentDate"></span>
-                <button class="topbar-icon-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Dunkles Design">
-                    <i class="material-symbols-outlined">dark_mode</i>
+                <button class="topbar-icon-btn" id="aiToggleBtn" onclick="if(window.HMSAiAssistant)HMSAiAssistant.toggle()" title="KI-Assistent" aria-label="KI-Assistent öffnen">
+                    <i class="material-symbols-outlined">smart_toy</i>
                 </button>
                 <button class="topbar-icon-btn" id="chatToggleBtn" onclick="toggleChatPanel()" title="Nachrichten">
                     <i class="material-symbols-outlined">forum</i>
@@ -801,17 +800,17 @@ header('Expires: 0');
         });
     </script>
     <script defer src="assets/js/dom-morph.js?v=20261117md3l"></script>
-    <script defer src="assets/js/app.js?v=20261129sweep1"></script>
+    <script defer src="assets/js/app.js?v=20261129chatfix1"></script>
     <script defer src="assets/js/ui-components.js?v=20261117md3l"></script>
     <script defer src="assets/js/dashboard.js?v=20261129sweep1"></script>
     <script defer src="assets/js/incoming_orders.js?v=20261129sweep1"></script>
-    <script defer src="assets/js/messages.js?v=20261117md3l"></script>
-    <script defer src="assets/js/worker_messages.js?v=20261129sweep1"></script>
-    <script defer src="assets/js/notifications.js?v=20261117md3l"></script>
+    <script defer src="assets/js/realtime.js?v=20261129chatfix1"></script>
+    <script defer src="assets/js/messages.js?v=20261129chatfix1"></script>
+    <script defer src="assets/js/worker_messages.js?v=20261129chatfix1"></script>
+    <script defer src="assets/js/notifications.js?v=20261129chatfix1"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/pusher-js@8/dist/web/pusher.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/laravel-echo@1/dist/echo.iife.js"></script>
-    <script defer src="assets/js/realtime.js?v=20261117md3l"></script>
     <script defer src="assets/js/call.js?v=20261117md3l"></script>
-    <script defer src="assets/js/ai-assistant.js?v=20261117md3l"></script>
+    <script defer src="assets/js/ai-assistant.js?v=20261129chatfix1"></script>
 </body>
 </html>
