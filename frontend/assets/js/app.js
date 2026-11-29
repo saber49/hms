@@ -634,7 +634,7 @@ const PAGE_MODULE_SCRIPTS = {
         'assets/js/controlling.js?v=20261117md3l'
     ],
     workers: ['assets/js/workers.js?v=20261125dochistory1'],
-    absences: ['assets/js/absences.js?v=20261117md3l'],
+    absences: ['assets/js/absences.js?v=20261128abtoggle1'],
     users: ['assets/js/users.js?v=20261117md3l'],
     pdf_design: ['assets/js/pdf_design.js?v=20261117md3l'],
     company_documents: ['assets/js/company_documents.js?v=20261123security1'],
