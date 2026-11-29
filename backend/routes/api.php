@@ -614,17 +614,17 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureEmailVerified::cla
     Route::get('/users/me',           [UserController::class, 'me']);
     Route::get('/users/permissions',  [UserController::class, 'permissions']);
 
-    // Reads: gated by `users.manage` but NOT throttled. Throttling reads
-    // caused a flaky UX where rapid F5 refreshes hit the limit and the
+    // Reads: users.view (users.manage implies it), without a write throttle.
+    // Throttling reads caused a flaky UX where rapid F5 refreshes hit the limit and the
     // user list returned `{"message":"Too Many Attempts."}` instead of an
     // array, so the page silently rendered empty (looked like the new user
     // disappeared at random).
-    Route::middleware('permission:users.manage')->group(function () {
+    Route::middleware('permission:users.view|users.manage')->group(function () {
         Route::get('/users',           [UserController::class, 'index']);
         Route::get('/users/{id}',      [UserController::class, 'show'])->whereNumber('id');
     });
 
-    // Mutations: same permission gate PLUS a 30/min throttle. This is the
+    // Mutations: users.manage PLUS a 30/min throttle. This is the
     // anti-abuse boundary — no legitimate admin workflow needs to create,
     // edit, or delete users faster than once every 2 seconds on average.
     Route::middleware(['permission:users.manage', 'throttle:30,1'])->group(function () {

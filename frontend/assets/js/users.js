@@ -1,7 +1,7 @@
 /* ============================================
    Clood-X — Benutzerverwaltung Module
    Backend: /api/users, /api/users/permissions
-   Requires: users.manage permission (server-enforced)
+   Reads: users.view; writes: users.manage (server-enforced)
    ============================================ */
 
 const USERS = {
@@ -11,6 +11,7 @@ const USERS = {
         registry: null,        // { groups, presets } — fetched on first open
         roleLabels: {},        // key -> label map (built-ins + custom roles)
         customRoles: [],        // [{key,label,permissions,...}] for this tenant
+        roleRecords: [],
     },
     api: API.users || (API_BASE + '/users'),
 };
@@ -27,6 +28,9 @@ const ROLES_API = (typeof API_BASE !== 'undefined' ? API_BASE : '') + '/roles';
 function _isOwner(u)         { return !!u.is_owner; }
 function _hasManagePerm()     {
     return typeof hasPermission === 'function' && hasPermission('users.manage');
+}
+function _hasViewPerm() {
+    return _hasManagePerm() || (typeof hasPermission === 'function' && hasPermission('users.view'));
 }
 function _initials(name) {
     if (!name) return '?';
@@ -248,7 +252,7 @@ const _ROLE_INFO = {
 async function renderUsers() {
     const content = document.getElementById('content');
 
-    if (!_hasManagePerm()) {
+    if (!_hasViewPerm()) {
         content.innerHTML = `
           <div class="no-access">
             ${_ms('lock')}
@@ -294,14 +298,14 @@ function paintUsersPage() {
           <h2>${_ms('shield_person')} Benutzerverwaltung</h2>
           <div class="sub">Verwalten Sie Benutzer und ihre Berechtigungen für Ihr Unternehmen.</div>
         </div>
-        <div class="users-topbar-right">
+        ${_hasManagePerm() ? `<div class="users-topbar-right">
           <md-outlined-button onclick="openRolesModal()">
             <md-icon slot="icon">manage_accounts</md-icon>Rollen verwalten
           </md-outlined-button>
           <md-filled-button onclick="openUserModal()">
             <md-icon slot="icon">person_add</md-icon>Neuer Benutzer
           </md-filled-button>
-        </div>
+        </div>` : ''}
       </div>
 
       <div class="users-stats">
@@ -417,7 +421,7 @@ function userCardHtml(u) {
     const inactiveClass = (u.aktiv == 1) ? '' : 'is-inactive';
 
     return `
-      <div data-mk="u${u.id}" class="user-card ${ownerClass} is-${role} ${inactiveClass}">
+      <div data-mk="u${u.id}" class="user-card ${ownerClass} is-${_escape(role)} ${inactiveClass}">
         ${_isOwner(u) ? '<div class="owner-ribbon">Inhaber</div>' : ''}
         <div class="user-card-head">
           <div class="user-avatar">${_escape(_initials(u.full_name || u.username))}</div>
@@ -425,17 +429,17 @@ function userCardHtml(u) {
             <div class="name">${_escape(u.full_name || u.username)}${isMe ? ' <span style="color:var(--gray-400);font-weight:400;font-size:0.78rem">(Sie)</span>' : ''}</div>
             <div class="email">${_escape(u.email || '–')}</div>
           </div>
-          <span class="role-chip r-${role}">${_roleLabel(role)}</span>
+          <span class="role-chip r-${_escape(role)}">${_escape(_roleLabel(role))}</span>
         </div>
         <dl class="user-card-body">
           <dt>Benutzername</dt><dd>${_escape(u.username)}</dd>
           <dt>Status</dt><dd>${u.aktiv == 1 ? '<span style="color:var(--success)">● Aktiv</span>' : '<span style="color:var(--gray-400)">○ Deaktiviert</span>'}</dd>
           <dt>Berechtigungen</dt><dd><span class="perms-mini"><span class="pcount">${permCount}</span> ${permCount === '∞' ? 'voll' : 'Zugriffe'}</span></dd>
-          <dt>Letzte Anmeldung</dt><dd>${_fmtDate(u.last_login)}</dd>
+          <dt>Letzte Anmeldung</dt><dd>${_escape(_fmtDate(u.last_login))}</dd>
         </dl>
         <div class="user-card-actions">
-          ${u.manageable === false
-            ? `<span class="manage-lock" title="Gleiche Rangstufe wie Sie — nur der Inhaber kann dieses Konto verwalten">${_ms('lock')}<em>Geschützt</em></span>`
+          ${!_hasManagePerm() || u.manageable === false
+            ? `<span class="manage-lock" title="Keine Verwaltungsberechtigung für dieses Konto">${_ms('lock')}<em>Geschützt</em></span>`
             : `
           <md-text-button onclick="openUserModal(${u.id})" title="Bearbeiten">
             <md-icon slot="icon">edit</md-icon>Bearbeiten
@@ -443,7 +447,7 @@ function userCardHtml(u) {
           <md-icon-button class="danger" onclick="deactivateUser(${u.id}, ${_isOwner(u) ? 'true' : 'false'})" title="${u.aktiv == 1 ? 'Deaktivieren' : 'Aktivieren'}" ${_isOwner(u) ? 'disabled' : ''}>
             <md-icon>${u.aktiv == 1 ? 'block' : 'check'}</md-icon>
           </md-icon-button>
-          <md-icon-button class="danger" onclick="deleteUser(${u.id}, '${_escape(u.username).replace(/'/g,"&#39;")}', ${_isOwner(u) ? 'true' : 'false'})" title="Löschen" ${_isOwner(u) ? 'disabled' : ''}>
+          <md-icon-button class="danger" onclick="deleteUser(${u.id})" title="Löschen" ${_isOwner(u) ? 'disabled' : ''}>
             <md-icon>delete</md-icon>
           </md-icon-button>`}
         </div>
@@ -453,10 +457,12 @@ function userCardHtml(u) {
 
 // ---------- Modal: New / Edit user ----------
 async function openUserModal(id = null) {
+    if (!_hasManagePerm()) return;
     let user = {};
     if (id) {
         user = await apiGet(USERS.api + '/' + id);
         if (user.error) { showToast(user.error, 'error'); return; }
+        if (user.manageable === false) { showToast('Dieses Konto ist geschützt.', 'error'); return; }
     }
 
     // Fetch permission registry (cached)
@@ -481,18 +487,22 @@ async function openUserModal(id = null) {
 
     const initialPerms = isOwner
         ? registry.presets.find(p => p.key === 'owner')?.permissions || []
-        : (user.permissions && user.permissions.length
+        : (Array.isArray(user.permissions)
             ? user.permissions
             : (registry.presets.find(p => p.key === currentRole)?.permissions || []));
     const _initialSet = new Set(initialPerms);
     const fullAccess = lockMost || currentRole === 'admin';
     const permGridHtml = _permMatrixHtml(registry.groups, fullAccess ? new Set((registry.groups || []).flatMap(g => g.items.map(i => i.key))) : _initialSet, 'perm-cb', fullAccess);
 
-    // Per-user Bereich restriction — only meaningful with more than one
-    // Bereich in the catalog (security-only companies have exactly one).
-    const _allowedBereicheSet = new Set((user.allowed_bereiche || []).map(s => String(s).toLowerCase()));
-    const _tenantBereiche = registry.bereiche || [];
-    const bereichSectionHtml = _tenantBereiche.length > 1 ? `
+    // Keep stored legacy scopes visible; a restricted creator defaults to
+    // their own scope even when the company has only one catalog entry.
+    const _selectedBereiche = id ? (user.allowed_bereiche || []) : (window.CURRENT_USER?.allowed_bereiche || []);
+    const _allowedBereicheSet = new Set(_selectedBereiche.map(s => String(s).toLowerCase()));
+    const _tenantBereiche = [...(registry.bereiche || [])];
+    _selectedBereiche.forEach(b => {
+        if (!_tenantBereiche.some(v => String(v).toLowerCase() === String(b).toLowerCase())) _tenantBereiche.push(b);
+    });
+    const bereichSectionHtml = _tenantBereiche.length ? `
       <section class="u-sec">
         <div class="u-sec-head">${_ms('layers')}<div><strong>Bereichs-Einschränkung</strong><small>Keine Auswahl = alle Bereiche sichtbar</small></div></div>
         <div class="bereich-chips">${_tenantBereiche.map(b => `
@@ -670,8 +680,9 @@ function _permImplies(cb) {
     const k = cb.value;
     const row = cb.closest('tr');
     if (!row) return;
-    if (k.endsWith('.edit') && cb.checked) {
-        const v = row.querySelector(`.perm-cb[value="${CSS.escape(k.slice(0, -5) + '.view')}"], .role-perm-cb[value="${CSS.escape(k.slice(0, -5) + '.view')}"]`);
+    if ((k.endsWith('.edit') || k.endsWith('.manage')) && cb.checked) {
+        const viewKey = k.replace(/\.(edit|manage)$/, '.view');
+        const v = row.querySelector(`.perm-cb[value="${CSS.escape(viewKey)}"], .role-perm-cb[value="${CSS.escape(viewKey)}"]`);
         if (v) v.checked = true;
     }
     if (k.endsWith('.view') && !cb.checked) {
@@ -694,6 +705,7 @@ function refreshPermCounter() {
 
 // ---------- Save ----------
 async function saveUser(id) {
+    if (!_hasManagePerm()) return;
     const role = document.getElementById('f_user_role')?.value || 'viewer';
     const data = {
         full_name: document.getElementById('f_user_fullname').value.trim(),
@@ -829,6 +841,7 @@ function _showTempPasswordDialog(tempPassword, email, emailQueued) {
 
 // ---------- Activate / deactivate ----------
 async function deactivateUser(id, isOwner = false) {
+    if (!_hasManagePerm()) return;
     if (isOwner) {
         showToast('Der Inhaber kann nicht deaktiviert werden.', 'error');
         return;
@@ -850,13 +863,16 @@ async function deactivateUser(id, isOwner = false) {
     else { showToast(result.error || 'Fehler', 'error'); }
 }
 
-async function deleteUser(id, username, isOwner = false) {
-    if (isOwner) {
+async function deleteUser(id) {
+    if (!_hasManagePerm()) return;
+    const user = USERS.state.all.find(u => Number(u.id) === Number(id));
+    if (!user) return;
+    if (_isOwner(user)) {
         showToast('Der Inhaber kann nicht gelöscht werden.', 'error');
         return;
     }
     if (!(await mdConfirm(
-        'Benutzer "' + _escape(username) + '" endgültig löschen?\n\nDer Benutzername und das Passwort werden unwiderruflich gelöscht. Der Benutzer kann sich danach nicht mehr anmelden.',
+        'Benutzer "' + _escape(user.username) + '" endgültig löschen?\n\nDer Benutzername und das Passwort werden unwiderruflich gelöscht. Der Benutzer kann sich danach nicht mehr anmelden.',
         { title: 'Benutzer löschen', confirmLabel: 'Löschen' }
     ))) return;
     const result = await apiDelete(USERS.api + '/' + id, { action: 'delete' });
@@ -871,8 +887,10 @@ async function deleteUser(id, username, isOwner = false) {
 
 // List view — shows all custom roles with edit/delete + a "Neue Rolle" button.
 async function openRolesModal() {
+    if (!_hasManagePerm()) return;
     const roles = await apiGet(ROLES_API);
     const list = Array.isArray(roles) ? roles : [];
+    USERS.state.roleRecords = list;
 
     const rowsHtml = list.length
         ? list.map(r => `
@@ -882,8 +900,8 @@ async function openRolesModal() {
                 <div style="font-size:0.8rem;color:var(--gray-500)">${r.permissions.length} Berechtigungen · ${r.user_count} Benutzer</div>
               </div>
               <div style="display:flex;gap:6px">
-                <md-icon-button title="Bearbeiten" onclick="openRoleEditor(${r.id})"><md-icon>edit</md-icon></md-icon-button>
-                <md-icon-button class="danger" title="Löschen" onclick="deleteRole(${r.id}, '${_escape(r.label).replace(/'/g,'&#39;')}', ${r.user_count})"><md-icon>delete</md-icon></md-icon-button>
+                <md-icon-button title="Bearbeiten" onclick="openRoleEditor(${r.id})" ${r.manageable === false ? 'disabled' : ''}><md-icon>edit</md-icon></md-icon-button>
+                <md-icon-button class="danger" title="Löschen" onclick="deleteRole(${r.id})" ${r.manageable === false ? 'disabled' : ''}><md-icon>delete</md-icon></md-icon-button>
               </div>
             </div>`).join('')
         : `<div class="users-empty" style="padding:24px">${_ms('sell')}<p>Noch keine eigenen Rollen.<br>Erstellen Sie eine, um Berechtigungen wiederverwendbar zu bündeln.</p></div>`;
@@ -912,6 +930,7 @@ function closeRolesAndRefresh() {
 
 // Create / edit a single custom role (label + permission picks).
 async function openRoleEditor(roleId) {
+    if (!_hasManagePerm()) return;
     if (!USERS.state.registry) {
         USERS.state.registry = await apiGet(API_BASE + '/users/permissions');
     }
@@ -921,6 +940,7 @@ async function openRoleEditor(roleId) {
     if (roleId) {
         const roles = await apiGet(ROLES_API);
         role = (Array.isArray(roles) ? roles : []).find(r => Number(r.id) === Number(roleId)) || role;
+        if (!role.id || role.manageable === false) { showToast('Diese Rolle ist geschützt.', 'error'); return; }
     }
     const sel = new Set(role.permissions || []);
 
@@ -960,6 +980,7 @@ function _refreshRolePermCounter() {
 }
 
 async function saveRole(id) {
+    if (!_hasManagePerm()) return;
     const label = String(document.getElementById('f_role_label')?.value ?? '').trim();
     if (!label) { showToast('Rollenname ist erforderlich', 'error'); return; }
     const permissions = _checkedBoxes('.role-perm-cb').map(cb => cb.value);
@@ -976,7 +997,12 @@ async function saveRole(id) {
     }
 }
 
-async function deleteRole(id, label, userCount) {
+async function deleteRole(id) {
+    if (!_hasManagePerm()) return;
+    const role = USERS.state.roleRecords.find(r => Number(r.id) === Number(id));
+    if (!role || role.manageable === false) return;
+    const label = role.label;
+    const userCount = role.user_count;
     const warn = userCount > 0
         ? `\n\n${userCount} Benutzer hat/haben diese Rolle. Sie behalten ihre aktuellen Berechtigungen (als individuelle Auswahl), verlieren aber die Rollen-Zuordnung.`
         : '';

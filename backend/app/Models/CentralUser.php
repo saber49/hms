@@ -39,9 +39,7 @@ class CentralUser extends Authenticatable implements FilamentUser
 
     /**
      * Per-instance memo for getEffectivePermissions(). Cleared automatically
-     * when the model is re-hydrated (Eloquent constructs a new instance per
-     * fetch) and reset by ::syncOriginal() on save, so this never returns
-     * stale data within a single request.
+     * when the model is re-hydrated or its attributes change.
      */
     private ?array $cachedEffectivePermissions = null;
 
@@ -97,21 +95,20 @@ class CentralUser extends Authenticatable implements FilamentUser
     {
         // Result is stable for the life of this hydrated model — every
         // permission check in a request hits the same instance, so caching
-        // here saves dozens of array_flip/intersect calls per request
-        // without any staleness risk (a refetch creates a new instance).
+        // here saves dozens of array_flip/intersect calls per request.
+        // Attribute setters and re-hydration invalidate it.
         if ($this->cachedEffectivePermissions !== null) {
             return $this->cachedEffectivePermissions;
         }
 
         $resolve = function (): array {
+            if (!$this->aktiv) {
+                return [];
+            }
+
             // Owners and super_admins always have everything — by design.
             if ($this->is_owner || $this->role === 'super_admin') {
                 return PermissionRegistry::all();
-            }
-
-            // Inactive users have zero permissions.
-            if (!$this->aktiv) {
-                return [];
             }
 
             $uiRole = $this->ui_role;
@@ -124,14 +121,13 @@ class CentralUser extends Authenticatable implements FilamentUser
                 if ($custom !== null) {
                     return PermissionRegistry::filterValid($custom);
                 }
-                // Role was deleted out from under the user → fall through to
-                // the explicit list / preset so they are never left dangling.
+                return []; // Missing roles must fail closed.
             }
 
             // Explicit allow-list takes precedence over role presets.
             $explicit = $this->permissions;
-            if (is_array($explicit) && !empty($explicit)) {
-                return PermissionRegistry::filterValid($explicit);
+            if ($explicit !== null) {
+                return is_array($explicit) ? PermissionRegistry::filterValid($explicit) : [];
             }
 
             // tenant_admin (without explicit overrides) keeps everything.
@@ -154,7 +150,7 @@ class CentralUser extends Authenticatable implements FilamentUser
             }
         }
         // Derived Vertrieb keys (section summary + admin-only settings).
-        $perms = PermissionRegistry::withDerived($perms, $this->isAdminLevel());
+        $perms = $this->aktiv ? PermissionRegistry::withDerived($perms, $this->isAdminLevel()) : [];
         return $this->cachedEffectivePermissions = $perms;
     }
 
@@ -174,6 +170,12 @@ class CentralUser extends Authenticatable implements FilamentUser
     {
         $this->cachedEffectivePermissions = null;
         return parent::setRawAttributes($attributes, $sync);
+    }
+
+    public function setAttribute($key, $value)
+    {
+        $this->cachedEffectivePermissions = null;
+        return parent::setAttribute($key, $value);
     }
 
     /**

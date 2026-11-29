@@ -10,6 +10,7 @@ use App\Models\TenantRole;
 use App\Support\BereichScope;
 use App\Support\PermissionRegistry;
 use App\Support\UserAuditLogger;
+use App\Support\UserAdministration;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -72,29 +73,19 @@ class UserController extends Controller
      */
     private function manageRank(string $uiRole): int
     {
-        return match ($uiRole) {
-            'owner'                => 100,
-            'admin'                => 90,
-            'manager'              => 70,
-            'dispo', 'buchhaltung' => 60,
-            'viewer', 'user'       => 40,
-            default                => 50, // tenant custom roles
-        };
+        return UserAdministration::rank($uiRole);
     }
 
     private function actorRank($actor): int
     {
         if (!$actor) return 0;
-        if ($actor->isOwner()) return 100;
-        $uiRole = $actor->ui_role ?: ($actor->role === 'tenant_admin' ? 'admin' : 'user');
-        return $this->manageRank($uiRole);
+        return $this->manageRank(UserAdministration::role($actor));
     }
 
     /** True when $actor may edit/deactivate/delete the given central row. */
     private function canManageTarget($actor, object $central): bool
     {
-        if ($actor && $actor->isOwner()) return true;
-        return $this->manageRank($this->centralRoleToUi($central)) < $this->actorRank($actor);
+        return UserAdministration::canManageUser($actor, $central);
     }
 
     /**
@@ -234,9 +225,9 @@ class UserController extends Controller
         $centrals = DB::connection('mysql')->table('central_users')
             ->where('tenant_id', $tenantId)
             ->whereRaw("name NOT LIKE 'deleted\\_%'")
-            ->select('id', 'name as username', 'email', 'full_name', 'role', 'ui_role',
+            ->select('id', 'tenant_id', 'name as username', 'email', 'full_name', 'role', 'ui_role',
                      'permissions', 'allowed_bereiche', 'is_owner',
-                     'aktiv', 'last_login', 'created_at', ...$this->qmRollenSelect())
+                     'aktiv', 'last_login', 'created_at', ...$this->accessModeSelect(), ...$this->qmRollenSelect())
             ->orderBy('is_owner', 'desc')
             ->orderBy('id')
             ->get();
@@ -248,6 +239,7 @@ class UserController extends Controller
             // his own card. The owner and higher ranks stay invisible.
             ->filter(fn ($u) => $this->canSeeTarget($actor, $u))
             ->map(function ($u) use ($actor) {
+                $manageable = $this->canManageTarget($actor, $u);
                 $u->role             = $this->centralRoleToUi($u);
                 $u->is_owner         = (bool) $u->is_owner;
                 $u->permissions      = $u->permissions ? PermissionRegistry::filterValid(json_decode($u->permissions, true) ?: []) : null;
@@ -258,7 +250,7 @@ class UserController extends Controller
                 // his rank (owner manages everyone). The UI hides the action
                 // buttons for cards flagged false; the same rule is enforced
                 // server-side in update()/destroy()/store().
-                $u->manageable       = $this->canManageTarget($actor, $u);
+                $u->manageable       = $manageable;
                 return $u;
             })
             ->values();
@@ -272,9 +264,9 @@ class UserController extends Controller
 
         $user = DB::connection('mysql')->table('central_users')
             ->where('tenant_id', $tenantId)->where('id', $id)
-            ->select('id', 'name as username', 'email', 'full_name', 'role', 'ui_role',
+            ->select('id', 'tenant_id', 'name as username', 'email', 'full_name', 'role', 'ui_role',
                      'permissions', 'allowed_bereiche', 'is_owner',
-                     'aktiv', 'last_login', 'created_at', ...$this->qmRollenSelect())
+                     'aktiv', 'last_login', 'created_at', ...$this->accessModeSelect(), ...$this->qmRollenSelect())
             ->first();
 
         if (!$user) return response()->json(['error' => 'Benutzer nicht gefunden'], 404);
@@ -287,6 +279,7 @@ class UserController extends Controller
             return response()->json(['error' => 'Benutzer nicht gefunden'], 404);
         }
 
+        $user->manageable       = $this->canManageTarget($actor, $user);
         $user->role             = $this->centralRoleToUi($user);
         $user->is_owner         = (bool) $user->is_owner;
         $user->permissions      = $user->permissions ? PermissionRegistry::filterValid(json_decode($user->permissions, true) ?: []) : null;
@@ -433,6 +426,20 @@ class UserController extends Controller
         return array_values(array_diff(PermissionRegistry::filterValid($perms), PermissionRegistry::OWNER_ONLY));
     }
 
+    private function accessModeSelect(): array
+    {
+        return $this->accessModeReady() ? ['zugriff_modus'] : [];
+    }
+
+    private function assignedPermissions(int $tenantId, string $role, ?array $permissions): array
+    {
+        if ($permissions !== null) return $permissions;
+        if (array_key_exists($role, PermissionRegistry::PRESETS)) {
+            return PermissionRegistry::filterValid(PermissionRegistry::permissionsForPreset($role));
+        }
+        return TenantRole::where('tenant_id', $tenantId)->where('slug', $role)->first()?->resolvedPermissions() ?? [];
+    }
+
     public function store(Request $request)
     {
         $data = $request->validate([
@@ -447,7 +454,10 @@ class UserController extends Controller
             // it is validated against the tenant below via classifyRole().
             'role'                 => 'nullable|string|max:64',
             'permissions'          => 'nullable|array',
+            'permissions.*'        => 'string',
             'allowed_bereiche'     => 'nullable|array',
+            'allowed_bereiche.*'   => 'string|max:190',
+            'aktiv'                => 'sometimes|boolean',
             'auto_password'        => 'nullable|boolean',
             'send_welcome_email'   => 'nullable|boolean',
         ]);
@@ -462,8 +472,7 @@ class UserController extends Controller
 
         // Hierarchy: a non-owner cannot create a user at or above his own
         // rank — 'admin' stays an owner-granted rank.
-        if ($actor && !$actor->isOwner()
-            && $this->manageRank($uiRole) >= $this->actorRank($actor)) {
+        if (!UserAdministration::canAssignRole($actor, $uiRole)) {
             return response()->json([
                 'error' => 'Sie können keine Benutzer auf oder über Ihrer eigenen Rangstufe anlegen.',
             ], 403);
@@ -522,6 +531,10 @@ class UserController extends Controller
         // Per-user Bereich restriction (empty/absent = all Bereiche).
         [$allowedBereiche, $scopeError] = $this->resolveAllowedBereiche($data['allowed_bereiche'] ?? null, []);
         if ($scopeError) return $scopeError;
+        if (!UserAdministration::canGrantPermissions($actor, $this->assignedPermissions($tenantId, $uiRole, $permissions))
+            || !UserAdministration::canGrantBereiche($actor, $allowedBereiche ?: null)) {
+            return response()->json(['error' => 'Sie dürfen nur eigene Berechtigungen und Bereiche weitergeben.'], 403);
+        }
 
         // Create central_users (real login account)
         $centralId = DB::connection('mysql')->table('central_users')->insertGetId([
@@ -575,6 +588,8 @@ class UserController extends Controller
                 'role'             => $uiRole,
                 'aktiv'            => $aktiv,
                 'permissions'      => $permissions,
+                'allowed_bereiche' => $allowedBereiche,
+                'zugriff_modus'    => $allowedBereiche ? 'bereiche' : 'alle',
                 'auto_password'    => $generatedHere,
                 'welcome_email'    => $sendWelcome,
             ]
@@ -681,7 +696,20 @@ class UserController extends Controller
     public function update(Request $request, int $id)
     {
         $tenantId = $this->tenantId($request);
-        $data     = $request->all();
+        $data     = $request->validate([
+            'full_name'          => 'sometimes|string|max:100',
+            'email'              => 'sometimes|email|max:255',
+            'password'           => 'nullable|string|min:6',
+            'current_password'   => 'nullable|string',
+            'role'               => 'sometimes|string|max:64',
+            'permissions'        => 'sometimes|array',
+            'permissions.*'      => 'string',
+            'allowed_bereiche'   => 'sometimes|array',
+            'allowed_bereiche.*' => 'string|max:190',
+            'aktiv'              => 'sometimes|boolean',
+            'qm_rollen'          => 'nullable|array',
+            'qm_rollen.*'        => 'string',
+        ]);
         $actor    = $request->user();
 
         $central = DB::connection('mysql')->table('central_users')
@@ -766,6 +794,9 @@ class UserController extends Controller
         $roleType    = $this->classifyRole($tenantId, $uiRole);
         if ($roleType === null) {
             return response()->json(['error' => 'Ungültige Rolle'], 422);
+        }
+        if (!UserAdministration::canAssignRole($actor, $uiRole)) {
+            return response()->json(['error' => 'Sie dürfen keine Rolle auf oder über Ihrer eigenen Rangstufe vergeben.'], 403);
         }
 
         // Self-service guard: a user-admin must not change his OWN role,
@@ -854,6 +885,9 @@ class UserController extends Controller
         } else {
             $permissions = $oldPerms;
         }
+        if (!UserAdministration::canGrantPermissions($actor, $this->assignedPermissions($tenantId, $uiRole, $permissions))) {
+            return response()->json(['error' => 'Sie dürfen nur eigene Berechtigungen weitergeben.'], 403);
+        }
 
         $centralUpdate = [
             'full_name'   => $data['full_name'] ?? $central->full_name,
@@ -875,6 +909,9 @@ class UserController extends Controller
             $oldBereiche = $central->allowed_bereiche ? (json_decode($central->allowed_bereiche, true) ?: []) : [];
             [$allowedBereiche, $scopeError] = $this->resolveAllowedBereiche($data['allowed_bereiche'], $oldBereiche);
             if ($scopeError) return $scopeError;
+            if (!UserAdministration::canGrantBereiche($actor, $allowedBereiche ?: null)) {
+                return response()->json(['error' => 'Sie dürfen nur eigene Bereiche weitergeben.'], 403);
+            }
             $centralUpdate['allowed_bereiche'] = !empty($allowedBereiche)
                 ? json_encode($allowedBereiche)
                 : null;
@@ -902,6 +939,18 @@ class UserController extends Controller
         // Build a focused diff of the changed fields for the audit log.
         // ($oldUiRole + $oldPerms were already resolved above.)
         $before = []; $after = [];
+        if (array_key_exists('allowed_bereiche', $centralUpdate)) {
+            $oldBereiche = $central->allowed_bereiche ? (json_decode($central->allowed_bereiche, true) ?: []) : [];
+            if ($oldBereiche != $allowedBereiche) {
+                $before['allowed_bereiche'] = $oldBereiche;
+                $after['allowed_bereiche'] = $allowedBereiche;
+            }
+        }
+        if (array_key_exists('zugriff_modus', $centralUpdate)
+            && ($central->zugriff_modus ?? null) !== $centralUpdate['zugriff_modus']) {
+            $before['zugriff_modus'] = $central->zugriff_modus ?? null;
+            $after['zugriff_modus'] = $centralUpdate['zugriff_modus'];
+        }
         if (($central->full_name ?? null) !== ($data['full_name'] ?? $central->full_name)) {
             $before['full_name'] = $central->full_name;
             $after['full_name']  = $data['full_name'] ?? $central->full_name;
