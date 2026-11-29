@@ -38,7 +38,7 @@ function openPhDialog(title, bodyHtml, footerHtml = '', wide = false) {
     dlg.classList.add('ph-context');
     if (wide) dlg.classList.add('ph-dialog-xl');
     dlg.innerHTML = `
-        <div slot="headline" id="phDialogTitle">${title}</div>
+        <div slot="headline" id="phDialogTitle"><span id="phDialogTitleText">${title}</span></div>
         <div slot="content" class="ph-dialog-content" id="phDialogBody">${bodyHtml}</div>
         ${footerHtml ? `<div slot="actions">${footerHtml}</div>` : ''}`;
     document.body.appendChild(dlg);
@@ -823,7 +823,7 @@ function phRenderTopChanges() {
 // ============================================================
 async function phOpenArticleDetail(artikelId) {
     if (!artikelId) return;
-    openPhDialog('Preisverlauf — Lade...', `<div class="ph-loading">${phSpinner(28)} Lade Verlauf...</div>`, '<md-text-button onclick="closePhDialog()">Schließen</md-text-button>', true);
+    openPhDialog('Preisverlauf — Lade...', `<div class="ph-loading">${phSpinner(28)} Lade Verlauf...</div>`, '', true);
 
     let data;
     try {
@@ -853,7 +853,7 @@ async function phOpenArticleDetail(artikelId) {
     const totalTxt = totalPct === null ? '–' : ((totalPct > 0 ? '+' : '') + totalPct.toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %');
 
     const phTitleEl = document.getElementById('phDialogTitle');
-    if (phTitleEl) phTitleEl.textContent = `Preisverlauf — ${a.artikel_id} · ${a.artikel_name || ''}`;
+    if (phTitleEl) (document.getElementById('phDialogTitleText') || phTitleEl).textContent = `Preisverlauf — ${a.artikel_id} · ${a.artikel_name || ''}`;
 
     const summary = `
         <div class="ph-detail-summary">
