@@ -601,7 +601,6 @@ async function openUserModal(id = null) {
     window._uInitialPerms = [..._initialSet];
 
     const footer = `
-        <md-text-button onclick="closeUsersDialog()">Abbrechen</md-text-button>
         <md-filled-button onclick="saveUser(${id || 'null'})">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
     `;
     openUsersDialog(id ? 'Benutzer bearbeiten' : 'Neuer Benutzer', body, footer, true);
