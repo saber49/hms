@@ -177,7 +177,7 @@ function qmDaDialog(objId) {
                 : 'Wird sofort veröffentlicht. Mitarbeiter (eingeplant oder in 90 Tagen dort tätig) bekommen eine Push-Nachricht, der Kunde eine E-Mail.'}
                 Verbindlich wird die neue Version am Datum „Gültig ab": Bis dahin gilt die bisherige weiter (auch beim Check-in), danach kommt sie ins Archiv.</div>
         </div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button id="qdSave" onclick="qmDaSpeichern('${qmE(objId)}')"><md-icon slot="icon">upload</md-icon>${freigabe ? 'Zur Freigabe senden' : 'Veröffentlichen'}</md-filled-button>`);
+        `<md-filled-button id="qdSave" onclick="qmDaSpeichern('${qmE(objId)}')"><md-icon slot="icon">upload</md-icon>${freigabe ? 'Zur Freigabe senden' : 'Veröffentlichen'}</md-filled-button>`);
 }
 
 async function qmDaSpeichern(objId) {

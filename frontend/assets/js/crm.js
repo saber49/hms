@@ -659,7 +659,7 @@ function crmAnrufDialog(vorErg = '') {
             <md-outlined-text-field class="crm-fld" label="Zeitpunkt" id="cf_zeit" type="datetime-local" value="${crmNowLocal()}"></md-outlined-text-field>
             ${crmFolgeFelder('Nachfassen: ' + [k.vorname, k.nachname].filter(Boolean).join(' '))}
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  id="crmSaveBtn" onclick="crmAnrufSpeichern()"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
+        `<md-filled-button  id="crmSaveBtn" onclick="crmAnrufSpeichern()"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
 }
 
 async function crmAnrufSpeichern() {
@@ -708,7 +708,7 @@ function crmAktivitaetDialog(bezugTyp, bezugId, typ = 'notiz') {
             </div>
             ${istLead ? '<div class="crm-muted">Ausgehende E-Mails zählen als Kontaktversuch (A4), eingehende setzen den Lead auf „Verbunden“ (A5).</div>' : ''}
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  id="crmSaveBtn" onclick="crmAktivitaetSpeichern('${bezugTyp}','${bezugId}')"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
+        `<md-filled-button  id="crmSaveBtn" onclick="crmAktivitaetSpeichern('${bezugTyp}','${bezugId}')"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
 }
 
 async function crmAktivitaetSpeichern(bezugTyp, bezugId) {
@@ -743,7 +743,7 @@ function crmAufgabeDialog(bezugTyp, bezugId) {
             <md-outlined-select class="crm-fld" label="Zugewiesen an" id="cf_a_an" data-f="zugewiesen_an">${crmOptions(crm.opt.owners || [], d.owner_id || crm.opt.ich.id)}</md-outlined-select>
             <md-outlined-text-field class="crm-fld crm-span3" label="Beschreibung" type="textarea" id="cf_a_text" rows="3" maxlength="5000"></md-outlined-text-field>
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  onclick="crmAufgabeSpeichern('${bezugTyp}','${bezugId}')"><md-icon slot="icon">save</md-icon>Anlegen</md-filled-button>`);
+        `<md-filled-button  onclick="crmAufgabeSpeichern('${bezugTyp}','${bezugId}')"><md-icon slot="icon">save</md-icon>Anlegen</md-filled-button>`);
 }
 async function crmAufgabeSpeichern(bezugTyp, bezugId) {
     const r = await crmReq('POST', CRM_API + '/aufgaben', {
@@ -779,7 +779,7 @@ function crmQualifizierenDialog() {
             </div>
             <div class="crm-muted">Lead → Qualifiziert, Lifecycle → Opportunity, der Termin wird als Aufgabe angelegt. In der Lead-Phase keine Preise/Angebote.</div>
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  class="md-btn-success" id="crmSaveBtn" onclick="crmQualifizieren()"><md-icon slot="icon">verified</md-icon>Qualifizieren</md-filled-button>`);
+        `<md-filled-button  class="md-btn-success" id="crmSaveBtn" onclick="crmQualifizieren()"><md-icon slot="icon">verified</md-icon>Qualifizieren</md-filled-button>`);
 }
 function crmQSync() {
     const d = crmV('cq_termin_am'), t = crmV('cq_termin_zeit') || '10:00';
@@ -851,7 +851,7 @@ async function crmDisqualifizieren() {
 // ---------- Owner umverteilen (Vertriebsleitung) ----------
 function crmOwnerDialog(art, id, cur) {
     openModal('Owner umverteilen', `<md-outlined-select class="crm-fld" label="Neuer Owner" id="co_owner" data-f="owner_id">${crmOptions(crm.opt.owners || [], cur)}</md-outlined-select>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  onclick="crmOwnerSpeichern('${art}','${id}')">Speichern</md-filled-button>`);
+        `<md-filled-button  onclick="crmOwnerSpeichern('${art}','${id}')">Speichern</md-filled-button>`);
 }
 async function crmOwnerSpeichern(art, id) {
     const r = await crmReq('PUT', CRM_API + '/' + art + '/' + id, { owner_id: crmV('co_owner') });
@@ -1271,7 +1271,7 @@ function crmLeadDialog(kontaktId) {
             ${crmCan('all') ? `<md-outlined-select class="crm-fld" label="Owner" id="cl_owner" data-f="owner_id"><md-select-option value="auto" selected><div slot="headline">Automatisch (Zuweisungsregel)</div></md-select-option>${crmOptions(crm.opt.owners || [], '')}</md-outlined-select>` : ''}
             <div class="crm-muted crm-span3">Pro Sparte gibt es höchstens einen offenen Lead je Kontakt (A3). Aufgabe „Erstkontakt“ wird heute fällig.</div>
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  onclick="crmLeadSpeichern('${kontaktId}')">Anlegen</md-filled-button>`);
+        `<md-filled-button  onclick="crmLeadSpeichern('${kontaktId}')">Anlegen</md-filled-button>`);
 }
 async function crmLeadSpeichern(kontaktId) {
     const r = await crmReq('POST', CRM_API + '/leads', { kontakt_id: kontaktId, sparte: crmV('cl_sparte'), prioritaet: crmV('cl_prio'), owner_id: crmV('cl_owner') || null });
@@ -1289,7 +1289,7 @@ function crmZusatzDealDialog(kontaktId) {
             <md-outlined-text-field class="crm-fld" label="Besichtigung am *" id="cz_besichtigung" type="datetime-local" data-f="besichtigung_am"></md-outlined-text-field>
             <md-outlined-text-field class="crm-fld" label="Erwarteter Abschluss *" id="cz_abschluss" type="date" data-f="erwarteter_abschluss" value="${crmAddDays(30)}"></md-outlined-text-field>
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  onclick="crmZusatzDealSpeichern('${kontaktId}')">Anlegen</md-filled-button>`);
+        `<md-filled-button  onclick="crmZusatzDealSpeichern('${kontaktId}')">Anlegen</md-filled-button>`);
 }
 async function crmZusatzDealSpeichern(kontaktId) {
     const r = await crmReq('POST', CRM_API + '/deals', { kontakt_id: kontaktId, titel: crmV('cz_titel'), sparte: crmV('cz_sparte'), objektadresse: crmV('cz_adresse'), besichtigung_am: crmV('cz_besichtigung'), erwarteter_abschluss: crmV('cz_abschluss') });
@@ -1317,7 +1317,7 @@ function crmFirmaDaten(p) {
 }
 function crmFirmaDialog(f = null) {
     openModal(f ? 'Firma bearbeiten' : 'Neue Firma', `<div class="crm-form crm-form-grid">${crmFirmaFelder('cf_f_', f || {})}</div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  onclick="crmFirmaSpeichern(${f ? `'${f.id}'` : 'null'})">Speichern</md-filled-button>`);
+        `<md-filled-button  onclick="crmFirmaSpeichern(${f ? `'${f.id}'` : 'null'})">Speichern</md-filled-button>`);
 }
 async function crmFirmaSpeichern(id, trotzdem = false) {
     const body = { ...crmFirmaDaten('cf_f_'), trotzdem };
@@ -1350,7 +1350,7 @@ function crmKontaktDaten() {
 }
 function crmKontaktDialog(k) {
     openModal('Kontakt bearbeiten', `<div class="crm-form crm-form-grid">${crmKontaktFelder(k)}</div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  onclick="crmKontaktUpdate('${k.id}')">Speichern</md-filled-button>`);
+        `<md-filled-button  onclick="crmKontaktUpdate('${k.id}')">Speichern</md-filled-button>`);
 }
 async function crmKontaktUpdate(id, trotzdem = false) {
     const k = crm.detail.data;
@@ -1385,7 +1385,7 @@ function crmNeuerKontakt(pre = {}) {
                 ${crmCan('all') ? `<md-outlined-select class="crm-fld" label="Owner" id="cn_owner" data-f="owner_id"><md-select-option value="auto" selected><div slot="headline">Automatisch (Zuweisungsregel)</div></md-select-option>${crmOptions(crm.opt.owners || [], '')}</md-outlined-select>` : ''}
             </div>` : ''}
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  id="crmSaveBtn" onclick="crmKontaktAnlegen()"><md-icon slot="icon">save</md-icon>Anlegen</md-filled-button>`, 'modal-xl');
+        `<md-filled-button  id="crmSaveBtn" onclick="crmKontaktAnlegen()"><md-icon slot="icon">save</md-icon>Anlegen</md-filled-button>`, 'modal-xl');
 }
 function crmFModus() {
     const m = document.querySelector('md-radio[name="cn_fmodus"][checked], input[name="cn_fmodus"]:checked')?.value;
@@ -1622,7 +1622,7 @@ function crmMergeDialog(typ, zielId) {
             <md-outlined-text-field class="crm-fld" label="Dublette suchen" type="text" placeholder="${istKontakt ? 'Name, E-Mail, Telefon…' : 'Firmenname, PLZ, Ort…'}" oninput="crmMergeSuche('${typ}','${zielId}',this.value)"></md-outlined-text-field>
             ${uiPickList('cm_quelle', '', { attrs: 'data-f="quelle_id"', emptyText: 'Dublette suchen und auswählen' })}
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  id="crmSaveBtn" onclick="crmMergeAusfuehren('${typ}','${zielId}')"><md-icon slot="icon">merge</md-icon>Zusammenführen</md-filled-button>`);
+        `<md-filled-button  id="crmSaveBtn" onclick="crmMergeAusfuehren('${typ}','${zielId}')"><md-icon slot="icon">merge</md-icon>Zusammenführen</md-filled-button>`);
 }
 let _crmMergeT = null;
 function crmMergeSuche(typ, zielId, q) {
@@ -1659,7 +1659,7 @@ function crmImportDialog() {
                 ${crmE(crm.opt.einstellungen?.import_max_zeilen || 2000)} Zeilen je Import. Jede Zeile wird auf Dubletten geprüft (A1, auch innerhalb der Datei).</div>
             ${uiFilePicker({ id: 'ci_datei', label: 'Datei', accept: '.csv,.txt,.xlsx,.xls', attrs: 'data-f="datei"' })}
         </div>`,
-        `<md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button  id="crmSaveBtn" onclick="crmImportVorschau()"><md-icon slot="icon">upload</md-icon>Weiter</md-filled-button>`, 'modal-xl');
+        `<md-filled-button  id="crmSaveBtn" onclick="crmImportVorschau()"><md-icon slot="icon">upload</md-icon>Weiter</md-filled-button>`, 'modal-xl');
 }
 async function crmImportVorschau() {
     const f = document.getElementById('ci_datei')?.files?.[0];

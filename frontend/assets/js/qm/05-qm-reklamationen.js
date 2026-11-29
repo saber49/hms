@@ -75,7 +75,7 @@ function qmRekNeu(preset = {}) {
             <md-outlined-select class="crm-fld" label="Zuständig" id="qr_zust">${qmUserOptions('', 'Objektleiter des Objekts')}</md-outlined-select>
             <md-outlined-text-field class="crm-fld crm-span2" label="Sachverhalt *" type="textarea" id="qr_text" rows="5" maxlength="5000" data-f="text"></md-outlined-text-field>
         </div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button id="qrSave" onclick="qmRekSpeichern()"><md-icon slot="icon">save</md-icon>Anlegen</md-filled-button>`, 'modal-lg');
+        `<md-filled-button id="qrSave" onclick="qmRekSpeichern()"><md-icon slot="icon">save</md-icon>Anlegen</md-filled-button>`, 'modal-lg');
 }
 
 async function qmRekSpeichern() {
@@ -171,7 +171,7 @@ function qmRekAktionDialog(id, aktion) {
         notiz: text('Notiz (intern) *'),
     }[aktion];
     openModal(titel, `<div class="crm-form">${felder}</div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button id="qaSave" onclick="qmRekAktion(${id},'${aktion}')"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
+        `<md-filled-button id="qaSave" onclick="qmRekAktion(${id},'${aktion}')"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
 }
 
 async function qmRekAktion(id, aktion) {

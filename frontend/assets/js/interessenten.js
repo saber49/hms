@@ -538,8 +538,7 @@ async function openInteressentDialogForm(id = null) {
     `;
 
     const footer = `
-        <md-text-button onclick="closeInteressentDialog()">Abbrechen</md-text-button>
-        <md-filled-button onclick="saveInteressent('${id || ''}')">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
+<md-filled-button onclick="saveInteressent('${id || ''}')">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
     `;
     intShowDialog(id ? 'Interessent bearbeiten' : 'Neuer Interessent', body, footer);
 }

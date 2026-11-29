@@ -4725,8 +4725,7 @@ async function copyIncomingOrder(id) {
         </div>`;
 
     const footer = `
-        <md-text-button onclick="closeBeDialog()">Abbrechen</md-text-button>
-        <md-filled-button onclick="beExecuteCopy()" style="--md-filled-button-container-color:var(--be-accent)"><md-icon slot="icon">content_copy</md-icon>Kopieren</md-filled-button>`;
+<md-filled-button onclick="beExecuteCopy()" style="--md-filled-button-container-color:var(--be-accent)"><md-icon slot="icon">content_copy</md-icon>Kopieren</md-filled-button>`;
 
     openBeDialog('Bestellung kopieren — ' + order.eingang_id, body, footer);
     beCopyUpdatePreview();

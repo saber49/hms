@@ -340,7 +340,7 @@ function qmEintragDialog(refId = null) {
             ${ref ? '' : '<div id="qe_details"></div>'}
             <md-outlined-text-field class="crm-fld" label="${ref ? 'Richtigstellung *' : 'Text *'}" type="textarea" id="qe_text" rows="4" maxlength="4000" data-f="text"></md-outlined-text-field>
         </div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button id="qeSave" onclick="qmEintragSpeichern(${refId || 'null'})"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
+        `<md-filled-button id="qeSave" onclick="qmEintragSpeichern(${refId || 'null'})"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
     if (!ref) {
         document.getElementById('qe_art')?.addEventListener('change', qmEintragArt);
         qmEintragArt();

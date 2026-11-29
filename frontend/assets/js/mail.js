@@ -503,8 +503,7 @@ function mlCompose(mode) {
         <div slot="actions" class="ml-compose-actions">
             <md-text-button onclick="document.getElementById('mlFileInput').click()"><md-icon slot="icon">attach_file</md-icon>Anhang</md-text-button>
             <span class="ml-spacer"></span>
-            <md-text-button onclick="document.getElementById('mlComposeDialog').close()">Abbrechen</md-text-button>
-            <md-filled-button id="mlSendBtn" onclick="mlSend()"><md-icon slot="icon">send</md-icon>Senden</md-filled-button>
+<md-filled-button id="mlSendBtn" onclick="mlSend()"><md-icon slot="icon">send</md-icon>Senden</md-filled-button>
         </div>`;
     document.body.appendChild(dlg);
     dlg.addEventListener('closed', () => dlg.remove());
@@ -590,7 +589,7 @@ function mlOpenAccounts(focusConnect) {
                 </div>`).join('')}</div><md-divider></md-divider>` : ''}
             <div class="ml-connect" id="mlConnect"></div>
         </div>
-        <div slot="actions"><md-text-button onclick="document.getElementById('mlAccDialog').close()">Schließen</md-text-button></div>`;
+        <div slot="actions"></div>`;
     document.body.appendChild(dlg);
     dlg.addEventListener('closed', () => dlg.remove());
     mlConnectStep1();

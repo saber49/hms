@@ -603,20 +603,19 @@ const TASKS_MODULE_SCRIPTS = [
 const QM_MODULE_SCRIPTS = [
     '01-qm-core', '02-qm-wachbuch', '03-qm-uebersicht', '04-qm-objekte',
     '05-qm-reklamationen', '06-qm-massnahmen', '07-qm-einstellungen', '99-qm-live',
-].map(f => 'assets/js/qm/' + f + '.js?v=' + (f === '07-qm-einstellungen' ? '20261123portal1'
-    : (f === '02-qm-wachbuch' || f === '04-qm-objekte' ? '20261123bericht2' : '20261118qmtime1')));
+].map(f => 'assets/js/qm/' + f + '.js?v=20261129sweep1');
 
 const PAGE_MODULE_SCRIPTS = {
     qm_wachbuch: QM_MODULE_SCRIPTS,
     qm: QM_MODULE_SCRIPTS,
     einstellungen: ['assets/js/einstellungen.js?v=20261118qmfix1'],
-    interessenten: ['assets/js/crm.js?v=20261117md3l'],
+    interessenten: ['assets/js/crm.js?v=20261129sweep1'],
     customers: ['assets/js/customers.js?v=20261129custdlg1'],
     objects: ['assets/js/objects.js?v=20261129objdlg1'],
-    subcontractors: ['assets/js/subcontractors.js?v=20261129dlg3'],
+    subcontractors: ['assets/js/subcontractors.js?v=20261129sweep1'],
     price_history: ['assets/js/price_history.js?v=20261129phdlg1'],
-    lager: ['assets/js/lager.js?v=20261129dlg3'],
-    orders: ['assets/js/orders.js?v=20261129dlg6'],
+    lager: ['assets/js/lager.js?v=20261129sweep1'],
+    orders: ['assets/js/orders.js?v=20261129sweep1'],
     auftragsbestaetigung: ['assets/js/order_confirmations.js?v=20261129dlg6'],
     tasks: TASKS_MODULE_SCRIPTS,
     disposition: TASKS_MODULE_SCRIPTS,
@@ -637,15 +636,15 @@ const PAGE_MODULE_SCRIPTS = {
     // order exactly (same pattern as controlling-*), so cross-references
     // resolve identically to the former single file.
     workers: [
-        'assets/js/workers-core.js?v=20261129dlg3',
+        'assets/js/workers-core.js?v=20261129sweep1',
         'assets/js/workers-profile.js?v=20261129split1',
-        'assets/js/workers-docs.js?v=20261129split1',
-        'assets/js/workers-absences.js?v=20261129dlg4',
-        'assets/js/workers-modal.js?v=20261129split1'
+        'assets/js/workers-docs.js?v=20261129sweep1',
+        'assets/js/workers-absences.js?v=20261129sweep1',
+        'assets/js/workers-modal.js?v=20261129sweep1'
     ],
     absences: ['assets/js/absences.js?v=20261129abtoggle3'],
-    users: ['assets/js/users.js?v=20261129dlg8'],
-    pdf_design: ['assets/js/pdf_design.js?v=20261117md3l'],
+    users: ['assets/js/users.js?v=20261129sweep1'],
+    pdf_design: ['assets/js/pdf_design.js?v=20261129sweep1'],
     company_documents: ['assets/js/company_documents.js?v=20261123security1'],
     aufgaben: ['assets/js/aufgaben.js?v=20261117md3l']
 };
@@ -1265,8 +1264,7 @@ async function openAccountModal(activeTab) {
     `;
 
     const footer = `
-        <md-outlined-button  onclick="closeModal()">Schließen</md-outlined-button>
-        <md-filled-button  id="accSaveBtn" style="display:none" onclick="saveAccountActiveTab()"><i slot="icon" class="material-symbols-outlined">save</i> Speichern</md-filled-button>
+<md-filled-button  id="accSaveBtn" style="display:none" onclick="saveAccountActiveTab()"><i slot="icon" class="material-symbols-outlined">save</i> Speichern</md-filled-button>
     `;
 
     openModal('Mein Konto', body, footer, 'modal-lg');

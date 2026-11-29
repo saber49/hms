@@ -842,8 +842,7 @@ async function editOrder(id) {
         </div>
     `;
     const footer = `
-        <md-text-button onclick="closeOrDialog()">Abbrechen</md-text-button>
-        <md-filled-button onclick="saveOrderEdit('${order.bestell_id}')"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>
+<md-filled-button onclick="saveOrderEdit('${order.bestell_id}')"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>
     `;
     openOrDialog('Bestellung bearbeiten — ' + order.bestell_id, body, footer);
     document.getElementById('f_ord_kunde').value = order.kunden_id;

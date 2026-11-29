@@ -140,8 +140,7 @@ async function pdfdOpenOrderPicker() {
             </div>
         </div>`;
     const footer = `
-        <md-text-button onclick="closePdfdDialog()">Abbrechen</md-text-button>
-        <md-outlined-button onclick="pdfdOpenSampleDesign()" title="Editor mit Beispieldaten öffnen">
+<md-outlined-button onclick="pdfdOpenSampleDesign()" title="Editor mit Beispieldaten öffnen">
             <md-icon slot="icon">science</md-icon>Mit Beispieldaten
         </md-outlined-button>`;
     openPdfdDialog('Bestellung zum Bearbeiten wählen', body, footer);
@@ -355,8 +354,7 @@ function pdfdOpenUpload() {
             </p>
         </div>`;
     const footer = `
-        <md-text-button onclick="closePdfdDialog()">Abbrechen</md-text-button>
-        <md-outlined-button id="pdfdAnalyzeBtn" disabled onclick="pdfdAnalyzeDesign()">
+<md-outlined-button id="pdfdAnalyzeBtn" disabled onclick="pdfdAnalyzeDesign()">
             <md-icon slot="icon">palette</md-icon>Nur Farben übernehmen
         </md-outlined-button>
         <md-filled-button id="pdfdGenerateBtn" disabled onclick="pdfdGenerateTemplate()">

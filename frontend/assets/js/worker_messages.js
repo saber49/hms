@@ -66,8 +66,7 @@ async function renderWorkerMessages() {
                     </div>
                 </div>
                 <div slot="actions">
-                    <md-text-button onclick="document.getElementById('wmNewChatDialog').close()">Abbrechen</md-text-button>
-                </div>
+</div>
             </md-dialog>` : ''}
             <div class="wm-chat" id="wmChat" style="display:none">
                 <div class="wm-chat-header" id="wmChatHeader"></div>

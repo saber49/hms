@@ -160,8 +160,7 @@ function wkApproveAbsence(id, dienstNr) {
         </div>
     `;
     const footer = `
-        <md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button>
-        <md-filled-button style="--md-filled-button-container-color:#10b981" id="wkApproveConfirmBtn">
+<md-filled-button style="--md-filled-button-container-color:#10b981" id="wkApproveConfirmBtn">
             <md-icon slot="icon">check</md-icon>Genehmigen
         </md-filled-button>
     `;
@@ -200,8 +199,7 @@ function wkRejectAbsence(id, dienstNr) {
         </div>
     `;
     const footer = `
-        <md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button>
-        <md-filled-button style="--md-filled-button-container-color:#ef4444" id="wkRejectConfirmBtn">
+<md-filled-button style="--md-filled-button-container-color:#ef4444" id="wkRejectConfirmBtn">
             <md-icon slot="icon">close</md-icon>Ablehnen
         </md-filled-button>
     `;
