@@ -47,6 +47,11 @@ class MigrateTenant extends Command
                 Artisan::call('migrate', $params);
             }
 
+            // Schema may have changed: invalidate this tenant's cached column/
+            // table listings so the next request re-reads information_schema
+            // instead of serving a stale list for up to an hour.
+            \App\Support\TenantSchema::flush((int) $tenant->id);
+
             $this->info(Artisan::output());
         }
 
