@@ -237,20 +237,8 @@ function orBuildBento() {
 // ============================================================
 function orRenderAlert() {
     const wrap = document.getElementById('orAlertWrap');
-    if (!wrap) return;
-    const lateOrders = _orState.orders.filter(o => o.ueberfaellig);
-    if (lateOrders.length === 0) { wrap.innerHTML = ''; return; }
-
-    wrap.innerHTML = `
-        <div class="or-alert">
-            <div class="or-alert-icon">${orIcon('warning')}</div>
-            <div class="or-alert-text">
-                <div class="or-alert-title">${lateOrders.length} überfällige Bestellung${lateOrders.length > 1 ? 'en' : ''}</div>
-                <div class="or-alert-sub">datum_bis bereits überschritten — Status noch "offen". Bitte abschließen oder verlängern.</div>
-            </div>
-            <md-text-button class="or-alert-action" onclick="orSetFilter('ueberfaellig')"><md-icon slot="icon">visibility</md-icon>Anzeigen</md-text-button>
-        </div>
-    `;
+    // Overdue banner removed on request — the is-late row tinting stays.
+    if (wrap) wrap.innerHTML = '';
 }
 
 // ============================================================
