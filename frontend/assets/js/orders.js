@@ -782,7 +782,7 @@ async function viewOrderDetails(id) {
         </div>
     `;
 
-    let footerBtns = `<md-text-button onclick="closeOrDialog()">Schließen</md-text-button>`;
+    let footerBtns = '';
     footerBtns += `<md-outlined-button onclick="openOrderForm('${order.bestell_id}')"><md-icon slot="icon">picture_as_pdf</md-icon>PDF</md-outlined-button>`;
     if (order.status === 'offen') {
         footerBtns += `<md-filled-button onclick="closeOrder('${order.bestell_id}')"><md-icon slot="icon">check</md-icon>Abschließen</md-filled-button>`;

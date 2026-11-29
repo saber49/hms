@@ -480,7 +480,6 @@ async function abPreview(id) {
     document.getElementById('abDialogBody').innerHTML = _ocDocHtml(d);
 
     const footer = `
-        <md-text-button onclick="closeAbDialog()">Schließen</md-text-button>
         ${editable ? (sent
             ? `${d.changed_since_sent ? `<md-outlined-button onclick="abMarkSent('${d.eingang_id}')"><md-icon slot="icon">forward_to_inbox</md-icon>Neue Version senden</md-outlined-button>` : ''}<md-outlined-button onclick="abUnmarkSent('${d.eingang_id}')"><md-icon slot="icon">undo</md-icon><span class="oc-lbl-long">Versand zurücknehmen</span><span class="oc-lbl-short">Zurücknehmen</span></md-outlined-button>`
             : `<md-outlined-button onclick="abMarkSent('${d.eingang_id}')"><md-icon slot="icon">send</md-icon><span class="oc-lbl-long">Als versendet markieren</span><span class="oc-lbl-short">Versendet</span></md-outlined-button>`)
@@ -589,7 +588,7 @@ let _abArchivRows = [];
 async function abShowArchiv(id) {
     const row = _abRow(id);
     openAbDialog('Verlauf · ' + escapeHtml(row?.bestell_id || id), `<div class="oc-loading">${abSpinner(28)} Lade…</div>`,
-        `<md-text-button onclick="closeAbDialog()">Schließen</md-text-button>`);
+        '');
     const body = document.getElementById('abDialogBody');
     try {
         const r = await fetch(window.location.origin + '/api/dokument-archiv?doc_type=ab&ref_id=' + encodeURIComponent(id),
