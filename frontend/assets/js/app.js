@@ -616,7 +616,7 @@ const PAGE_MODULE_SCRIPTS = {
     subcontractors: ['assets/js/subcontractors.js?v=20261117md3l'],
     price_history: ['assets/js/price_history.js?v=20261117md3l'],
     lager: ['assets/js/lager.js?v=20261117md3l'],
-    orders: ['assets/js/orders.js?v=20261129unifiedid1'],
+    orders: ['assets/js/orders.js?v=20261129smartgroup1'],
     auftragsbestaetigung: ['assets/js/order_confirmations.js?v=20261129unifiedid1'],
     tasks: TASKS_MODULE_SCRIPTS,
     disposition: TASKS_MODULE_SCRIPTS,

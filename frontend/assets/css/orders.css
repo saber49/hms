@@ -1161,3 +1161,66 @@ md-dialog.or-context [slot="headline"] {
 @media (max-width: 768px) {
 .or-toolbar-row md-outlined-text-field.or-search { max-width: none; }
 }
+
+/* Smart-grouped planned days (order details) */
+.or-day-groups { display: flex; flex-direction: column; gap: 8px; }
+.or-day-group {
+    border: 1px solid var(--or-border);
+    border-radius: var(--or-radius);
+    padding: 10px 14px;
+    background: var(--or-surface);
+}
+.or-day-group-head {
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+}
+.or-day-group-time {
+    font-weight: 700; font-size: 14px; color: var(--or-text-strong);
+    font-variant-numeric: tabular-nums;
+}
+.or-day-group-meta {
+    color: var(--or-text-muted); font-size: 12px;
+}
+.or-day-group-count {
+    margin-left: auto;
+    background: var(--or-primary-soft); color: var(--or-primary);
+    font-size: 11px; font-weight: 700;
+    padding: 2px 10px; border-radius: 999px; white-space: nowrap;
+}
+.or-day-group-desc { margin-top: 6px; font-size: 12px; color: var(--or-text); }
+.or-day-group-dates {
+    display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px;
+}
+.or-date-chip {
+    font-size: 11px; color: var(--or-text);
+    background: var(--or-canvas); border: 1px solid var(--or-border);
+    border-radius: 6px; padding: 2px 7px; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Smart-grouped confirmed workers (order details) */
+.or-wgroups { display: flex; flex-direction: column; gap: 6px; }
+.or-wgroup {
+    border: 1px solid var(--or-border);
+    border-radius: var(--or-radius);
+    background: var(--or-surface);
+    overflow: hidden;
+}
+.or-wgroup-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 12px; cursor: pointer; user-select: none;
+}
+.or-wgroup-head:hover { background: var(--or-canvas); }
+.or-wgroup-arrow {
+    display: inline-flex; color: var(--or-text-muted);
+    transition: transform 0.15s ease;
+}
+.or-wgroup.open .or-wgroup-arrow { transform: rotate(90deg); }
+.or-wgroup-name { font-weight: 600; font-size: 13px; color: var(--or-text-strong); display: inline-flex; align-items: center; gap: 6px; }
+.or-wgroup-stats {
+    margin-left: auto; color: var(--or-text-muted); font-size: 12px;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.or-wgroup-detail { display: none; border-top: 1px solid var(--or-border); }
+.or-wgroup.open .or-wgroup-detail { display: block; }
+.or-wgroup-table thead th { padding: 6px 12px; }
+.or-wgroup-table tbody td { padding: 5px 12px; font-size: 12px; }
