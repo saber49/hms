@@ -1,5 +1,17 @@
 // WORKER MODAL — Create / Edit (with TABS)
 // ============================================================
+// Inputs covering identity-register fields (must mirror the backend
+// WorkerController::IDENTITY_FIELDS list). Disabled post-render when the
+// caller lacks stammdaten.mitarbeiter.identity.
+const WK_IDENTITY_INPUTS = [
+    'f_w_geburtsname', 'f_w_geburtsort', 'f_w_geburtsland', 'f_w_staat',
+    'f_w_famstand', 'f_w_kinder',
+    'f_w_pa_nr', 'f_w_pa_ab', 'f_w_pa_bis',
+    'f_w_strasse', 'f_w_plz', 'f_w_ort', 'f_w_land', 'f_w_bundesland',
+    'f_w_bewreg', 'f_w_dfbpin',
+    'f_w_stklasse', 'f_w_faktor', 'f_w_kk',
+];
+
 async function openWorkerModal(id = null) {
     let w = {};
     if (id) w = await apiGet(WK_API.show(id));
@@ -12,6 +24,14 @@ async function openWorkerModal(id = null) {
         ? !hasPermission('stammdaten.mitarbeiter.sensitive')
         : !!w._sensitive_masked;
     const smaskAttr = smasked ? ' disabled supporting-text="Keine Berechtigung (sensible Daten)"' : '';
+    // Identity register (address, ID documents, birth details, tax class,
+    // health insurance). edit/sensitive holders derive the permission
+    // server-side, so this gate effectively only locks pure view/edit-less
+    // roles out. Inputs are disabled post-render (WK_IDENTITY_INPUTS) and
+    // the server drops the fields even if a crafted payload sends them.
+    const imasked = (typeof hasPermission === 'function')
+        ? !hasPermission('stammdaten.mitarbeiter.identity')
+        : !!w._identity_masked;
 
     const body = `
         <md-tabs class="cust-modal-tabs" id="wkModalTabs">
@@ -231,6 +251,18 @@ async function openWorkerModal(id = null) {
         label.append(checkbox, document.createTextNode('Nicht vorhanden'));
         input.closest('.form-group')?.appendChild(label);
         wkToggleAbsent(input, checkbox);
+    }
+    // Lock the identity-register inputs when the caller lacks the
+    // permission. Values never arrived from the server (masked there), so
+    // the inputs are empty anyway — disabling + hint text makes the reason
+    // visible instead of looking like missing data.
+    if (imasked) {
+        WK_IDENTITY_INPUTS.forEach(elId => {
+            const el = document.getElementById(elId);
+            if (!el) return;
+            el.disabled = true;
+            try { el.setAttribute('supporting-text', 'Keine Berechtigung (Identitätsdaten)'); } catch (e) {}
+        });
     }
     // md-tabs drives the panes: sync on user tab change.
     const tabsEl = document.getElementById('wkModalTabs');
@@ -729,7 +761,7 @@ async function wkSavePassword(dienstNr) {
     const result = await apiPost(WK_API.resetPassword, { dienst_nr: dienstNr, password: pw });
     if (result?.success) {
         closeWorkersDialog();
-        showToast('Passwort wurde geändert');
+        showToast('Passwort geändert — App-Sitzungen abgemeldet, Mitarbeiter muss es beim nächsten Login selbst neu setzen');
     } else showToast(result?.error || 'Fehler', 'error');
 }
 
@@ -737,6 +769,37 @@ async function wkSavePassword(dienstNr) {
 // CSV Export
 // ============================================================
 function wkExportCsv() {
+    // Payroll-grade export (Steuer-ID, SV-Nummer, IBAN of every in-scope
+    // worker in one file) — an explicit confirmation step, mirroring the
+    // server-side audit log + throttle. The dialog states WHAT is exported
+    // so the click is an informed decision, not an accident.
+    const body = `
+        <div style="padding:4px 2px;line-height:1.55">
+            <div style="display:flex;gap:10px;align-items:flex-start;background:var(--wk-warn-soft,var(--md-ext-color-warning-container));border:1px solid var(--md-ext-color-warning-container);border-radius:8px;padding:12px 14px;margin-bottom:12px">
+                ${wkIcon('warning', 'color:var(--wk-warn);font-size:20px;flex-shrink:0')}
+                <div style="font-size:0.85rem">
+                    <strong>Sensible Lohn- &amp; Personaldaten</strong><br>
+                    Der Export enthält Steuer-ID, SV-Nummer, IBAN und Krankenkasse
+                    aller sichtbaren Mitarbeiter in einer Datei.
+                </div>
+            </div>
+            <ul style="margin:0 0 8px;padding-left:20px;font-size:0.83rem;color:var(--wk-text-muted)">
+                <li>Datei nur verschlüsselt speichern / weitergeben</li>
+                <li>Nach Verwendung löschen (GDPR Art. 5)</li>
+                <li>Der Export wird protokolliert (Audit-Log)</li>
+            </ul>
+        </div>`;
+    const footer = `
+        <md-outlined-button onclick="closeWorkersDialog()">Abbrechen</md-outlined-button>
+        <md-filled-button id="wkCsvConfirmBtn" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">download</md-icon>Export starten</md-filled-button>`;
+    openWorkersDialog('CSV-Export bestätigen', body, footer);
+    document.getElementById('wkCsvConfirmBtn').onclick = () => {
+        closeWorkersDialog();
+        wkDownloadCsv();
+    };
+}
+
+function wkDownloadCsv() {
     const url = WK_API.export;
     const token = (typeof getAuthToken === 'function') ? getAuthToken() : null;
     if (!token) {

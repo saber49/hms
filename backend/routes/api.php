@@ -342,7 +342,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureEmailVerified::cla
         Route::get('/workers',                    [WorkerController::class, 'index']);
         Route::get('/workers/stats',              [WorkerController::class, 'stats']);
         Route::get('/workers/expiring-docs',      [WorkerController::class, 'expiringDocs']);
-        Route::get('/workers/export',             [WorkerController::class, 'export']);
+        Route::get('/workers/export',             [WorkerController::class, 'export'])->middleware('throttle:5,1');
         Route::get('/workers/{id}/checklist',     [WorkerController::class, 'checklist']);
         Route::get('/workers/{id}/activity',       [WorkerController::class, 'activity']);
         Route::get('/workers/{id}',               [WorkerController::class, 'show']);

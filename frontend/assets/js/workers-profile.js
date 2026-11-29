@@ -157,6 +157,13 @@ function wkStammdatenTabHtml(w) {
     const smask = (hasFlag) => hasFlag
         ? '<span style="color:var(--gray-500);letter-spacing:2px" title="Keine Berechtigung: stammdaten.mitarbeiter.sensitive">••••••</span>'
         : '';
+    // Identity register — same bullets pattern as payroll, so a view-only
+    // user sees "filled but not yours" instead of a misleading "empty".
+    const imasked = !!w._identity_masked;
+    const imask = (hasFlag) => hasFlag
+        ? '<span style="color:var(--gray-500);letter-spacing:2px" title="Keine Berechtigung: stammdaten.mitarbeiter.identity">••••••</span>'
+        : '';
+    const im = (hasFlag, html) => imasked ? imask(hasFlag) : html;
     const lohnHtml = smasked
         ? smask(w.has_stundenlohn)
         : ((w.stundenlohn !== null && w.stundenlohn !== undefined && w.stundenlohn !== '' && Number(w.stundenlohn) > 0)
@@ -176,19 +183,19 @@ function wkStammdatenTabHtml(w) {
             ['Geschlecht', escapeHtml(geschlechtLabel)],
             ['Vorname', e(w.vorname)],
             ['Nachname', e(w.name)],
-            ['Geburtsname', e(w.geburtsname)],
+            ['Geburtsname', im(w.has_geburtsname, e(w.geburtsname))],
             ['Geburtstag', w.geburtstag ? formatDate(w.geburtstag) : ''],
-            ['Geburtsort', e(w.geburtsort)],
-            ['Geburtsland', e(w.geburtsland)],
-            ['Staatsangehörigkeit', e(w.staatsangehoerigkeit)],
-            ['Familienstand', e(w.familienstand)],
-            ['Kinder / Freibetrag', f(w.kinderzahl_freibetrag)],
+            ['Geburtsort', im(w.has_geburtsort, e(w.geburtsort))],
+            ['Geburtsland', im(w.has_geburtsland, e(w.geburtsland))],
+            ['Staatsangehörigkeit', im(w.has_staatsangehoerigkeit, e(w.staatsangehoerigkeit))],
+            ['Familienstand', im(w.has_familienstand, e(w.familienstand))],
+            ['Kinder / Freibetrag', im(w.has_kinderzahl_freibetrag, f(w.kinderzahl_freibetrag))],
         ]),
         section('call', 'Kontakt', [
             ['E-Mail', w.email ? `<a href="mailto:${escapeHtml(w.email)}" style="color:var(--wk-accent)">${escapeHtml(w.email)}</a>` : '', { wide: true }],
             ['Telefon (Festnetz)', e(w.telefon)],
             ['Mobil', e(w.mobil)],
-            ['Adresse', escapeHtml(adresse), { wide: true }],
+            ['Adresse', im(w.has_strasse || w.has_plz || w.has_ort, escapeHtml(adresse)), { wide: true }],
         ]),
         section('work', 'Beschäftigung', [
             ['Art', e(w.art_der_beschaeftigung)],
@@ -204,17 +211,17 @@ function wkStammdatenTabHtml(w) {
             ...(w.app_zugang == 1 ? [['App zuletzt genutzt', appLoginHtml, { info: true }]] : []),
         ]),
         section('badge', 'Personalausweis', [
-            ['Personalausweis-Nr.', e(w.personalausweis_nr), { mono: true, wide: true }],
-            ['Gültig ab', w.personalausweis_gueltig_ab ? formatDate(w.personalausweis_gueltig_ab) : ''],
-            ['Gültig bis', w.personalausweis_gueltig_bis ? formatDate(w.personalausweis_gueltig_bis) : ''],
+            ['Personalausweis-Nr.', im(w.has_personalausweis_nr, e(w.personalausweis_nr)), { mono: true, wide: true }],
+            ['Gültig ab', imasked ? '' : (w.personalausweis_gueltig_ab ? formatDate(w.personalausweis_gueltig_ab) : '')],
+            ['Gültig bis', imasked ? '' : (w.personalausweis_gueltig_bis ? formatDate(w.personalausweis_gueltig_bis) : '')],
         ]),
         // Security-specific block — only for workers whose Bereich contains
         // "Sicherheit" (same rule as the edit modal's Sicherheits-Tab).
         sec.bew ? section('shield', sec.std ? 'Bewachung & DFB' : 'Bewachung', [
-            ['Bewacherregister-Nr.', e(w.bewacherregister_nr)],
+            ['Bewacherregister-Nr.', im(w.has_bewacherregister_nr, e(w.bewacherregister_nr))],
             ['Funkrufname', e(w.funkrufname)],
             ...(sec.std ? [
-            ['DFB-Pin', e(w.dfb_pin), { mono: true }],
+            ['DFB-Pin', im(w.has_dfb_pin, e(w.dfb_pin)), { mono: true }],
             ['Barcode', e(w.barcode), { mono: true }],
             ['Ordnernummer', e(w.ordnernummer)],
             ['Stadionverbot', w.stadion_gesperrt == 1 ? `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;font-weight:700;color: var(--md-sys-color-error);background: color-mix(in srgb, var(--md-sys-color-error) 12%, transparent)">${wkIcon('block', 'font-size:14px')} Gesperrt</span>` : 'Nein', { info: true }],
@@ -226,8 +233,8 @@ function wkStammdatenTabHtml(w) {
         wkSdSection('account_balance', 'Steuer & Sozialversicherung', [
             ['Steuer-ID', smasked ? smask(w.has_steuer_id) : e(w.steuer_id), { mono: true }],
             ['SV-Nummer', smasked ? smask(w.has_sv_nummer) : e(w.sv_nummer), { mono: true }],
-            ['Steuerklasse', w.steuerklasse ? `${escapeHtml(w.steuerklasse)}${w.steuerklasse == 4 && w.steuer_faktor ? ' · Faktor ' + escapeHtml(w.steuer_faktor) : ''}` : ''],
-            ['Krankenkasse', e(w.krankenkasse)],
+            ['Steuerklasse', im(w.has_steuerklasse, w.steuerklasse ? `${escapeHtml(w.steuerklasse)}${w.steuerklasse == 4 && w.steuer_faktor ? ' · Faktor ' + escapeHtml(w.steuer_faktor) : ''}` : '')],
+            ['Krankenkasse', im(w.has_krankenkasse, e(w.krankenkasse))],
         ]),
         wkSdSection('account_balance_wallet', 'Bankverbindung', [
             ['IBAN', smasked ? smask(w.has_bank_verbindung) : e(w.bank_verbindung), { mono: true, wide: true }],

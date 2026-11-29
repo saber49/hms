@@ -141,6 +141,11 @@ class WorkerAppMessageController extends Controller
         if (!$worker || !$worker->aktiv || !($worker->app_zugang ?? 0)) {
             return response('Mitarbeiter nicht gefunden', 401);
         }
+        // Same forced-password-change enforcement as ResolveWorkerToken —
+        // this endpoint authenticates manually, so the middleware never runs.
+        if (!empty($worker->must_change_password)) {
+            return response('Bitte zuerst das Passwort ändern', 403);
+        }
 
         $dienstNr = $worker->dienst_nr;
 

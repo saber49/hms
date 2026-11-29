@@ -53,6 +53,7 @@ final class PermissionRegistry
             ['stammdaten.mitarbeiter.view',     'Mitarbeiter ansehen'],
             ['stammdaten.mitarbeiter.edit',     'Mitarbeiter bearbeiten'],
             ['stammdaten.mitarbeiter.sensitive', 'Mitarbeiter: sensible Daten (Lohn, Steuer-ID, SV-Nr., Bank)'],
+            ['stammdaten.mitarbeiter.identity', 'Mitarbeiter: Identitätsdaten (Adresse, Ausweis, Geburtsdaten, Steuerklasse)'],
             ['stammdaten.nu.view',              'Nachunternehmer ansehen'],
             ['stammdaten.nu.edit',              'Nachunternehmer bearbeiten'],
         ],
@@ -287,6 +288,15 @@ final class PermissionRegistry
         // qm.view = any QM role (page + read gate; object scope in QmScope).
         if (isset($has['qm.qmb']) || isset($has['qm.buero']) || isset($has['qm.objektleitung'])) {
             $extra[] = 'qm.view';
+        }
+        // mitarbeiter.identity — anyone who may EDIT worker files or sees
+        // payroll-critical data inherently works with the identity register
+        // (§34a GewO files, ELStAM data). Deriving it keeps existing custom
+        // roles + explicit permission lists working without a data migration;
+        // view-only roles (dispo/viewer) do NOT derive it, which is exactly
+        // the data-minimisation gain of the four-tier split.
+        if (isset($has['stammdaten.mitarbeiter.edit']) || isset($has['stammdaten.mitarbeiter.sensitive'])) {
+            $extra[] = 'stammdaten.mitarbeiter.identity';
         }
         return array_values(array_unique(array_merge($perms, $extra)));
     }

@@ -269,6 +269,15 @@ async function apiGet(url) {
             if (res.status === 401) { clearTimeout(t); wClearToken(); window.location.href = LOGIN_URL; return null; }
             const body = await res.json();
             clearTimeout(t);
+            // Server-enforced password change (ResolveWorkerToken): the
+            // office reset the password or the initial one was never
+            // replaced. Open the same forced-change overlay used at login
+            // instead of letting every screen fail silently.
+            if (res.status === 403 && body && body.code === 'password_change_required') {
+                localStorage.setItem('w_must_change_pw', '1');
+                wForcePasswordChange();
+                return null;
+            }
             return body;
         } catch (e) {
             clearTimeout(t);
@@ -292,6 +301,11 @@ async function apiPost(url, data) {
         if (res.status === 401) { clearTimeout(t); wClearToken(); window.location.href = LOGIN_URL; return null; }
         const body = await res.json();
         clearTimeout(t);
+        if (res.status === 403 && body && body.code === 'password_change_required') {
+            localStorage.setItem('w_must_change_pw', '1');
+            wForcePasswordChange();
+            return null;
+        }
         return body;
     } catch (e) {
         clearTimeout(t);
@@ -2239,6 +2253,7 @@ function openChangePassword() {
 // Self-contained overlay — independent of which tab/template is rendered,
 // because the regular pwModal only exists inside the profile screen.
 function wForcePasswordChange() {
+    if (document.getElementById('wForcePwOverlay')) return; // already open — don't wipe typed input
     document.getElementById('wForcePwOverlay')?.remove();
     document.body.insertAdjacentHTML('beforeend', `
         <div class="modal-overlay active" id="wForcePwOverlay" style="z-index:99999">

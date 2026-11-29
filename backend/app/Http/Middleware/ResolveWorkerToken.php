@@ -68,6 +68,27 @@ class ResolveWorkerToken
             return response()->json(['error' => 'Mitarbeiter nicht gefunden oder inaktiv'], 401);
         }
 
+        // Server-side forced password change. Workers still on the
+        // office-generated initial password — or on an office-reset one,
+        // which the admin by definition knows — must pick a private
+        // password before anything else. The flag used to be client-side
+        // advisory only; enforcement here closes the gap for every API
+        // route in the group. change-password + logout stay reachable or
+        // the worker could never escape the state. Property absent on
+        // unmigrated tenants evaluates falsy, so nothing changes there.
+        if (!empty($worker->must_change_password)) {
+            $path = $request->path();
+            $isPwChange = str_contains($path, 'worker-app/auth/change-password');
+            $isLogout   = str_contains($path, 'worker-app/auth/logout');
+            if (!$isPwChange && !$isLogout) {
+                return response()->json([
+                    'error' => 'Bitte zuerst das Passwort ändern',
+                    'code'  => 'password_change_required',
+                    'must_change_password' => true,
+                ], 403);
+            }
+        }
+
         // Attach worker info to request
         $request->attributes->set('worker_id', $worker->id);
         $request->attributes->set('worker_dienst_nr', $worker->dienst_nr);

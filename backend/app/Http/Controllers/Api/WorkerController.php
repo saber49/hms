@@ -54,9 +54,32 @@ class WorkerController extends Controller
      */
     private const SENSITIVE_FIELDS = ['stundenlohn', 'steuer_id', 'sv_nummer', 'bank_verbindung'];
 
+    /**
+     * Identity-register fields (Meldedaten / §34a-GewO-Register). Less
+     * critical than payroll but far above operational data: home address,
+     * ID-document numbers, birth details, tax class and health insurance
+     * identify a person beyond the workplace and must not be one plain
+     * `view` permission away from a Disposition role. Reading/writing them
+     * requires `stammdaten.mitarbeiter.identity` — which edit/sensitive
+     * holders derive automatically (see PermissionRegistry::withDerived),
+     * so only pure VIEWER roles lose access.
+     */
+    private const IDENTITY_FIELDS = [
+        'personalausweis_nr', 'personalausweis_gueltig_ab', 'personalausweis_gueltig_bis',
+        'bewacherregister_nr', 'dfb_pin',
+        'geburtsname', 'geburtsort', 'geburtsland', 'staatsangehoerigkeit',
+        'strasse', 'plz', 'ort', 'land', 'bundesland',
+        'familienstand', 'kinderzahl_freibetrag', 'steuerklasse', 'steuer_faktor', 'krankenkasse',
+    ];
+
     private static function canViewSensitive($user): bool
     {
         return $user && $user->hasPermission('stammdaten.mitarbeiter.sensitive');
+    }
+
+    private static function canViewIdentity($user): bool
+    {
+        return $user && $user->hasPermission('stammdaten.mitarbeiter.identity');
     }
 
     /**
@@ -90,6 +113,22 @@ class WorkerController extends Controller
         return $row;
     }
 
+    /**
+     * Same masking for the identity register: replace values with has_*
+     * presence flags so completeness hints + profile rendering can tell
+     * "filled but not yours to see" apart from "empty".
+     */
+    private static function maskIdentityArray(array $row): array
+    {
+        foreach (self::IDENTITY_FIELDS as $f) {
+            if (!array_key_exists($f, $row)) continue;
+            $row['has_' . $f] = trim((string) ($row[$f] ?? '')) !== '';
+            unset($row[$f]);
+        }
+        $row['_identity_masked'] = true;
+        return $row;
+    }
+
     // ============================================================
     // INDEX (filterable)
     // ============================================================
@@ -99,47 +138,31 @@ class WorkerController extends Controller
             return $this->show($request->id);
         }
 
+        // Data minimisation (GDPR Art. 5c): the list endpoint selects ONLY
+        // what the card grid, drill-downs and completeness badges actually
+        // render. Identity-register and payroll columns (address, ID numbers,
+        // birth details, tax class, bank …) are never even read here — single
+        // records go through show() with its permission tiers. The five
+        // flag-source columns are selected solely to derive has_* presence
+        // booleans and are stripped again before the response (see below).
         $hasGeb = TenantSchema::hasColumn('mitarbeiter', 'geburtstag');
         $hasAdr = TenantSchema::hasColumn('mitarbeiter', 'strasse');
 
         $cols = ['id', 'dienst_nr', 'name', 'vorname', 'telefon', 'email',
                  'bereich', 'art_der_beschaeftigung', 'aktiv', 'foto',
-                 'eintritt', 'urlaubstage', 'arbeitsstunden', 'arbeitsstunden_typ',
-                 'familienstand', 'kinderzahl_freibetrag', 'steuerklasse',
+                 'eintritt', 'urlaubstage', 'arbeitsstunden',
                  'krankenkasse', 'sv_nummer', 'steuer_id', 'bank_verbindung',
-                 'dfb_schulung', 'app_zugang', 'created_at'];
-        // Hourly wage column added in 2026_05_18_090000 migration. Older
-        // tenants may not have it yet, so we include it conditionally to
-        // keep `index()` working everywhere.
+                 'app_zugang'];
         if (TenantSchema::hasColumn('mitarbeiter', 'stundenlohn')) {
-            $cols[] = 'stundenlohn';
+            $cols[] = 'stundenlohn'; // flag source only — never shipped
         }
-        if ($hasGeb) $cols = array_merge($cols, ['geburtstag', 'geburtsort', 'staatsangehoerigkeit']);
-        if ($hasAdr) $cols = array_merge($cols, ['strasse', 'plz', 'ort', 'austritt']);
+        if ($hasGeb) $cols[] = 'geburtstag';
+        if ($hasAdr) $cols[] = 'austritt';
         if (TenantSchema::hasColumn('mitarbeiter', 'bereiche')) {
             $cols[] = 'bereiche';
         }
-        // Chosen Qualifikationen option ids (2026_10_16_120000 migration).
-        if (TenantSchema::hasColumn('mitarbeiter', 'qualifikationen')) {
-            $cols[] = 'qualifikationen';
-        }
-        foreach (['nicht_vorhanden', 'steuer_faktor'] as $extraCol) {
+        foreach (['nicht_vorhanden', 'stadion_gesperrt'] as $extraCol) {
             if (TenantSchema::hasColumn('mitarbeiter', $extraCol)) $cols[] = $extraCol;
-        }
-
-        // Identity + ID-document + security-guard fields added in
-        // 2026_05_19_100000_add_security_guard_fields_to_mitarbeiter.
-        // Conditional so older tenants without the migration still work.
-        foreach ([
-            'anrede', 'geschlecht', 'geburtsname', 'geburtsland',
-            'personalausweis_nr', 'personalausweis_gueltig_ab', 'personalausweis_gueltig_bis',
-            'mobil', 'land', 'bundesland',
-            'bewacherregister_nr', 'gewo_qualifikation', 'dfb_pin', 'quasod_module', 'funkrufname', 'barcode', 'ordnernummer',
-            'stadion_gesperrt',
-        ] as $extraCol) {
-            if (TenantSchema::hasColumn('mitarbeiter', $extraCol)) {
-                $cols[] = $extraCol;
-            }
         }
 
         // App usage tracking (2026_09_08 migration). Backfilled lazily from
@@ -148,7 +171,6 @@ class WorkerController extends Controller
         $hasAppLogin = TenantSchema::hasColumn('mitarbeiter', 'app_last_login');
         if ($hasAppLogin) {
             $this->backfillAppLogins();
-            $cols[] = 'app_first_login';
             $cols[] = 'app_last_login';
         }
 
@@ -187,20 +209,16 @@ class WorkerController extends Controller
 
         $rows = $query->orderBy('name')->orderBy('vorname')->get();
 
-        // Data minimisation (GDPR Art. 5c): the list endpoint NEVER ships
-        // payroll-critical values — not even to sensitive-permission holders.
-        // Bulk harvesting wages/IBANs/tax ids of the whole company must not
-        // be one API call away; single-record reads go through show(), which
-        // applies the sensitive-permission gate. The completeness badges
-        // only need "is it filled?" flags — plus krankenkasse, which is
-        // part of the HR-critical checklist. Steuerklasse/Faktor are tax
-        // data and are dropped here as well.
+        // The completeness badges only need "is it filled?" flags — never
+        // the values. krankenkasse plus the four payroll-critical columns
+        // were selected solely as flag sources and are replaced here with
+        // has_* booleans before anything leaves the server. Single-record
+        // reads with their permission tiers go through show().
         foreach ($rows as $r) {
             if (property_exists($r, 'krankenkasse')) {
                 $r->has_krankenkasse = trim((string) ($r->krankenkasse ?? '')) !== '';
                 unset($r->krankenkasse);
             }
-            unset($r->steuerklasse, $r->steuer_faktor);
             self::maskSensitiveRow($r);
         }
 
@@ -429,6 +447,13 @@ class WorkerController extends Controller
         // working without exposing the values.
         if (!self::canViewSensitive(request()->user())) {
             $worker = self::maskSensitiveArray($worker);
+        }
+        // Identity register (address, ID documents, birth details, tax
+        // class, health insurance) only with the identity permission —
+        // derived automatically for edit/sensitive holders, so this gate
+        // effectively strips pure view-only roles such as Disposition.
+        if (!self::canViewIdentity(request()->user())) {
+            $worker = self::maskIdentityArray($worker);
         }
 
         if (TenantSchema::hasTable('mitarbeiter_dokumente')) {
@@ -702,6 +727,9 @@ class WorkerController extends Controller
         if (!self::canViewSensitive($request->user())) {
             foreach (self::SENSITIVE_FIELDS as $f) unset($data[$f]);
         }
+        if (!self::canViewIdentity($request->user())) {
+            foreach (self::IDENTITY_FIELDS as $f) unset($data[$f]);
+        }
         if (!BereichScope::bereichInputAllowed($request->user(), $data['bereich'] ?? null)) {
             return response()->json(['error' => 'Kein Zugriff auf diesen Bereich'], 403);
         }
@@ -794,6 +822,12 @@ class WorkerController extends Controller
         // wage/IBAN/tax ids survive the save untouched.
         if (!self::canViewSensitive($request->user())) {
             foreach (self::SENSITIVE_FIELDS as $f) unset($data[$f]);
+        }
+        // Same drop for the identity register — because the keys never reach
+        // buildRow, a partial-update by a view-only-editor can neither write
+        // nor accidentally wipe address/ID/tax-class values.
+        if (!self::canViewIdentity($request->user())) {
+            foreach (self::IDENTITY_FIELDS as $f) unset($data[$f]);
         }
 
         $existing = DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $id)->first();
@@ -947,21 +981,9 @@ class WorkerController extends Controller
                 DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $id)->delete();
                 // Central auth tokens: the middleware already rejects them
                 // once the worker row is gone, but they must not linger as
-                // residue in the central database either. tokenable_id is
-                // the tenant-local numeric id — NOT globally unique — so the
-                // tenant filter inside the JSON abilities decides (decoded
-                // exactly like ResolveWorkerToken does); a bare id match
-                // would delete other tenants' worker sessions.
+                // residue in the central database either.
                 if ($workerRow) {
-                    $centralTenantId = (int) (\App\Services\TenantService::current()->id ?? 0);
-                    $candidates = DB::connection('mysql')->table('personal_access_tokens')
-                        ->where('tokenable_type', 'worker')->where('tokenable_id', $workerRow->id)->get();
-                    foreach ($candidates as $tok) {
-                        $ab = json_decode($tok->abilities ?? '', true) ?: [];
-                        if ((int) ($ab['tenant_id'] ?? 0) === $centralTenantId) {
-                            DB::connection('mysql')->table('personal_access_tokens')->where('id', $tok->id)->delete();
-                        }
-                    }
+                    self::revokeWorkerAppTokens((int) $workerRow->id);
                 }
                 DB::connection('tenant')->commit();
                 return response()->json(['success' => true, 'mode' => 'deleted']);
@@ -995,6 +1017,30 @@ class WorkerController extends Controller
         return response()->json(['success' => true, 'mode' => 'deactivated', 'future_shifts' => $future, 'lager_offen' => $lagerOffen]);
     }
 
+    /**
+     * Delete every worker-app session token of one worker in the CURRENT
+     * tenant. tokenable_id is the tenant-local numeric id — NOT globally
+     * unique — so the tenant filter inside the JSON abilities decides
+     * (decoded exactly like ResolveWorkerToken does); a bare id match
+     * would delete other tenants' worker sessions.
+     */
+    private static function revokeWorkerAppTokens(int $workerId): void
+    {
+        try {
+            $centralTenantId = (int) (\App\Services\TenantService::current()->id ?? 0);
+            $candidates = DB::connection('mysql')->table('personal_access_tokens')
+                ->where('tokenable_type', 'worker')->where('tokenable_id', $workerId)->get();
+            foreach ($candidates as $tok) {
+                $ab = json_decode($tok->abilities ?? '', true) ?: [];
+                if ((int) ($ab['tenant_id'] ?? 0) === $centralTenantId) {
+                    DB::connection('mysql')->table('personal_access_tokens')->where('id', $tok->id)->delete();
+                }
+            }
+        } catch (\Throwable $e) {
+            // Best effort — an already-invalidated token must never block HR.
+        }
+    }
+
     // ============================================================
     // RESET PASSWORD
     // ============================================================
@@ -1011,11 +1057,27 @@ class WorkerController extends Controller
             return response()->json(['error' => 'Mitarbeiter nicht gefunden'], 404);
         }
 
-        DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $dienst_nr)->update([
-            'password_hash' => Hash::make($newPassword),
-        ]);
+        $worker = DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $dienst_nr)->first();
+        if (!$worker) {
+            return response()->json(['error' => 'Mitarbeiter nicht gefunden'], 404);
+        }
 
-        return response()->json(['success' => true]);
+        $update = ['password_hash' => Hash::make($newPassword)];
+        // An office-set password is a SHARED secret (the admin knows it) —
+        // flag it as temporary so the worker picks a private one at the
+        // next login. Enforcement is server-side in ResolveWorkerToken.
+        if (TenantSchema::hasColumn('mitarbeiter', 'must_change_password')) {
+            $update['must_change_password'] = 1;
+        }
+        DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $dienst_nr)->update($update);
+
+        // A password reset is only meaningful as a security response if the
+        // old sessions die with it: token auth never re-checks the password,
+        // so without revocation a lost/shared device would keep its access
+        // for up to 30 days of sliding expiry.
+        self::revokeWorkerAppTokens((int) $worker->id);
+
+        return response()->json(['success' => true, 'sessions_revoked' => true]);
     }
 
     // ============================================================
@@ -1144,6 +1206,14 @@ class WorkerController extends Controller
             ->whereRaw($xSql, $xParams)
             ->orderBy('name')->orderBy('vorname')->get();
 
+        // Payroll-grade bulk export = auditable event. Written to the
+        // central user_audit_log (same sink as user administration), never
+        // blocking the export itself.
+        \App\Support\UserAuditLogger::log($request, 'worker_csv_export', null, null, [
+            'rows'    => $rows->count(),
+            'columns' => 'payroll-grade (Steuer-ID, SV-Nr., IBAN, Krankenkasse)',
+        ]);
+
         $headers = ['Dienst-Nr', 'Name', 'Vorname', 'Eintritt', 'Austritt',
                     'Beschäftigung', 'Std-Typ', 'Std', 'Urlaubstage',
                     'Familienstand', 'Kinder', 'Steuerklasse',
@@ -1152,7 +1222,19 @@ class WorkerController extends Controller
 
         $esc = function ($v) {
             if ($v === null) return '';
-            $s = str_replace('"', '""', (string) $v);
+            $s = (string) $v;
+            // Spreadsheet formula injection: a cell starting with = + - @
+            // (or a leading tab) is executed as a formula by Excel and
+            // LibreOffice — a free-text value like a crafted name could
+            // run =HYPERLINK()/=cmd payloads on the machine of whoever
+            // opens the export. Prefixing a single quote forces text
+            // interpretation (the quote itself stays invisible in the
+            // cell). Genuinely numeric values (incl. negatives) skip the
+            // prefix so they stay usable as numbers.
+            if (preg_match('/^[=+\-@\t]/', $s) && !is_numeric($s)) {
+                $s = "'" . $s;
+            }
+            $s = str_replace('"', '""', $s);
             return preg_match('/[",;\r\n]/', $s) ? '"' . $s . '"' : $s;
         };
 
