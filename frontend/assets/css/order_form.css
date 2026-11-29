@@ -537,7 +537,7 @@ tfoot td { font-weight: bold; border-top: 2px solid var(--primary); background: 
 /* ════════ MODALS ════════ */
 .modal { display: none; position: fixed; inset: 0; z-index: 1000; align-items: center; justify-content: center; }
 .modal.show { display: flex; }
-.modal-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--md-sys-color-primary) 60%, transparent); backdrop-filter: blur(2px); }
+.modal-backdrop { position: absolute; inset: 0; background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent); backdrop-filter: blur(2px); }
 .modal-content {
     position: relative; background: var(--white); border-radius: var(--md-sys-shape-corner-large);
     box-shadow: 0 25px 60px color-mix(in srgb, var(--md-sys-color-scrim) 35%, transparent);
@@ -946,7 +946,7 @@ tfoot td { font-weight: bold; border-top: 2px solid var(--primary); background: 
 ═══════════════════════════════════════════════════════════════ */
 .wizard-overlay {
     position: fixed; inset: 0; z-index: 9999;
-    background: color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent);
+    background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
     -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
     display: none; align-items: center; justify-content: center; padding: 20px;
 }

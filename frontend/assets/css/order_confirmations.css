@@ -222,7 +222,7 @@ dialog.oc-viewer {
     display: flex; flex-direction: column;
 }
 dialog.oc-viewer:not([open]) { display: none; }
-dialog.oc-viewer::backdrop { background: color-mix(in srgb, var(--md-sys-color-primary) 50%, transparent); }
+dialog.oc-viewer::backdrop { background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent); }
 .oc-viewer-bar {
     flex: 0 0 auto; display: flex; align-items: center; gap: 4px;
     padding: calc(6px + var(--sa-top, 0px)) 8px 6px;
