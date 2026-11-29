@@ -338,15 +338,19 @@
 }
 .ab-cal-todaybtn:hover { background: var(--gray-50); }
 .ab-cal-mode {
-    display: inline-flex; margin-left: 10px; padding: 3px; gap: 2px;
+    display: inline-flex; align-items: center; margin-left: 10px; padding: 2px;
     border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-full);
+    background: var(--md-sys-color-surface-container-low, var(--gray-50));
 }
 .ab-cal-mode button {
-    display: inline-flex; align-items: center; gap: 5px;
-    height: 28px; padding: 0 12px; border: 0; border-radius: var(--md-sys-shape-corner-full);
-    background: transparent; color: var(--text-muted); font: inherit; font-size: var(--md-sys-typescale-body-small-size); font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 28px; padding: 4px 12px; border: 0; border-radius: var(--md-sys-shape-corner-full);
+    background: transparent; color: var(--text-muted); font: inherit; font-size: var(--md-sys-typescale-body-small-size); font-weight: 600;
+    line-height: 1.2; cursor: pointer; transition: background .15s, color .15s;
 }
-.ab-cal-mode button .material-symbols-outlined { font-size: 16px; }
+.ab-cal-mode button:hover { color: var(--text); background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent); }
+.ab-cal-mode button:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 1px; }
+.ab-cal-mode button .material-symbols-outlined { font-size: 17px; line-height: 1; }
 .ab-cal-mode button.active {
     background: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
