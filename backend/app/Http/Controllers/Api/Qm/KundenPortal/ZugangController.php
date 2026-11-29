@@ -110,6 +110,14 @@ class ZugangController extends Controller
         $u = $request->user();
         [$z, $e] = $this->laden($u, $id);
         if ($e) return $e;
+        // Both actions change the security state of the WHOLE access. A start
+        // password is shown to the caller in plain text — an Objektleiter who
+        // only shares one object with the access would otherwise receive a
+        // working login for the customer's other objects. Only someone whose
+        // scope covers every object of the access may do this.
+        if (!$this->vollstaendigImEigenenBereich($u, $z)) {
+            return response()->json(['error' => 'Dieser Zugang gilt auch für Objekte außerhalb Ihrer Zuständigkeit. Passwort und Entsperrung kann nur QMB oder Büro verwalten.'], 403);
+        }
         if ($aktion === 'passwort') {
             $pw = PortalService::startPasswort();
             Qm::t('kunden_portal_zugaenge')->where('id', $id)->update([
@@ -142,6 +150,17 @@ class ZugangController extends Controller
         if ($eigene === null) return true;
         $auswahl = json_decode($z->objekte ?? 'null', true);
         return is_array($auswahl) && (bool) array_intersect($eigene, $auswahl);
+    }
+
+    /** True when every object of the access lies inside the user's own scope. */
+    private function vollstaendigImEigenenBereich($u, object $z): bool
+    {
+        $eigene = QmScope::eigeneObjekte($u);
+        if ($eigene === null) return true;
+        $auswahl = json_decode($z->objekte ?? 'null', true);
+        // null means "all objects of the customer" — never fully inside a
+        // restricted scope (and consistent with the edit rules above).
+        return is_array($auswahl) && !array_diff(array_map('strval', $auswahl), $eigene);
     }
 
     /** kunde_ids an Objektleiter may manage (customers of his objects); null = no limit (QMB / Büro). */

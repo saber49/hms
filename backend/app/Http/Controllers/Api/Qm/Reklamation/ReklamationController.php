@@ -70,7 +70,14 @@ class ReklamationController extends Controller
             'mitarbeiter' => Qm::workerName($r->dienst_nr),
             'schritte' => Qm::t('qm_reklamation_schritte')->where('reklamation_id', $id)->orderBy('am')->orderBy('id')->get(),
             'massnahmen' => Qm::t('qm_massnahmen')->where('quelle_typ', 'reklamation')->where('quelle_id', (string) $id)->orderBy('id')
-                ->get(['id', 'nr', 'titel', 'status', 'frist'])->map(fn ($m) => (array) $m + MassnahmeService::flags($m))->values(),
+                ->get(['id', 'nr', 'titel', 'status', 'frist', 'obj_id'])->map(function ($m) use ($u) {
+                    $row = (array) $m + MassnahmeService::flags($m);
+                    // A measure later moved to another object keeps its link —
+                    // its title must not leak back into this object's detail.
+                    $sichtbar = $m->obj_id ? QmScope::allowsObjekt($u, (string) $m->obj_id) : QmScope::alleObjekte($u);
+                    if (!$sichtbar) $row['titel'] = null;
+                    return $row;
+                })->values(),
             'verlauf' => Qm::verlauf('reklamation', $id),
         ]);
     }

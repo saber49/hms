@@ -80,13 +80,19 @@ function tWerBistDu() {
     const g = T.status.geplant || [];
     document.getElementById('tMain').innerHTML = `<div class="t-card"><h2>Wer bist du?</h2>
         ${T.status.notfallkontakte ? `<details class="wqm-notfall"><summary><i class="fas fa-phone"></i> Notfallkontakte</summary><div>${tEsc(T.status.notfallkontakte).replace(/\n/g, '<br>')}</div></details>` : ''}
-        ${g.length ? `<div class="t-people">${g.map(p => `<button class="t-p" onclick="tPinDialog('${tEsc(p.dienst_nr)}', '${tEsc(p.name).replace(/'/g, '&#39;')}')">
+        ${g.length ? `<div class="t-people">${g.map((p, i) => `<button class="t-p" data-t-idx="${i}">
             <i class="fas fa-user"></i><strong>${tEsc(p.name)}</strong><span>${tEsc(p.plan_von)}–${tEsc(p.plan_bis)}${p.status ? ' · ' + (p.status === 'beendet' ? 'beendet' : 'im Dienst') : ''}</span></button>`).join('')}</div>`
             : '<p class="wqm-muted">Heute ist für dieses Objekt niemand eingeplant.</p>'}</div>`;
+    // Names/numbers stay in JS memory and are bound through listeners — never
+    // interpolated into handler code (HTML escaping is not JS escaping).
+    document.querySelectorAll('.t-p[data-t-idx]').forEach(b => b.addEventListener('click', () => {
+        const p = g[+b.dataset.tIdx];
+        if (p) tPinDialog(p.dienst_nr, p.name);
+    }));
 }
 
 function tPinDialog(dn, name, neu = false, fehler = '') {
-    document.getElementById('tMain').innerHTML = `<form class="t-card t-login" onsubmit="tPinSenden(event, '${tEsc(dn)}', '${tEsc(name).replace(/'/g, '&#39;')}', ${neu})">
+    document.getElementById('tMain').innerHTML = `<form class="t-card t-login" id="tPinForm">
         <h2>${tEsc(name)}</h2>
         <label class="wqm-label">${neu ? 'Start-PIN' : 'Deine PIN'}</label><input id="tP1" class="wqm-input t-pin" type="password" inputmode="numeric" maxlength="4" pattern="\\d{4}" required autofocus>
         ${neu ? `<p class="wqm-muted">Lege jetzt deine eigene 4-stellige PIN fest (keine gleichen Ziffern, keine Folgen wie 1234).</p>
@@ -95,6 +101,7 @@ function tPinDialog(dn, name, neu = false, fehler = '') {
         <div class="wqm-err">${tEsc(fehler)}</div>
         <button class="wqm-primary">Anmelden</button>
         <button type="button" class="wqm-secondary" onclick="tWerBistDu()">Zurück</button></form>`;
+    document.getElementById('tPinForm').addEventListener('submit', e => tPinSenden(e, dn, name, neu));
 }
 async function tPinSenden(e, dn, name, neu) {
     e.preventDefault();

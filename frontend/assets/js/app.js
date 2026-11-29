@@ -523,7 +523,7 @@ function _navFavKey() {
 function getNavFavorites() {
     try {
         const v = JSON.parse(localStorage.getItem(_navFavKey()) || '[]');
-        return Array.isArray(v) ? v.filter(p => typeof p === 'string') : [];
+        return Array.isArray(v) ? v.filter(p => typeof p === 'string' && p !== 'checklisten') : [];
     } catch (e) { return []; }
 }
 
@@ -775,6 +775,8 @@ async function loadPage(page) {
     }
     // Dokumentvorlagen moved into the central page System › Einstellungen.
     if (page === 'pdf_design') return loadPage('einstellungen?tab=dokumente');
+    // The office Checklisten page was removed; keep old bookmarks functional.
+    if (page === 'checklisten') return loadPage('qm');
     // The E-Mail section was removed (old #mail bookmarks land on the overview).
     if (page === 'mail') return loadPage('dashboard');
     // Page switch: any dialog belonging to the previous page is gone (or

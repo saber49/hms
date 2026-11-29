@@ -37,6 +37,14 @@ class WachbuchTagesberichtPdf
         $fotos = [];
         $fotoIds = collect($daten['eintraege'])->pluck('id')->all();
         $rows = $fotoIds ? \App\Support\Qm\Qm::t('qm_wb_fotos')->whereIn('eintrag_id', $fotoIds)->orderBy('id')->get() : collect();
+        if ($version) {
+            // An approved report is a frozen snapshot: only the photo ids the
+            // snapshot itself recorded may be rendered. Evidence added to the
+            // live database after the release must never retroactively appear
+            // in a document the signatory already approved and sent out.
+            $snapshotIds = collect($daten['eintraege'])->flatMap(fn ($e) => collect($e['fotos'] ?? [])->pluck('id'))->map(fn ($x) => (int) $x)->all();
+            $rows = $rows->filter(fn ($f) => in_array((int) $f->id, $snapshotIds, true))->values();
+        }
         $gezeigt = 0;
         foreach ($rows as $f) {
             if ($gezeigt >= WachbuchPdf::MAX_FOTOS) break;

@@ -154,6 +154,13 @@ class WaWachbuchController extends Controller
         if (!$e || !$blatt || $blatt->dienst_nr !== $dn) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
         if (!WachbuchService::aktiv((string) $blatt->obj_id)) return response()->json(['error' => 'Für dieses Objekt ist das Wachbuch nicht aktiv.', 'locked' => true], 409);
         if ($blatt->gegengezeichnet_am) return response()->json(['error' => 'Das Blatt ist gegengezeichnet und eingefroren.', 'locked' => true], 409);
+        // Same window as entries: the running shift, or a sheet closed within
+        // the offline catch-up allowance. Photos are evidence too — adding one
+        // to a long-closed sheet would alter a possibly countersigned day.
+        $ziel = $this->zielBlatt($dn, $blatt->einsatz_id, $request->attributes->get('qm_terminal_obj'));
+        if (!$ziel || (int) $ziel->id !== (int) $blatt->id) {
+            return response()->json(['error' => 'Fotos können nur während der eigenen Schicht oder bis zwölf Stunden nach Dienstende ergänzt werden.', 'locked' => true], 409);
+        }
         if (Qm::t('qm_wb_fotos')->where('eintrag_id', $id)->count() >= 6) return response()->json(['error' => 'Maximal 6 Fotos je Eintrag.'], 422);
         [$d, $err] = Qm::pruefe($request->all() + ['foto' => $request->file('foto')], [
             'foto' => FotoService::REGEL, 'lat' => 'nullable|numeric|between:-90,90', 'lng' => 'nullable|numeric|between:-180,180',
@@ -168,8 +175,12 @@ class WaWachbuchController extends Controller
     public function fotoAnzeigen(Request $request, int $id)
     {
         $f = Qm::t('qm_wb_fotos as f')->join('qm_wb_eintraege as w', 'w.id', '=', 'f.eintrag_id')
-            ->join('qm_wb_blaetter as b', 'b.id', '=', 'w.blatt_id')->where('f.id', $id)->first(['f.pfad', 'b.dienst_nr']);
+            ->join('qm_wb_blaetter as b', 'b.id', '=', 'w.blatt_id')->where('f.id', $id)->first(['f.pfad', 'b.dienst_nr', 'b.obj_id']);
         if (!$f || $f->dienst_nr !== (string) $request->attributes->get('worker_dienst_nr')) abort(404);
+        // A terminal session is bound to its Objekt — even the guard's own
+        // photos from other sites stay in the app, not on the shared device.
+        $terminalObj = $request->attributes->get('qm_terminal_obj');
+        if ($terminalObj && (string) $f->obj_id !== (string) $terminalObj) abort(404);
         return WachbuchblattController::fotoResponse($f->pfad);
     }
 
