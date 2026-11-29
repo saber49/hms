@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Schema;
  * migration levels used to fire 25+ of them per request. Tenant schemas only
  * change when a migration runs (i.e. at deploy time, which also restarts the
  * Octane workers), so caching the column/table listing per tenant for one
- * hour is safe: worst case a just-migrated column is invisible for a few
- * minutes on a node that somehow was not restarted.
+ * hour. The generation counter below invalidates cached listings after
+ * tenant:migrate, including when Redis survives an Octane restart.
  *
  * Keys are namespaced by tenant id — under Octane the same PHP worker serves
  * many tenants, so no cross-tenant leakage is possible.
@@ -49,9 +49,13 @@ final class TenantSchema
         if (!$tenant) {
             return Schema::connection('tenant')->hasTable($table);
         }
-        $key = "tschema_tables:{$tenant->id}:" . self::gen($tenant->id);
-        $tables = Cache::remember($key, self::TTL, function () {
-            return array_map('strtolower', Schema::connection('tenant')->getTableListing());
+        $key = "tschema_tables_v2:{$tenant->id}:" . self::gen($tenant->id);
+        $tables = Cache::remember($key, self::TTL, function () use ($tenant) {
+            // With no schema argument Laravel lists ALL visible databases and
+            // returns qualified names (db.table). Limit this to the active
+            // tenant and request unqualified names for the membership check.
+            return array_map('strtolower', Schema::connection('tenant')
+                ->getTableListing($tenant->database, false));
         });
         return in_array(strtolower($table), $tables, true);
     }
