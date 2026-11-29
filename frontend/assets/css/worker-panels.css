@@ -23,7 +23,7 @@
 .wp-overlay-bg {
     position: absolute;
     inset: 0;
-    background: color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+    background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
     backdrop-filter: blur(2px);
     cursor: pointer;
 }

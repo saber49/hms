@@ -181,7 +181,7 @@ header('Expires: 0');
     </script>
     <!-- Material Design 3 — official design tokens (must load BEFORE all module sheets) -->
     <link rel="stylesheet" href="assets/css/md3-tokens.css?v=20261117md3l">
-    <link rel="stylesheet" href="assets/css/style.css?v=20261117md3l">
+    <link rel="stylesheet" href="assets/css/style.css?v=20261129scrim1">
     <link rel="stylesheet" href="assets/css/customers.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/interessenten.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/qm.css?v=20261118qmfix1">
@@ -192,16 +192,16 @@ header('Expires: 0');
     <link rel="stylesheet" href="assets/css/workers.css?v=20261117docui1">
     <link rel="stylesheet" href="assets/css/absences.css?v=20261129abtoggle3">
     <link rel="stylesheet" href="assets/css/notifications.css?v=20261117md3l">
-    <link rel="stylesheet" href="assets/css/tasks.css?v=20261123wx1">
+    <link rel="stylesheet" href="assets/css/tasks.css?v=20261129scrim1">
     <link rel="stylesheet" href="assets/css/monatsabschluss.css?v=20261126contrast1">
     <link rel="stylesheet" href="assets/css/incoming_orders.css?v=20261117md3l">
-    <link rel="stylesheet" href="assets/css/order_confirmations.css?v=20261117md3l">
+    <link rel="stylesheet" href="assets/css/order_confirmations.css?v=20261129scrim1">
     <link rel="stylesheet" href="assets/css/orders.css?v=20261129orderfix1">
     <link rel="stylesheet" href="assets/css/messages.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/worker_messages.css?v=20261117md3l">
-    <link rel="stylesheet" href="assets/css/worker-panels.css?v=20261117md3l">
+    <link rel="stylesheet" href="assets/css/worker-panels.css?v=20261129scrim1">
     <link rel="stylesheet" href="assets/css/dashboard.css?v=20261117md3l">
-    <link rel="stylesheet" href="assets/css/controlling.css?v=20261117md3l">
+    <link rel="stylesheet" href="assets/css/controlling.css?v=20261129scrim1">
     <link rel="stylesheet" href="assets/css/users.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/pdf_design.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/company_documents.css?v=20261117md3l">

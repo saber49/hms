@@ -1091,7 +1091,7 @@ md-icon-button.modal-close { --md-icon-button-icon-color: var(--md-sys-color-on-
     right: 0;
     bottom: 0;
     z-index: 10000;
-    background: color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent);
+    background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
     display: flex;
     align-items: center;
     justify-content: center;

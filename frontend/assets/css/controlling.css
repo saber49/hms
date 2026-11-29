@@ -549,7 +549,7 @@
 .ctrl-snap-drawer-overlay {
     position: fixed;
     inset: 0;
-    background: color-mix(in srgb, var(--md-sys-color-primary) 40%, transparent);
+    background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
     opacity: 0;
     visibility: hidden;
     transition: var(--transition);
@@ -705,7 +705,7 @@
 /* ---------- Drill-down panel ---------- */
 .ctrl-drill-overlay {
     position: fixed; inset: 0;
-    background: color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+    background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
     backdrop-filter: blur(2px);
     opacity: 0; pointer-events: none;
     transition: opacity 0.25s ease;
