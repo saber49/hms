@@ -32,7 +32,7 @@ final class TenantSchema
             // No tenant context → no caching (CLI migration paths etc.).
             return array_map('strtolower', Schema::connection('tenant')->getColumnListing($table));
         }
-        $key = "tschema_cols:{$tenant->id}:{$table}";
+        $key = "tschema_cols:{$tenant->id}:" . self::gen($tenant->id) . ":{$table}";
         return Cache::remember($key, self::TTL, function () use ($table) {
             return array_map('strtolower', Schema::connection('tenant')->getColumnListing($table));
         });
@@ -49,19 +49,29 @@ final class TenantSchema
         if (!$tenant) {
             return Schema::connection('tenant')->hasTable($table);
         }
-        $key = "tschema_tables:{$tenant->id}";
+        $key = "tschema_tables:{$tenant->id}:" . self::gen($tenant->id);
         $tables = Cache::remember($key, self::TTL, function () {
             return array_map('strtolower', Schema::connection('tenant')->getTableListing());
         });
         return in_array(strtolower($table), $tables, true);
     }
 
-    /** Forget the cached schema of one tenant (call after running migrations). */
-    public static function flush(int $tenantId, ?string $table = null): void
+    /**
+     * Schema generation of one tenant. Every cache key embeds it, so
+     * flush() below can invalidate ALL of the tenant's entries at once —
+     * without this, per-table column keys could never be enumerated and a
+     * just-migrated column would stay invisible for up to TTL seconds on
+     * the Redis cache that survives Octane restarts. Orphaned keys of the
+     * old generation expire on their own TTL.
+     */
+    private static function gen(int $tenantId): int
     {
-        if ($table !== null) {
-            Cache::forget("tschema_cols:{$tenantId}:{$table}");
-        }
-        Cache::forget("tschema_tables:{$tenantId}");
+        return (int) Cache::get("tschema_gen:{$tenantId}", 0);
+    }
+
+    /** Invalidate every cached schema entry of one tenant (call after running migrations). */
+    public static function flush(int $tenantId): void
+    {
+        Cache::increment("tschema_gen:{$tenantId}");
     }
 }
