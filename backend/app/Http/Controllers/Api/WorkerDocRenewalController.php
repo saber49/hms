@@ -6,10 +6,10 @@ use App\Helpers\NotificationDispatcher;
 use App\Http\Controllers\Controller;
 use App\Services\TenantService;
 use App\Support\BereichScope;
+use App\Support\TenantSchema;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -30,7 +30,7 @@ class WorkerDocRenewalController extends Controller
 {
     private function ready(): bool
     {
-        return Schema::connection('tenant')->hasTable('mitarbeiter_dokument_anfragen');
+        return TenantSchema::hasTable('mitarbeiter_dokument_anfragen');
     }
 
     private function isWorkerUploadPath(?string $path, string $dienstNr): bool
@@ -220,7 +220,7 @@ class WorkerDocRenewalController extends Controller
             }
 
             if ($existing) {
-                if (!Schema::connection('tenant')->hasTable('mitarbeiter_dokument_versionen')) {
+                if (!TenantSchema::hasTable('mitarbeiter_dokument_versionen')) {
                     DB::connection('tenant')->rollBack();
                     return response()->json(['error' => 'Dokumentenarchiv noch nicht verfügbar'], 409);
                 }

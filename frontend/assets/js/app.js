@@ -1787,6 +1787,49 @@ function renderCompanyTab(c) {
  * `enc` = encodeURIComponent(path) (use hmsFileArg() when building onclick).
  */
 function hmsFileArg(path) { return encodeURIComponent(path || '').replace(/'/g, '%27'); }
+
+/**
+ * Encode a string for safe embedding inside an inline event handler.
+ *
+ * Inline handlers are parsed TWICE: first by the HTML parser (which decodes
+ * entities like &#39; back into real quotes) and then by the JS engine.
+ * That is why escapeHtml() inside onclick="fn('...')" is useless — the
+ * entity is decoded before the JS engine ever sees it, and a quote in the
+ * value breaks out of the string (broken UI at best, stored XSS at worst).
+ *
+ * Correct layering used here:
+ *   1. JSON.stringify produces a valid JS string literal (double-quoted,
+ *      every inner " or \ escaped for the JS layer).
+ *   2. Entity-encoding & < > " ' protects the HTML attribute layer.
+ * The browser undoes step 2, the JS engine undoes step 1 — the function
+ * receives exactly the original string.
+ *
+ * Usage:  onclick="fn(${hmsJsStr(value)})"   — no manual quotes!
+ */
+function hmsJsStr(s) {
+    return JSON.stringify(String(s ?? ''))
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+window.hmsJsStr = hmsJsStr;
+
+/**
+ * Same layering as hmsJsStr but for arbitrary VALUES (objects, arrays,
+ * numbers) — the value is JSON-serialised as a JS literal. Use hmsJsStr
+ * for plain strings and hmsJsVal when passing structured data.
+ */
+function hmsJsVal(v) {
+    return JSON.stringify(v ?? null)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+window.hmsJsVal = hmsJsVal;
 async function hmsOpenFile(enc, download = false) {
     const win = download ? null : window.open('', '_blank');
     try {

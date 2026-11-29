@@ -214,7 +214,14 @@ function wkProfileCompleteness(w) {
     let critMissing = 0;
 
     for (const f of WK_REQUIRED_FIELDS) {
-        const v = w[f.key];
+        let v = w[f.key];
+        // Payroll-critical values are withheld server-side unless the user
+        // holds stammdaten.mitarbeiter.sensitive — a boolean has_* presence
+        // flag takes their place so completeness can still be computed
+        // without ever seeing the data.
+        if (v === undefined && typeof w['has_' + f.key] === 'boolean') {
+            v = w['has_' + f.key] ? '\u2022\u2022\u2022' : '';
+        }
         const empty = f.isMissing
             ? f.isMissing(v)
             : (v === null || v === undefined || String(v).trim() === '');
@@ -422,6 +429,7 @@ function wkToolbarHtml() {
                             <md-icon slot="leading-icon">work</md-icon>
                             <md-select-option value="" ${!f.beschaeftigung ? 'selected' : ''}><div slot="headline">Alle Beschäftigungen</div></md-select-option>
                             ${ART_DER_BESCHAEFTIGUNG.map(a => `<md-select-option value="${a}" ${f.beschaeftigung === a ? 'selected' : ''}><div slot="headline">${a}</div></md-select-option>`).join('')}
+                            <md-select-option value="Ohne Angabe" ${f.beschaeftigung === 'Ohne Angabe' ? 'selected' : ''}><div slot="headline">Ohne Angabe</div></md-select-option>
                         </md-outlined-select>
                         <md-outlined-select class="wk-extra-filter" id="wkFilterBereich" aria-label="Bereich" title="Bereich">
                             <md-icon slot="leading-icon">domain</md-icon>
@@ -432,7 +440,7 @@ function wkToolbarHtml() {
                 </div>
                 <div class="wk-tb-actions">
                     <md-outlined-button class="wk-tb-btn" onclick="togglePortalLink('worker')" title="Mitarbeiter-App Link"><md-icon slot="icon">smartphone</md-icon>App-Link</md-outlined-button>
-                    <md-outlined-button class="wk-tb-btn" onclick="wkExportCsv()" title="CSV exportieren"><md-icon slot="icon">download</md-icon>CSV</md-outlined-button>
+                    ${(typeof hasPermission !== 'function' || hasPermission('stammdaten.mitarbeiter.sensitive')) ? `<md-outlined-button class="wk-tb-btn" onclick="wkExportCsv()" title="CSV exportieren"><md-icon slot="icon">download</md-icon>CSV</md-outlined-button>` : ''}
                     <md-filled-button class="wk-tb-btn wk-tb-primary" onclick="openWorkerModal()" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">add</md-icon>Mitarbeiter anlegen</md-filled-button>
                 </div>
             </div>
@@ -468,7 +476,13 @@ function wkApplyFilters() {
     const filtered = _wkState.workers.filter(w => {
         if (_wkState.filterMode === 'aktiv'   && w.aktiv != 1) return false;
         if (_wkState.filterMode === 'inaktiv' && w.aktiv == 1) return false;
-        if (_wkState.beschaeftigung && (w.art_der_beschaeftigung || '') !== _wkState.beschaeftigung && !(w.art_der_beschaeftigung || '').startsWith(_wkState.beschaeftigung)) return false;
+        if (_wkState.beschaeftigung) {
+            // Normalized exactly like the stats() backend grouping: NULL/''
+            // collapse into the "Ohne Angabe" bucket, otherwise the KPI
+            // drilldown for that bucket would match nothing at all.
+            const wt = (w.art_der_beschaeftigung || '').trim() || 'Ohne Angabe';
+            if (wt !== _wkState.beschaeftigung && !wt.startsWith(_wkState.beschaeftigung)) return false;
+        }
         if (_wkState.bereich) {
             const tags = (typeof bereichTagsOf === 'function') ? bereichTagsOf(w) : [w.bereich].filter(Boolean);
             if (!tags.some(t => t.toLowerCase() === _wkState.bereich.toLowerCase())) return false;
@@ -555,21 +569,21 @@ function wkCardHtml(w) {
         : '';
 
     return `
-        <div data-mk="${escapeHtml(w.dienst_nr)}" class="wk-card ${isActive ? '' : 'inactive'}" onclick="wkOpenProfile('${w.dienst_nr}')">
+        <div data-mk="${escapeHtml(w.dienst_nr)}" class="wk-card ${isActive ? '' : 'inactive'}" onclick="wkOpenProfile(${hmsJsStr(w.dienst_nr)})">
             ${pendingBadgeHtml}
             <md-icon-button class="wk-card-menu" onclick="event.stopPropagation();wkToggleDropdown(this)" title="Menü"><md-icon>more_horiz</md-icon></md-icon-button>
             <div class="wk-card-dropdown">
-                <md-text-button onclick="event.stopPropagation();openWorkerModal('${w.dienst_nr}')"><md-icon slot="icon">edit</md-icon>Bearbeiten</md-text-button>
-                <md-text-button onclick="event.stopPropagation();openWorkerDocs('${w.dienst_nr}')"><md-icon slot="icon">folder_open</md-icon>Dokumente</md-text-button>
-                <md-text-button onclick="event.stopPropagation();openWorkerAbsences('${w.dienst_nr}')"><md-icon slot="icon">event_busy</md-icon>Abwesenheiten</md-text-button>
-                <md-text-button onclick="event.stopPropagation();wkResetPasswordModal('${w.dienst_nr}')"><md-icon slot="icon">key</md-icon>Passwort ändern</md-text-button>
+                <md-text-button onclick="event.stopPropagation();openWorkerModal(${hmsJsStr(w.dienst_nr)})"><md-icon slot="icon">edit</md-icon>Bearbeiten</md-text-button>
+                <md-text-button onclick="event.stopPropagation();openWorkerDocs(${hmsJsStr(w.dienst_nr)})"><md-icon slot="icon">folder_open</md-icon>Dokumente</md-text-button>
+                <md-text-button onclick="event.stopPropagation();openWorkerAbsences(${hmsJsStr(w.dienst_nr)})"><md-icon slot="icon">event_busy</md-icon>Abwesenheiten</md-text-button>
+                <md-text-button onclick="event.stopPropagation();wkResetPasswordModal(${hmsJsStr(w.dienst_nr)})"><md-icon slot="icon">key</md-icon>Passwort ändern</md-text-button>
                 ${isActive
-                    ? `<md-text-button class="md-btn-danger text-danger" onclick="event.stopPropagation();deactivateWorker('${w.dienst_nr}')"><md-icon slot="icon">block</md-icon>Deaktivieren</md-text-button>`
-                    : `<md-text-button onclick="event.stopPropagation();reactivateWorker('${w.dienst_nr}')"><md-icon slot="icon">undo</md-icon>Reaktivieren</md-text-button>`}
-                <md-text-button class="md-btn-danger text-danger" onclick="event.stopPropagation();deleteWorker('${w.dienst_nr}')" style="border-top: 1px solid var(--md-sys-color-error-container)"><md-icon slot="icon">delete</md-icon>Endgültig löschen</md-text-button>
+                    ? `<md-text-button class="md-btn-danger text-danger" onclick="event.stopPropagation();deactivateWorker(${hmsJsStr(w.dienst_nr)})"><md-icon slot="icon">block</md-icon>Deaktivieren</md-text-button>`
+                    : `<md-text-button onclick="event.stopPropagation();reactivateWorker(${hmsJsStr(w.dienst_nr)})"><md-icon slot="icon">undo</md-icon>Reaktivieren</md-text-button>`}
+                <md-text-button class="md-btn-danger text-danger" onclick="event.stopPropagation();deleteWorker(${hmsJsStr(w.dienst_nr)})" style="border-top: 1px solid var(--md-sys-color-error-container)"><md-icon slot="icon">delete</md-icon>Endgültig löschen</md-text-button>
             </div>
             <div class="wk-avatar" style="background:${color}">
-                ${w.foto ? `<img src="${w.foto}" alt="">` : escapeHtml(initials)}
+                ${w.foto ? `<img src="${escapeHtml(w.foto)}" alt="">` : escapeHtml(initials)}
                 <span class="wk-avatar-status ${isActive ? 'active' : 'inactive'}"></span>
             </div>
             <div class="wk-card-name">${escapeHtml(w.vorname)} ${escapeHtml(w.name)}</div>
@@ -638,7 +652,7 @@ async function wkOpenExpiringDocs() {
         const history = `<md-icon-button onclick="event.stopPropagation();wkOpenRenewalLog(${a.id})" title="${logTitle}"><md-icon>history</md-icon></md-icon-button>`;
         if (a.status === 'hochgeladen') return `
             <span style="background: var(--md-sys-color-primary-container);color: var(--md-sys-color-primary);border-radius:8px;padding:2px 8px;font-size:0.72rem;font-weight:600;white-space:nowrap">${wkIcon('upload_file', 'font-size:13px;vertical-align:-2px')} Zur Prüfung</span>
-            <md-filled-tonal-button onclick="event.stopPropagation();wkApproveDocRenewal(${a.id},'${a.ablaufdatum_neu || ''}','${hmsFileArg(a.dienst_nr)}',${a.dokument_id || 'null'})">Prüfen</md-filled-tonal-button>${history}`;
+            <md-filled-tonal-button onclick="event.stopPropagation();wkApproveDocRenewal(${a.id},${hmsJsStr(a.ablaufdatum_neu || '')},'${hmsFileArg(a.dienst_nr)}',${a.dokument_id || 'null'})">Prüfen</md-filled-tonal-button>${history}`;
         if (a.status === 'abgelehnt') return `<span style="background: var(--md-sys-color-error-container);color: var(--md-sys-color-error);border-radius:8px;padding:2px 8px;font-size:0.72rem;font-weight:600;white-space:nowrap" title="Mitarbeiter muss erneut hochladen">${wkIcon('replay', 'font-size:13px;vertical-align:-2px')} Abgelehnt</span>${history}`;
         return `
             <span style="display:inline-flex;align-items:center;gap:4px;background: var(--md-ext-color-warning-container);color: var(--md-ext-color-warning);border-radius:8px;padding:2px 8px;font-size:0.72rem;font-weight:600;white-space:nowrap" title="Mitarbeiter wurde per E-Mail, App-Push und In-App-Benachrichtigung informiert\n${anfrageVon}\n${requestedAt}${resendInfo}">${wkIcon('send', 'font-size:13px;vertical-align:-2px')} Angefordert${resendCount > 0 ? ' · ' + resendCount + 'x erneut' : ''}</span>
@@ -659,7 +673,7 @@ async function wkOpenExpiringDocs() {
             </div>
             <div class="wk-cl-actions" style="display:flex;gap:6px">
                 <md-icon-button onclick="wkOpenRenewalFile(${a.id})" title="Neues PDF ansehen"><md-icon>visibility</md-icon></md-icon-button>
-                <md-filled-tonal-button onclick="wkApproveDocRenewal(${a.id},'${a.ablaufdatum_neu || ''}','${hmsFileArg(a.dienst_nr)}',${a.dokument_id || 'null'})">Prüfen</md-filled-tonal-button>
+                <md-filled-tonal-button onclick="wkApproveDocRenewal(${a.id},${hmsJsStr(a.ablaufdatum_neu || '')},'${hmsFileArg(a.dienst_nr)}',${a.dokument_id || 'null'})">Prüfen</md-filled-tonal-button>
                 <md-icon-button style="--md-icon-button-icon-color:#dc2626" onclick="wkRejectDocRenewal(${a.id},'${hmsFileArg(a.dienst_nr)}')" title="Ablehnen"><md-icon>close</md-icon></md-icon-button>
             </div>
         </div>
@@ -678,7 +692,7 @@ async function wkOpenExpiringDocs() {
                 const icon = r.status === 'expired' ? 'error' : 'hourglass_top';
                 const req = renewalByDoc['d' + r.id] || renewalByDoc['t' + r.dienst_nr + '|' + r.titel];
                 return `
-                    <div class="wk-cl-item ${cls}" style="cursor:pointer" onclick="wkOpenProfile('${r.dienst_nr}');closeWorkersDialog();">
+                    <div class="wk-cl-item ${cls}" style="cursor:pointer" onclick="wkOpenProfile(${hmsJsStr(r.dienst_nr)});closeWorkersDialog();">
                         ${wkIcon(icon, r.status === 'expired' ? 'color:var(--wk-danger)' : 'color:var(--wk-warn)')}
                         <div class="wk-cl-body">
                             <div class="wk-cl-title">${escapeHtml(r.titel)} — ${escapeHtml(r.vorname || '')} ${escapeHtml(r.name || '')}</div>
@@ -689,7 +703,7 @@ async function wkOpenExpiringDocs() {
                             </div>
                         </div>
                         <div class="wk-cl-actions" style="display:flex;gap:6px;align-items:center">
-                            ${req ? statusChip(req, req.status === 'angefordert') : `<md-outlined-button onclick="event.stopPropagation();wkRequestDocRenewal('${r.dienst_nr}',${r.id},'${escapeHtml(r.titel).replace(/'/g, '&#39;')}')" title="Mitarbeiter per E-Mail + App + Push auffordern, das Dokument zu erneuern"><md-icon slot="icon">send</md-icon>Erneuerung anfordern</md-outlined-button>`}
+                            ${req ? statusChip(req, req.status === 'angefordert') : `<md-outlined-button onclick="event.stopPropagation();wkRequestDocRenewal(${hmsJsStr(r.dienst_nr)},${r.id},${hmsJsStr(r.titel)})" title="Mitarbeiter per E-Mail + App + Push auffordern, das Dokument zu erneuern"><md-icon slot="icon">send</md-icon>Erneuerung anfordern</md-outlined-button>`}
                             <md-icon-button onclick="event.stopPropagation();hmsOpenFile('${hmsFileArg(r.dateipfad)}')" title="PDF ansehen"><md-icon>visibility</md-icon></md-icon-button>
                         </div>
                     </div>
@@ -741,9 +755,9 @@ function wkOpenBirthdays() {
     const html = `
         <div class="wk-cl-list">
             ${rows.map(r => `
-                <div class="wk-cl-item" style="cursor:pointer;border-left: 3px solid var(--md-sys-color-error-container)" onclick="wkOpenProfile('${r.dienst_nr}');closeWorkersDialog();">
+                <div class="wk-cl-item" style="cursor:pointer;border-left: 3px solid var(--md-sys-color-error-container)" onclick="wkOpenProfile(${hmsJsStr(r.dienst_nr)});closeWorkersDialog();">
                     <div style="width:36px;height:36px;border-radius:50%;flex:0 0 36px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.8rem;color:white;background:${wkAvatarColor(r.dienst_nr)};overflow:hidden">
-                        ${r.foto ? `<img src="${r.foto}" alt="" style="width:100%;height:100%;object-fit:cover">` : wkInitials(r.vorname, r.name)}
+                        ${r.foto ? `<img src="${escapeHtml(r.foto)}" alt="" style="width:100%;height:100%;object-fit:cover">` : wkInitials(r.vorname, r.name)}
                     </div>
                     <div class="wk-cl-body">
                         <div class="wk-cl-title">${escapeHtml(r.vorname || '')} ${escapeHtml(r.name || '')}</div>
@@ -769,9 +783,9 @@ function wkOpenBirthdays() {
 // ============================================================
 function wkPersonRow(w, metaHtml, accent) {
     return `
-        <div class="wk-cl-item" style="cursor:pointer;border-left:3px solid ${accent}" onclick="wkOpenProfile('${w.dienst_nr}');closeWorkersDialog();">
+        <div class="wk-cl-item" style="cursor:pointer;border-left:3px solid ${accent}" onclick="wkOpenProfile(${hmsJsStr(w.dienst_nr)});closeWorkersDialog();">
             <div style="width:36px;height:36px;border-radius:50%;flex:0 0 36px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.8rem;color:white;background:${wkAvatarColor(w.dienst_nr)};overflow:hidden">
-                ${w.foto ? `<img src="${w.foto}" alt="" style="width:100%;height:100%;object-fit:cover">` : wkInitials(w.vorname, w.name)}
+                ${w.foto ? `<img src="${escapeHtml(w.foto)}" alt="" style="width:100%;height:100%;object-fit:cover">` : wkInitials(w.vorname, w.name)}
             </div>
             <div class="wk-cl-body">
                 <div class="wk-cl-title">${escapeHtml(w.vorname || '')} ${escapeHtml(w.name || '')}</div>
@@ -846,7 +860,7 @@ function wkOpenBeschaeftigungDetail() {
         const typ = d.typ || 'Ohne Angabe';
         const pct = Math.round((d.anzahl || 0) / total * 100);
         return `
-            <div class="wk-cl-item" style="cursor:pointer" onclick="wkFilterByBeschaeftigung('${String(typ).replace(/'/g, "\\'")}')">
+            <div class="wk-cl-item" style="cursor:pointer" onclick="wkFilterByBeschaeftigung(${hmsJsStr(String(typ))})">
                 <div class="wk-cl-body" style="flex:1">
                     <div class="wk-cl-title" style="display:flex;justify-content:space-between;align-items:center">
                         <span>${escapeHtml(typ)}</span>
@@ -868,7 +882,7 @@ function wkOpenBeschaeftigungDetail() {
 
 function wkFilterByBeschaeftigung(typ) {
     closeWorkersDialog();
-    _wkState.beschaeftigung = typ === 'Ohne Angabe' ? '' : typ;
+    _wkState.beschaeftigung = typ;
     const sel = document.getElementById('wkFilterBeschaeftigung');
     if (sel) sel.value = _wkState.beschaeftigung;
     wkApplyFilters();
@@ -917,7 +931,7 @@ async function wkOpenUrlaubDetail() {
             <span style="background:var(--wk-bg-soft);color:var(--wk-text-muted);border-radius:12px;padding:4px 12px;font-size:0.8rem;font-weight:600">${withEnt.length} mit Urlaubsanspruch</span>
         </div>
         ${rows.length ? `<div class="wk-cl-list">${rows.map(r => `
-            <div class="wk-cl-item" style="cursor:pointer" onclick="wkOpenProfile('${r.w.dienst_nr}');closeWorkersDialog();">
+            <div class="wk-cl-item" style="cursor:pointer" onclick="wkOpenProfile(${hmsJsStr(r.w.dienst_nr)});closeWorkersDialog();">
                 <div class="wk-cl-body" style="flex:1">
                     <div class="wk-cl-title" style="display:flex;justify-content:space-between;align-items:center">
                         <span>${escapeHtml(r.w.vorname || '')} ${escapeHtml(r.w.name || '')}</span>
@@ -1093,7 +1107,7 @@ async function wkOpenProfile(dienstNr) {
         <div class="wk-profile" data-mk="${escapeHtml(dienstNr)}">
             <div class="wk-profile-sidebar">
                 <div class="wk-profile-avatar" style="background:${color}" onclick="document.getElementById('wkPhotoInput').click()" title="Foto ändern">
-                    ${w.foto ? `<img src="${w.foto}" alt="" id="wkProfileImg">` : escapeHtml(initials)}
+                    ${w.foto ? `<img src="${escapeHtml(w.foto)}" alt="" id="wkProfileImg">` : escapeHtml(initials)}
                 </div>
                 <input type="file" id="wkPhotoInput" accept=".jpg,.jpeg,.png,.webp" style="display:none" onchange="wkUploadPhoto('${w.dienst_nr}')">
                 <div class="wk-profile-name">${escapeHtml(w.vorname)} ${escapeHtml(w.name)}</div>
@@ -1102,11 +1116,11 @@ async function wkOpenProfile(dienstNr) {
                 ${w.stadion_gesperrt == 1 ? `<div style="display:flex;align-items:center;justify-content:center;gap:6px;margin:10px 0 4px;padding:8px 10px;border-radius:10px;font-size:0.8rem;font-weight:700;color: var(--md-sys-color-error);background: color-mix(in srgb, var(--md-sys-color-error) 12%, transparent);border: 1px solid color-mix(in srgb, var(--md-sys-color-error) 35%, transparent)">${wkIcon('block')} Gesperrt — keine Stadion-/DFB-Einsätze</div>` : ''}
                 ${w.eintritt ? `<div class="wk-profile-eintritt">${wkIcon('work', 'font-size:13px')} Eintritt: ${formatDate(w.eintritt)}</div>` : ''}
                 <div class="wk-profile-actions">
-                    <md-filled-tonal-icon-button class="wk-profile-action-btn" onclick="openWorkerModal('${w.dienst_nr}')" title="Bearbeiten" aria-label="Bearbeiten"><md-icon>edit</md-icon></md-filled-tonal-icon-button>
+                    <md-filled-tonal-icon-button class="wk-profile-action-btn" onclick="openWorkerModal(${hmsJsStr(w.dienst_nr)})" title="Bearbeiten" aria-label="Bearbeiten"><md-icon>edit</md-icon></md-filled-tonal-icon-button>
                     <md-filled-tonal-icon-button class="wk-profile-action-btn" onclick="document.getElementById('wkPhotoInput').click()" title="Foto hochladen" aria-label="Foto hochladen"><md-icon>photo_camera</md-icon></md-filled-tonal-icon-button>
-                    <md-filled-tonal-icon-button class="wk-profile-action-btn is-warning" onclick="wkResetPasswordModal('${w.dienst_nr}')" title="Passwort ändern" aria-label="Passwort ändern"><md-icon>key</md-icon></md-filled-tonal-icon-button>
-                    <md-filled-tonal-icon-button class="wk-profile-action-btn is-danger" onclick="${w.aktiv == 1 ? `deactivateWorker('${w.dienst_nr}')` : `reactivateWorker('${w.dienst_nr}')`}" title="${w.aktiv == 1 ? 'Deaktivieren' : 'Reaktivieren'}" aria-label="${w.aktiv == 1 ? 'Deaktivieren' : 'Reaktivieren'}"><md-icon>${w.aktiv == 1 ? 'block' : 'undo'}</md-icon></md-filled-tonal-icon-button>
-                    <md-filled-tonal-icon-button class="wk-profile-action-btn is-danger" onclick="deleteWorker('${w.dienst_nr}')" title="Endgültig löschen" aria-label="Endgültig löschen"><md-icon>delete</md-icon></md-filled-tonal-icon-button>
+                    <md-filled-tonal-icon-button class="wk-profile-action-btn is-warning" onclick="wkResetPasswordModal(${hmsJsStr(w.dienst_nr)})" title="Passwort ändern" aria-label="Passwort ändern"><md-icon>key</md-icon></md-filled-tonal-icon-button>
+                    <md-filled-tonal-icon-button class="wk-profile-action-btn is-danger" onclick="${w.aktiv == 1 ? `deactivateWorker(${hmsJsStr(w.dienst_nr)})` : `reactivateWorker(${hmsJsStr(w.dienst_nr)})`}" title="${w.aktiv == 1 ? 'Deaktivieren' : 'Reaktivieren'}" aria-label="${w.aktiv == 1 ? 'Deaktivieren' : 'Reaktivieren'}"><md-icon>${w.aktiv == 1 ? 'block' : 'undo'}</md-icon></md-filled-tonal-icon-button>
+                    <md-filled-tonal-icon-button class="wk-profile-action-btn is-danger" onclick="deleteWorker(${hmsJsStr(w.dienst_nr)})" title="Endgültig löschen" aria-label="Endgültig löschen"><md-icon>delete</md-icon></md-filled-tonal-icon-button>
                 </div>
                 <md-outlined-button class="wk-profile-back" onclick="renderWorkers()"><md-icon slot="icon">arrow_back</md-icon>Zurück zur Übersicht</md-outlined-button>
             </div>
@@ -1223,8 +1237,14 @@ function wkStammdatenTabHtml(w) {
     // modal's Sicherheits-Tab (wkSecMode).
     const sec = wkSecMode((typeof bereichTagsOf === 'function') ? bereichTagsOf(w) : [w.bereich], _wkQualCatalogCache || [], w);
     const e = (v) => escapeHtml(f(v));
-    const lohnHtml = (w.stundenlohn !== null && w.stundenlohn !== undefined && w.stundenlohn !== '' && Number(w.stundenlohn) > 0)
-        ? formatCurrency(w.stundenlohn) + (w.lohn_typ === 'gehalt' ? ' / Monat' : ' / Std') : '';
+    const smasked = !!w._sensitive_masked;
+    const smask = (hasFlag) => hasFlag
+        ? '<span style="color:var(--gray-500);letter-spacing:2px" title="Keine Berechtigung: stammdaten.mitarbeiter.sensitive">••••••</span>'
+        : '';
+    const lohnHtml = smasked
+        ? smask(w.has_stundenlohn)
+        : ((w.stundenlohn !== null && w.stundenlohn !== undefined && w.stundenlohn !== '' && Number(w.stundenlohn) > 0)
+            ? formatCurrency(w.stundenlohn) + (w.lohn_typ === 'gehalt' ? ' / Monat' : ' / Std') : '');
     const appLoginHtml = w.app_last_login
         ? formatDate(String(w.app_last_login).substring(0, 10)) + (w.app_first_login ? ` <small style="color:var(--gray-500);font-weight:400">(erstmals ${formatDate(String(w.app_first_login).substring(0, 10))})</small>` : '')
         : '<span class="status status-nein">Noch kein App-Login</span>';
@@ -1288,20 +1308,20 @@ function wkStammdatenTabHtml(w) {
         // Issued equipment (Lager & Ausrüstung) — filled async by wkLoadLager().
         '<div id="wkLagerBox"></div>',
         wkSdSection('account_balance', 'Steuer & Sozialversicherung', [
-            ['Steuer-ID', e(w.steuer_id), { mono: true }],
-            ['SV-Nummer', e(w.sv_nummer), { mono: true }],
+            ['Steuer-ID', smasked ? smask(w.has_steuer_id) : e(w.steuer_id), { mono: true }],
+            ['SV-Nummer', smasked ? smask(w.has_sv_nummer) : e(w.sv_nummer), { mono: true }],
             ['Steuerklasse', w.steuerklasse ? `${escapeHtml(w.steuerklasse)}${w.steuerklasse == 4 && w.steuer_faktor ? ' · Faktor ' + escapeHtml(w.steuer_faktor) : ''}` : ''],
             ['Krankenkasse', e(w.krankenkasse)],
         ]),
         wkSdSection('account_balance_wallet', 'Bankverbindung', [
-            ['IBAN', e(w.bank_verbindung), { mono: true, wide: true }],
+            ['IBAN', smasked ? smask(w.has_bank_verbindung) : e(w.bank_verbindung), { mono: true, wide: true }],
         ]),
     ];
     return `
         <div class="wk-data-card">
             <div class="wk-sd">${sections.join('')}</div>
             <div class="wk-data-actions">
-                <md-filled-button onclick="openWorkerModal('${w.dienst_nr}')" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">edit</md-icon>Bearbeiten</md-filled-button>
+                <md-filled-button onclick="openWorkerModal(${hmsJsStr(w.dienst_nr)})" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">edit</md-icon>Bearbeiten</md-filled-button>
             </div>
         </div>
     `;
@@ -1370,7 +1390,7 @@ async function wkLoadDocs(dienstNr, loaded) {
                     ${uiFilePicker({ id: 'wkDocFile', label: 'PDF-Datei *', accept: '.pdf,application/pdf', buttonLabel: 'PDF auswählen', cls: 'wk-doc-file-picker' })}
                 </div>
                 <div class="wk-docs-upload-submit">
-                    <md-filled-button onclick="wkUploadDoc('${dienstNr}')"><md-icon slot="icon">cloud_upload</md-icon>Hochladen</md-filled-button>
+                    <md-filled-button onclick="wkUploadDoc(${hmsJsStr(dienstNr)})"><md-icon slot="icon">cloud_upload</md-icon>Hochladen</md-filled-button>
                 </div>
             </div>
         </div>
@@ -1379,14 +1399,14 @@ async function wkLoadDocs(dienstNr, loaded) {
             <div class="wk-docs-upload-grid" style="margin-top:10px">
                 <md-outlined-text-field id="wkRequestTitel" label="Dokumenttitel *" placeholder="z. B. Führungszeugnis" style="width:100%"></md-outlined-text-field>
                 <md-outlined-text-field id="wkRequestNachricht" label="Nachricht (optional)" style="width:100%"></md-outlined-text-field>
-                <md-filled-tonal-button onclick="wkRequestNewDoc('${dienstNr}')"><md-icon slot="icon">send</md-icon>Anfordern</md-filled-tonal-button>
+                <md-filled-tonal-button onclick="wkRequestNewDoc(${hmsJsStr(dienstNr)})"><md-icon slot="icon">send</md-icon>Anfordern</md-filled-tonal-button>
             </div>
             ${ownRequests.length ? `<div style="margin-top:12px">${ownRequests.map(r => `
                 <div class="wk-cl-item">
                     <div class="wk-cl-body"><strong>${escapeHtml(r.titel)}</strong> · ${escapeHtml(r.status)}${r.nachricht ? `<div class="wk-cl-meta">${escapeHtml(r.nachricht)}</div>` : ''}</div>
                     ${r.status === 'hochgeladen' ? `
                         <md-outlined-button onclick="wkOpenRenewalFile(${r.id})">Ansehen</md-outlined-button>
-                        <md-filled-tonal-button onclick="wkApproveDocRenewal(${r.id},'${r.ablaufdatum_neu || ''}','${hmsFileArg(dienstNr)}',${r.dokument_id || 'null'})">Prüfen</md-filled-tonal-button>
+                        <md-filled-tonal-button onclick="wkApproveDocRenewal(${r.id},${hmsJsStr(r.ablaufdatum_neu || '')},'${hmsFileArg(dienstNr)}',${r.dokument_id || 'null'})">Prüfen</md-filled-tonal-button>
                         <md-outlined-button onclick="wkRejectDocRenewal(${r.id},'${hmsFileArg(dienstNr)}')">Ablehnen</md-outlined-button>` : ''}
                     ${r.status === 'angefordert' || r.status === 'abgelehnt' ? `<md-outlined-button onclick="wkResendDocRenewal(${r.id})">Erinnern</md-outlined-button>` : ''}
                     <md-outlined-button onclick="wkOpenRenewalLog(${r.id})">Verlauf</md-outlined-button>
@@ -1492,11 +1512,11 @@ function wkDocCardHtml(doc, dienstNr) {
             </div>
             <div class="wk-doc-actions">
                 <md-icon-button onclick="wkOpenDocVersions(${doc.id})" title="Frühere Versionen (geschützt)"><md-icon>history</md-icon></md-icon-button>
-                <md-icon-button onclick="wkRequestDocRenewal('${dienstNr}',${doc.id},'${escapeHtml(doc.titel).replace(/'/g, '&#39;')}',true)" title="Erneuerung jetzt anfordern"><md-icon>send</md-icon></md-icon-button>
-                <md-icon-button onclick="wkEditDoc(${doc.id},'${escapeHtml(doc.titel)}','${doc.ablaufdatum || ''}','${dienstNr}','${escapeHtml(doc.dok_typ || '')}')" title="Bearbeiten"><md-icon>edit</md-icon></md-icon-button>
+                <md-icon-button onclick="wkRequestDocRenewal(${hmsJsStr(dienstNr)},${doc.id},${hmsJsStr(doc.titel)},true)" title="Erneuerung jetzt anfordern"><md-icon>send</md-icon></md-icon-button>
+                <md-icon-button onclick="wkEditDoc(${doc.id},${hmsJsStr(doc.titel)},${hmsJsStr(doc.ablaufdatum || '')},${hmsJsStr(dienstNr)},${hmsJsStr(doc.dok_typ || '')})" title="Bearbeiten"><md-icon>edit</md-icon></md-icon-button>
                 <md-icon-button onclick="hmsOpenFile('${hmsFileArg(doc.dateipfad)}')" title="Anzeigen"><md-icon>visibility</md-icon></md-icon-button>
                 <md-icon-button onclick="hmsOpenFile('${hmsFileArg(doc.dateipfad)}', true)" title="Herunterladen"><md-icon>download</md-icon></md-icon-button>
-                <md-icon-button style="--md-icon-button-icon-color:var(--wk-danger)" onclick="wkDeleteDoc(${doc.id},'${dienstNr}')" title="Löschen"><md-icon>delete</md-icon></md-icon-button>
+                <md-icon-button style="--md-icon-button-icon-color:var(--wk-danger)" onclick="wkDeleteDoc(${doc.id},${hmsJsStr(dienstNr)})" title="Löschen"><md-icon>delete</md-icon></md-icon-button>
             </div>
         </div>
     `;
@@ -1552,7 +1572,7 @@ function wkEditDoc(docId, titel, ablauf, dienstNr, dokTyp) {
             </div>
         </div>
     `;
-    const footer = `<md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button><md-filled-button onclick="wkSaveDocEdit(${docId},'${dienstNr}')" style="--md-filled-button-container-color:var(--wk-accent)">Speichern</md-filled-button>`;
+    const footer = `<md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button><md-filled-button onclick="wkSaveDocEdit(${docId},${hmsJsStr(dienstNr)})" style="--md-filled-button-container-color:var(--wk-accent)">Speichern</md-filled-button>`;
     openWorkersDialog('Dokument bearbeiten', body, footer);
 }
 
@@ -1645,7 +1665,7 @@ async function wkLoadChecklist(dienstNr) {
                 <div class="wk-cl-actions">
                     ${item.doc
                         ? `<md-icon-button onclick="hmsOpenFile('${hmsFileArg(item.doc.dateipfad)}')"><md-icon>visibility</md-icon></md-icon-button>`
-                        : `<md-outlined-button onclick="wkSwitchToDocsAndPrefill('${escapeHtml(item.dok_typ)}')"><md-icon slot="icon">upload</md-icon>Hochladen</md-outlined-button>`}
+                        : `<md-outlined-button onclick="wkSwitchToDocsAndPrefill(${hmsJsStr(item.dok_typ)})"><md-icon slot="icon">upload</md-icon>Hochladen</md-outlined-button>`}
                 </div>
             </div>
         `;
@@ -1722,7 +1742,7 @@ async function wkLoadAbsences(dienstNr, year) {
             <md-outlined-select id="wkAbsYear" label="Jahr" onchange="wkLoadAbsences('${dienstNr}', this.value)">
                 ${[currentYear - 1, currentYear, currentYear + 1].map(y => `<md-select-option value="${y}" ${y == selectedYear ? 'selected' : ''}><div slot="headline">${y}</div></md-select-option>`).join('')}
             </md-outlined-select>
-            <md-filled-button onclick="wkShowAbsenceForm('${dienstNr}')" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">add</md-icon>Abwesenheit hinzufügen</md-filled-button>
+            <md-filled-button onclick="wkShowAbsenceForm(${hmsJsStr(dienstNr)})" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">add</md-icon>Abwesenheit hinzufügen</md-filled-button>
         </div>
         <div id="wkAbsFormContainer"></div>
         <div id="wkAbsList">
@@ -1739,7 +1759,7 @@ function wkAbsenceTypeBadge(typ, bezahlt) {
         'Unbezahlte Urlaub': '#a855f7', 'Urlaub': '#22c55e', 'Wunschfrei': '#ec4899'
     };
     const color = colors[typ] || '#64748b';
-    return `<span class="absence-type-badge" style="--badge-color:${color}">${typ}</span>`;
+    return `<span class="absence-type-badge" style="--badge-color:${color}">${escapeHtml(typ)}</span>`;
 }
 
 /**
@@ -1801,11 +1821,11 @@ function wkAbsenceRowHtml(a, dienstNr) {
             </div>
             <div class="btn-group">
                 ${pending ? `
-                    <md-filled-button style="--md-filled-button-container-color:#10b981" onclick="wkApproveAbsence(${a.id},'${dienstNr}')" title="Genehmigen"><md-icon slot="icon">check</md-icon>Genehmigen</md-filled-button>
-                    <md-filled-button style="--md-filled-button-container-color:#ef4444" onclick="wkRejectAbsence(${a.id},'${dienstNr}')" title="Ablehnen"><md-icon slot="icon">close</md-icon>Ablehnen</md-filled-button>
+                    <md-filled-button style="--md-filled-button-container-color:#10b981" onclick="wkApproveAbsence(${a.id},${hmsJsStr(dienstNr)})" title="Genehmigen"><md-icon slot="icon">check</md-icon>Genehmigen</md-filled-button>
+                    <md-filled-button style="--md-filled-button-container-color:#ef4444" onclick="wkRejectAbsence(${a.id},${hmsJsStr(dienstNr)})" title="Ablehnen"><md-icon slot="icon">close</md-icon>Ablehnen</md-filled-button>
                 ` : ''}
-                <md-icon-button onclick='wkEditAbsence(${JSON.stringify(a).replace(/'/g, "&#39;")},"${dienstNr}")' title="Bearbeiten"><md-icon>edit</md-icon></md-icon-button>
-                <md-icon-button style="--md-icon-button-icon-color:var(--wk-danger)" onclick="wkDeleteAbsence(${a.id},'${dienstNr}')" title="Löschen"><md-icon>delete</md-icon></md-icon-button>
+                <md-icon-button onclick="wkEditAbsence(${hmsJsVal(a)},${hmsJsStr(dienstNr)})" title="Bearbeiten"><md-icon>edit</md-icon></md-icon-button>
+                <md-icon-button style="--md-icon-button-icon-color:var(--wk-danger)" onclick="wkDeleteAbsence(${a.id},${hmsJsStr(dienstNr)})" title="Löschen"><md-icon>delete</md-icon></md-icon-button>
             </div>
         </div>
     `;
@@ -1937,12 +1957,12 @@ function wkShowAbsenceForm(dienstNr, a) {
                     <md-outlined-text-field type="number" id="wkAbsTage" label="Tage" value="${a?.tage || 1}" min="0.5" step="0.5" style="width:100%"></md-outlined-text-field>
                 </div>
                 <div class="form-group">
-                    <md-outlined-text-field id="wkAbsBeschreibung" label="Beschreibung" value="${a?.beschreibung || ''}" placeholder="Optional..." style="width:100%"></md-outlined-text-field>
+                    <md-outlined-text-field id="wkAbsBeschreibung" label="Beschreibung" value="${escapeHtml(a?.beschreibung || '')}" placeholder="Optional..." style="width:100%"></md-outlined-text-field>
                 </div>
             </div>
             <div style="display:flex;gap:8px;justify-content:flex-end">
                 <md-text-button onclick="document.getElementById('wkAbsFormContainer').innerHTML=''">Abbrechen</md-text-button>
-                <md-filled-button onclick="${isEdit ? `wkUpdateAbsence(${a.id},'${dienstNr}')` : `wkSaveAbsence('${dienstNr}')`}" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">${isEdit ? 'save' : 'add'}</md-icon>${isEdit ? 'Speichern' : 'Hinzufügen'}</md-filled-button>
+                <md-filled-button onclick="${isEdit ? `wkUpdateAbsence(${a.id},${hmsJsStr(dienstNr)})` : `wkSaveAbsence(${hmsJsStr(dienstNr)})`}" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">${isEdit ? 'save' : 'add'}</md-icon>${isEdit ? 'Speichern' : 'Hinzufügen'}</md-filled-button>
             </div>
         </div>
     `;
@@ -2110,7 +2130,7 @@ async function wkLoadUrlaub(dienstNr, loaded, year) {
             <div style="font-size:0.74rem;color:var(--wk-text-muted);text-align:right;font-weight:700">${pct}% genutzt</div>
             ${Number(konto.anspruch) === 0 ? '<p style="color:var(--wk-warn);font-size:0.85rem">Kein jährlicher Anspruch in den Stammdaten hinterlegt.</p>' : ''}
             <div class="wk-data-actions">
-                <md-filled-button onclick="openWorkerModal('${dienstNr}')" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">edit</md-icon>Urlaubstage bearbeiten</md-filled-button>
+                <md-filled-button onclick="openWorkerModal(${hmsJsStr(dienstNr)})" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">edit</md-icon>Urlaubstage bearbeiten</md-filled-button>
             </div>` : ''}
             <div style="margin-top:24px;border-top:1px solid var(--wk-border);padding-top:16px">
                 <strong>Urlaubsbuchungen ${selectedYear}</strong>
@@ -2279,6 +2299,15 @@ async function wkUploadPhoto(dienstNr) {
 async function openWorkerModal(id = null) {
     let w = {};
     if (id) w = await apiGet(WK_API.show(id));
+    // Server strips payroll-critical fields without the sensitive permission;
+    // the inputs are disabled so nobody mistakes them for editable (any
+    // submitted value would be dropped server-side anyway). The gate uses the
+    // caller's own permission — not just the masked-record flag — so the
+    // CREATE dialog is covered too, where no record exists yet.
+    const smasked = (typeof hasPermission === 'function')
+        ? !hasPermission('stammdaten.mitarbeiter.sensitive')
+        : !!w._sensitive_masked;
+    const smaskAttr = smasked ? ' disabled supporting-text="Keine Berechtigung (sensible Daten)"' : '';
 
     const body = `
         <md-tabs class="cust-modal-tabs" id="wkModalTabs">
@@ -2356,7 +2385,7 @@ async function openWorkerModal(id = null) {
                     </md-outlined-select>
                 </div>
                 <div class="form-group" id="f_w_lohn_box" style="display:${w.lohn_typ ? 'block' : 'none'}">
-                    <md-outlined-text-field type="number" min="0" step="0.01" id="f_w_stundenlohn" label="${w.lohn_typ === 'gehalt' ? 'Gehalt (€/Monat)' : 'Lohn (€/Std)'}" value="${w.stundenlohn !== null && w.stundenlohn !== undefined ? w.stundenlohn : ''}" placeholder="${w.lohn_typ === 'gehalt' ? 'z. B. 2.800,00' : 'z. B. 15,00'}" style="width:100%"></md-outlined-text-field>
+                    <md-outlined-text-field type="number" min="0" step="0.01" id="f_w_stundenlohn" label="${w.lohn_typ === 'gehalt' ? 'Gehalt (€/Monat)' : 'Lohn (€/Std)'}"${smaskAttr} value="${w.stundenlohn !== null && w.stundenlohn !== undefined ? w.stundenlohn : ''}" placeholder="${w.lohn_typ === 'gehalt' ? 'z. B. 2.800,00' : 'z. B. 15,00'}" style="width:100%"></md-outlined-text-field>
                 </div>
             </div>
             <div class="customer-form-section-title" style="margin:18px 0 12px">${wkIcon('badge')} Personalausweis</div>
@@ -2436,8 +2465,8 @@ async function openWorkerModal(id = null) {
 
         <div class="wk-modal-pane" id="pane-steuer">
             <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:16px">
-                <div class="form-group"><md-outlined-text-field id="f_w_steuer" label="Steuer-ID (11 Ziffern)" value="${escapeHtml(w.steuer_id || '')}" maxlength="11" style="width:100%"></md-outlined-text-field></div>
-                <div class="form-group"><md-outlined-text-field id="f_w_sv" label="SV-Nummer" value="${escapeHtml(w.sv_nummer || '')}" placeholder="12345678A123" style="width:100%"></md-outlined-text-field></div>
+                <div class="form-group"><md-outlined-text-field id="f_w_steuer" label="Steuer-ID (11 Ziffern)"${smaskAttr} value="${escapeHtml(w.steuer_id || '')}" maxlength="11" style="width:100%"></md-outlined-text-field></div>
+                <div class="form-group"><md-outlined-text-field id="f_w_sv" label="SV-Nummer"${smaskAttr} value="${escapeHtml(w.sv_nummer || '')}" placeholder="12345678A123" style="width:100%"></md-outlined-text-field></div>
                 <div class="form-group">
                     <md-outlined-select id="f_w_stklasse" label="Steuerklasse" onchange="wkUpdateSteuerFaktor()" style="width:100%">
                         <md-select-option value="" ${!w.steuerklasse ? 'selected' : ''}><div slot="headline">–</div></md-select-option>
@@ -2454,7 +2483,7 @@ async function openWorkerModal(id = null) {
         <div class="wk-modal-pane" id="pane-bank">
             <div class="form-grid" style="grid-template-columns:1fr;gap:16px">
                 <div class="form-group">
-                    <md-outlined-text-field id="f_w_bank" label="IBAN" value="${escapeHtml(w.bank_verbindung || '')}" placeholder="DE12 3456 7890 1234 5678 90" style="width:100%;font-family:ui-monospace,monospace"></md-outlined-text-field>
+                    <md-outlined-text-field id="f_w_bank" label="IBAN"${smaskAttr} value="${escapeHtml(w.bank_verbindung || '')}" placeholder="DE12 3456 7890 1234 5678 90" style="width:100%;font-family:ui-monospace,monospace"></md-outlined-text-field>
                 </div>
                 <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:16px">
                     <div class="form-group">
@@ -2482,7 +2511,7 @@ async function openWorkerModal(id = null) {
 
     const footer = `
         <md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button>
-        <md-filled-button onclick="saveWorker('${id || ''}')" style="--md-filled-button-container-color:var(--wk-accent)">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
+        <md-filled-button onclick="saveWorker(${hmsJsStr(id || '')})" style="--md-filled-button-container-color:var(--wk-accent)">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
     `;
     openWorkersDialog(id ? 'Mitarbeiter bearbeiten — ' + id : 'Neuen Mitarbeiter anlegen', body, footer, true);
     const absent = wkAbsentFields(w);
@@ -2841,8 +2870,9 @@ async function saveWorker(id) {
 
     if (typeof invalidateBereichCache === 'function') invalidateBereichCache();
     if (!id && result.initial_password) {
-        // Show generated password ONCE
-        wkShowInitialPassword(result.dienst_nr, result.initial_password);
+        // Show generated password ONCE — the app login is E-MAIL + password,
+        // so the email is what the worker actually needs on the sheet.
+        wkShowInitialPassword(result.dienst_nr, result.initial_password, data.email || '');
     } else {
         showToast(id ? 'Aktualisiert' : 'Erstellt');
     }
@@ -2854,7 +2884,18 @@ async function saveWorker(id) {
     }
 }
 
-function wkShowInitialPassword(dienstNr, password) {
+function wkShowInitialPassword(dienstNr, password, email = '') {
+    // IMPORTANT: the worker app authenticates with E-MAIL + password
+    // (WorkerAppAuthController validates an email address). Showing the
+    // Dienst-Nr. as the login identifier — as this dialog once did — meant
+    // every onboarded worker tried the wrong credential and could never
+    // log in.
+    const code = (v) => `<code style="background: var(--white, var(--md-sys-color-surface-container-lowest));padding:1px 6px;border-radius:4px;border:1px solid var(--wk-border)">${escapeHtml(v)}</code>`;
+    const loginRows = email
+        ? `<span style="color:var(--wk-text-muted)">E-Mail:</span> ${code(email)}<br>
+           <span style="color:var(--wk-text-muted)">Passwort:</span> ${code(password)}`
+        : `<span style="display:inline-flex;align-items:center;gap:5px;color:var(--wk-danger,#dc2626);font-weight:600">${wkIcon('warning', 'font-size:15px')} Keine E-Mail hinterlegt — ohne E-Mail ist kein App-Login möglich!</span><br>
+           <span style="color:var(--wk-text-muted)">Passwort:</span> ${code(password)}`;
     const body = `
         <div class="wk-pw-show-card">
             <div class="wk-pw-show-label">Initial-Passwort für ${escapeHtml(dienstNr)}</div>
@@ -2863,8 +2904,7 @@ function wkShowInitialPassword(dienstNr, password) {
         </div>
         <div style="background:var(--wk-bg-soft);border:1px solid var(--wk-border);border-radius:8px;padding:12px;font-size:0.83rem;color:var(--wk-text);line-height:1.5">
             <strong>Login-Daten für die Mitarbeiter-App:</strong><br>
-            <span style="color:var(--wk-text-muted)">Dienst-Nr.:</span> <code style="background: var(--white, var(--md-sys-color-surface-container-lowest));padding:1px 6px;border-radius:4px;border:1px solid var(--wk-border)">${escapeHtml(dienstNr)}</code><br>
-            <span style="color:var(--wk-text-muted)">Passwort:</span> <code style="background: var(--white, var(--md-sys-color-surface-container-lowest));padding:1px 6px;border-radius:4px;border:1px solid var(--wk-border)">${escapeHtml(password)}</code>
+            ${loginRows}
         </div>
     `;
     const footer = `
@@ -2937,7 +2977,7 @@ function wkResetPasswordModal(dienstNr) {
         </div>
         <div class="form-grid" style="grid-template-columns:1fr;gap:18px">
             <div class="form-group" style="display:flex;gap:6px;align-items:center">
-                <md-outlined-text-field type="password" id="wkNewPassword" label="Neues Passwort *" placeholder="Mind. 6 Zeichen" autocomplete="new-password" style="flex:1">
+                <md-outlined-text-field type="password" id="wkNewPassword" label="Neues Passwort *" placeholder="Mind. 8 Zeichen" autocomplete="new-password" style="flex:1">
                     <md-icon-button toggle slot="trailing-icon" onclick="wkTogglePwVisibility('wkNewPassword',this)" title="Anzeigen"><md-icon>visibility</md-icon><md-icon slot="selected">visibility_off</md-icon></md-icon-button>
                 </md-outlined-text-field>
                 <md-icon-button onclick="wkGenRandomPw()" title="Zufällig generieren"><md-icon>casino</md-icon></md-icon-button>
@@ -2951,7 +2991,7 @@ function wkResetPasswordModal(dienstNr) {
     `;
     const footer = `
         <md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button>
-        <md-filled-button onclick="wkSavePassword('${dienstNr}')" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">key</md-icon>Passwort setzen</md-filled-button>
+        <md-filled-button onclick="wkSavePassword(${hmsJsStr(dienstNr)})" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">key</md-icon>Passwort setzen</md-filled-button>
     `;
     openWorkersDialog('Passwort ändern — ' + dienstNr, body, footer);
 }
@@ -2959,8 +2999,13 @@ function wkResetPasswordModal(dienstNr) {
 function wkGenRandomPw() {
     // 10-char: 2 upper, 4 lower, 2 digits, 2 symbols
     const u = 'ABCDEFGHJKLMNPQRSTUVWXYZ', l = 'abcdefghjkmnpqrstuvwxyz', d = '23456789', s = '!@#$%&*';
-    const pick = (chars, n) => Array.from({length: n}, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    const pw = (pick(u, 2) + pick(l, 4) + pick(d, 2) + pick(s, 2)).split('').sort(() => Math.random() - 0.5).join('');
+    // crypto.getRandomValues — Math.random() must never generate credentials.
+    const rnd = (max) => { const b = new Uint32Array(1); crypto.getRandomValues(b); return b[0] % max; };
+    const pick = (chars, len) => Array.from({length: len}, () => chars[rnd(chars.length)]).join('');
+    const arr = (pick(u, 2) + pick(l, 4) + pick(d, 2) + pick(s, 2)).split('');
+    // Fisher-Yates with crypto randomness (biased sort-shuffle is neither uniform nor secure).
+    for (let i = arr.length - 1; i > 0; i--) { const j = rnd(i + 1); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+    const pw = arr.join('');
     document.getElementById('wkNewPassword').value = pw;
     document.getElementById('wkConfirmPassword').value = pw;
     document.getElementById('wkNewPassword').type = 'text';
@@ -2977,7 +3022,7 @@ function wkTogglePwVisibility(inputId) {
 async function wkSavePassword(dienstNr) {
     const pw = document.getElementById('wkNewPassword').value;
     const pw2 = document.getElementById('wkConfirmPassword').value;
-    if (!pw || pw.length < 6) return showToast('Min. 6 Zeichen', 'error');
+    if (!pw || pw.length < 8) return showToast('Mindestens 8 Zeichen erforderlich', 'error');
     if (pw !== pw2) return showToast('Passwörter stimmen nicht überein', 'error');
     const result = await apiPost(WK_API.resetPassword, { dienst_nr: dienstNr, password: pw });
     if (result?.success) {
@@ -2997,7 +3042,14 @@ function wkExportCsv() {
         return;
     }
     fetch(url, { headers: { 'Authorization': 'Bearer ' + token } })
-        .then(r => r.blob())
+        .then(r => {
+            if (!r.ok) {
+                throw new Error(r.status === 403
+                    ? 'Export nicht erlaubt — Berechtigung „sensible Daten“ erforderlich'
+                    : 'Export fehlgeschlagen (HTTP ' + r.status + ')');
+            }
+            return r.blob();
+        })
         .then(blob => {
             const a = document.createElement('a');
             const objUrl = URL.createObjectURL(blob);
@@ -3009,7 +3061,7 @@ function wkExportCsv() {
             URL.revokeObjectURL(objUrl);
             showToast('Export gestartet', 'success');
         })
-        .catch(() => showToast('Export fehlgeschlagen', 'error'));
+        .catch((err) => showToast(err?.message || 'Export fehlgeschlagen', 'error'));
 }
 
 // ============================================================

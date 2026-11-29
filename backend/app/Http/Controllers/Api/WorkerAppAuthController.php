@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\TenantSchema;
 use App\Models\Tenant;
 use App\Services\TenantService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 
 class WorkerAppAuthController extends Controller
 {
@@ -82,7 +82,7 @@ class WorkerAppAuthController extends Controller
         // Remember that this worker actually uses the app (first + last login).
         // Drives the green/red "App" badge on the Mitarbeiter card.
         try {
-            if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'app_last_login')) {
+            if (TenantSchema::hasColumn('mitarbeiter', 'app_last_login')) {
                 DB::connection('tenant')->table('mitarbeiter')
                     ->where('id', $matchedWorker->id)
                     ->update([

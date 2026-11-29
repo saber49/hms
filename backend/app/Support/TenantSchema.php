@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Support;
+
+use App\Services\TenantService;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Cached schema introspection for the tenant connection.
+ *
+ * Schema::connection('tenant')->hasColumn() runs a fresh information_schema
+ * query on EVERY call — list endpoints that support tenants with different
+ * migration levels used to fire 25+ of them per request. Tenant schemas only
+ * change when a migration runs (i.e. at deploy time, which also restarts the
+ * Octane workers), so caching the column/table listing per tenant for one
+ * hour is safe: worst case a just-migrated column is invisible for a few
+ * minutes on a node that somehow was not restarted.
+ *
+ * Keys are namespaced by tenant id — under Octane the same PHP worker serves
+ * many tenants, so no cross-tenant leakage is possible.
+ */
+final class TenantSchema
+{
+    private const TTL = 3600;
+
+    /** @return array<int,string> lowercased column names of the table */
+    public static function columns(string $table): array
+    {
+        $tenant = TenantService::current();
+        if (!$tenant) {
+            // No tenant context → no caching (CLI migration paths etc.).
+            return array_map('strtolower', Schema::connection('tenant')->getColumnListing($table));
+        }
+        $key = "tschema_cols:{$tenant->id}:{$table}";
+        return Cache::remember($key, self::TTL, function () use ($table) {
+            return array_map('strtolower', Schema::connection('tenant')->getColumnListing($table));
+        });
+    }
+
+    public static function hasColumn(string $table, string $column): bool
+    {
+        return in_array(strtolower($column), self::columns($table), true);
+    }
+
+    public static function hasTable(string $table): bool
+    {
+        $tenant = TenantService::current();
+        if (!$tenant) {
+            return Schema::connection('tenant')->hasTable($table);
+        }
+        $key = "tschema_tables:{$tenant->id}";
+        $tables = Cache::remember($key, self::TTL, function () {
+            return array_map('strtolower', Schema::connection('tenant')->getTableListing());
+        });
+        return in_array(strtolower($table), $tables, true);
+    }
+
+    /** Forget the cached schema of one tenant (call after running migrations). */
+    public static function flush(int $tenantId, ?string $table = null): void
+    {
+        if ($table !== null) {
+            Cache::forget("tschema_cols:{$tenantId}:{$table}");
+        }
+        Cache::forget("tschema_tables:{$tenantId}");
+    }
+}

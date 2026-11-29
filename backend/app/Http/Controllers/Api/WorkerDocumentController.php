@@ -5,9 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\TenantService;
 use App\Support\BereichScope;
+use App\Support\TenantSchema;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 class WorkerDocumentController extends Controller
@@ -41,7 +41,7 @@ class WorkerDocumentController extends Controller
         if (!$doc || !BereichScope::allowsWorker($request->user(), (string) $doc->dienst_nr)) {
             return response()->json(['error' => 'Dokument nicht gefunden'], 404);
         }
-        if (!Schema::connection('tenant')->hasTable('mitarbeiter_dokument_versionen')) {
+        if (!TenantSchema::hasTable('mitarbeiter_dokument_versionen')) {
             return response()->json([]);
         }
 
@@ -56,7 +56,7 @@ class WorkerDocumentController extends Controller
         TenantService::assertActive();
         $doc = DB::connection('tenant')->table('mitarbeiter_dokumente')->where('id', $id)->first();
         if (!$doc || !BereichScope::allowsWorker($request->user(), (string) $doc->dienst_nr)
-            || !Schema::connection('tenant')->hasTable('mitarbeiter_dokument_versionen')) {
+            || !TenantSchema::hasTable('mitarbeiter_dokument_versionen')) {
             return response()->json(['error' => 'Dokument nicht gefunden'], 404);
         }
         $version = DB::connection('tenant')->table('mitarbeiter_dokument_versionen')
@@ -144,7 +144,7 @@ class WorkerDocumentController extends Controller
             return response()->json(['error' => 'Dokument nicht gefunden'], 404);
         }
 
-        if (Schema::connection('tenant')->hasTable('mitarbeiter_dokument_versionen')) {
+        if (TenantSchema::hasTable('mitarbeiter_dokument_versionen')) {
             $versions = DB::connection('tenant')->table('mitarbeiter_dokument_versionen')
                 ->where('dokument_id', $docId)->where('dienst_nr', $doc->dienst_nr)->get();
             foreach ($versions as $version) {

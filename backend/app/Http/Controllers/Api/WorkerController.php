@@ -5,10 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Helpers\IdGenerator;
 use App\Support\BereichScope;
+use App\Support\TenantSchema;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -45,6 +45,51 @@ class WorkerController extends Controller
         'Minijob', 'Werkstudent', 'Werkstudientenvertrag', 'Auf Abruf',
     ];
 
+    /**
+     * Payroll-critical fields (Sozialgeheimnis). Reading or writing them
+     * requires the dedicated `stammdaten.mitarbeiter.sensitive` permission —
+     * plain stammdaten.mitarbeiter.view/.edit is NOT enough. This keeps
+     * wages, tax ids and bank details out of the hands of Disposition or
+     * read-only office roles that legitimately need the rest of the file.
+     */
+    private const SENSITIVE_FIELDS = ['stundenlohn', 'steuer_id', 'sv_nummer', 'bank_verbindung'];
+
+    private static function canViewSensitive($user): bool
+    {
+        return $user && $user->hasPermission('stammdaten.mitarbeiter.sensitive');
+    }
+
+    /**
+     * Replace sensitive values with `has_*` presence flags so the caller can
+     * still render completeness hints without ever seeing the data.
+     */
+    private static function maskSensitiveRow(object $row): void
+    {
+        foreach (self::SENSITIVE_FIELDS as $f) {
+            if (!property_exists($row, $f)) continue;
+            $v = $row->$f;
+            $row->{'has_' . $f} = $f === 'stundenlohn'
+                ? (float) ($v ?? 0) > 0
+                : trim((string) ($v ?? '')) !== '';
+            unset($row->$f);
+        }
+    }
+
+    /** Array variant used by show() (the record is cast to array there). */
+    private static function maskSensitiveArray(array $row): array
+    {
+        foreach (self::SENSITIVE_FIELDS as $f) {
+            if (!array_key_exists($f, $row)) continue;
+            $v = $row[$f];
+            $row['has_' . $f] = $f === 'stundenlohn'
+                ? (float) ($v ?? 0) > 0
+                : trim((string) ($v ?? '')) !== '';
+            unset($row[$f]);
+        }
+        $row['_sensitive_masked'] = true;
+        return $row;
+    }
+
     // ============================================================
     // INDEX (filterable)
     // ============================================================
@@ -54,8 +99,8 @@ class WorkerController extends Controller
             return $this->show($request->id);
         }
 
-        $hasGeb = Schema::connection('tenant')->hasColumn('mitarbeiter', 'geburtstag');
-        $hasAdr = Schema::connection('tenant')->hasColumn('mitarbeiter', 'strasse');
+        $hasGeb = TenantSchema::hasColumn('mitarbeiter', 'geburtstag');
+        $hasAdr = TenantSchema::hasColumn('mitarbeiter', 'strasse');
 
         $cols = ['id', 'dienst_nr', 'name', 'vorname', 'telefon', 'email',
                  'bereich', 'art_der_beschaeftigung', 'aktiv', 'foto',
@@ -66,20 +111,20 @@ class WorkerController extends Controller
         // Hourly wage column added in 2026_05_18_090000 migration. Older
         // tenants may not have it yet, so we include it conditionally to
         // keep `index()` working everywhere.
-        if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'stundenlohn')) {
+        if (TenantSchema::hasColumn('mitarbeiter', 'stundenlohn')) {
             $cols[] = 'stundenlohn';
         }
         if ($hasGeb) $cols = array_merge($cols, ['geburtstag', 'geburtsort', 'staatsangehoerigkeit']);
         if ($hasAdr) $cols = array_merge($cols, ['strasse', 'plz', 'ort', 'austritt']);
-        if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'bereiche')) {
+        if (TenantSchema::hasColumn('mitarbeiter', 'bereiche')) {
             $cols[] = 'bereiche';
         }
         // Chosen Qualifikationen option ids (2026_10_16_120000 migration).
-        if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'qualifikationen')) {
+        if (TenantSchema::hasColumn('mitarbeiter', 'qualifikationen')) {
             $cols[] = 'qualifikationen';
         }
         foreach (['nicht_vorhanden', 'steuer_faktor'] as $extraCol) {
-            if (Schema::connection('tenant')->hasColumn('mitarbeiter', $extraCol)) $cols[] = $extraCol;
+            if (TenantSchema::hasColumn('mitarbeiter', $extraCol)) $cols[] = $extraCol;
         }
 
         // Identity + ID-document + security-guard fields added in
@@ -92,7 +137,7 @@ class WorkerController extends Controller
             'bewacherregister_nr', 'gewo_qualifikation', 'dfb_pin', 'quasod_module', 'funkrufname', 'barcode', 'ordnernummer',
             'stadion_gesperrt',
         ] as $extraCol) {
-            if (Schema::connection('tenant')->hasColumn('mitarbeiter', $extraCol)) {
+            if (TenantSchema::hasColumn('mitarbeiter', $extraCol)) {
                 $cols[] = $extraCol;
             }
         }
@@ -100,7 +145,7 @@ class WorkerController extends Controller
         // App usage tracking (2026_09_08 migration). Backfilled lazily from
         // the central token table so workers who logged in BEFORE the
         // column existed are recognised as app users too.
-        $hasAppLogin = Schema::connection('tenant')->hasColumn('mitarbeiter', 'app_last_login');
+        $hasAppLogin = TenantSchema::hasColumn('mitarbeiter', 'app_last_login');
         if ($hasAppLogin) {
             $this->backfillAppLogins();
             $cols[] = 'app_first_login';
@@ -121,7 +166,7 @@ class WorkerController extends Controller
         if ($request->filled('bereich')) {
             [$bSql, $bP] = BereichScope::tagMatch(
                 'bereich',
-                Schema::connection('tenant')->hasColumn('mitarbeiter', 'bereiche') ? 'bereiche' : null,
+                TenantSchema::hasColumn('mitarbeiter', 'bereiche') ? 'bereiche' : null,
                 [mb_strtolower(trim((string) $request->bereich))]
             );
             $query->whereRaw($bSql, $bP);
@@ -140,7 +185,26 @@ class WorkerController extends Controller
             });
         }
 
-        return response()->json($query->orderBy('name')->orderBy('vorname')->get());
+        $rows = $query->orderBy('name')->orderBy('vorname')->get();
+
+        // Data minimisation (GDPR Art. 5c): the list endpoint NEVER ships
+        // payroll-critical values — not even to sensitive-permission holders.
+        // Bulk harvesting wages/IBANs/tax ids of the whole company must not
+        // be one API call away; single-record reads go through show(), which
+        // applies the sensitive-permission gate. The completeness badges
+        // only need "is it filled?" flags — plus krankenkasse, which is
+        // part of the HR-critical checklist. Steuerklasse/Faktor are tax
+        // data and are dropped here as well.
+        foreach ($rows as $r) {
+            if (property_exists($r, 'krankenkasse')) {
+                $r->has_krankenkasse = trim((string) ($r->krankenkasse ?? '')) !== '';
+                unset($r->krankenkasse);
+            }
+            unset($r->steuerklasse, $r->steuer_faktor);
+            self::maskSensitiveRow($r);
+        }
+
+        return response()->json($rows);
     }
 
     /**
@@ -200,17 +264,19 @@ class WorkerController extends Controller
         $aktiv = (clone $base)->where('aktiv', 1)->count();
         $inaktiv = (clone $base)->where('aktiv', 0)->count();
 
-        // Beschäftigungsverteilung
+        // Beschäftigungsverteilung — NULL and '' are the same bucket
+        // ("Ohne Angabe"), otherwise the KPI shows a cryptic "13 –" group
+        // that looks like a rendering bug instead of a data-quality signal.
         $beschVerteilung = (clone $base)
             ->where('aktiv', 1)
-            ->selectRaw('art_der_beschaeftigung as typ, COUNT(*) as anzahl')
-            ->groupBy('art_der_beschaeftigung')
+            ->selectRaw("COALESCE(NULLIF(TRIM(art_der_beschaeftigung), ''), 'Ohne Angabe') as typ, COUNT(*) as anzahl")
+            ->groupByRaw("COALESCE(NULLIF(TRIM(art_der_beschaeftigung), ''), 'Ohne Angabe')")
             ->orderByDesc('anzahl')
             ->get();
 
         // Birthdays this month (only if column exists)
         $birthdaysThisMonth = 0;
-        if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'geburtstag')) {
+        if (TenantSchema::hasColumn('mitarbeiter', 'geburtstag')) {
             $birthdaysThisMonth = (clone $base)
                 ->whereNotNull('geburtstag')
                 ->where('aktiv', 1)
@@ -222,7 +288,7 @@ class WorkerController extends Controller
         // documents need no renewal).
         $docsExpired = 0;
         $docsExpiring = 0;
-        if (Schema::connection('tenant')->hasTable('mitarbeiter_dokumente')) {
+        if (TenantSchema::hasTable('mitarbeiter_dokumente')) {
             [$dSql, $dParams] = BereichScope::workerPredicate(request()->user(), 'm');
             $docsExpired = DB::connection('tenant')->table('mitarbeiter_dokumente as d')
                 ->join('mitarbeiter as m', 'm.dienst_nr', '=', 'd.dienst_nr')
@@ -256,7 +322,7 @@ class WorkerController extends Controller
 
         // Avg urlaub usage (only workers with urlaubstage > 0 in current year)
         $avgUrlaubUsage = null;
-        if (Schema::connection('tenant')->hasTable('mitarbeiter_abwesenheiten')) {
+        if (TenantSchema::hasTable('mitarbeiter_abwesenheiten')) {
             [$mSql, $mParams] = BereichScope::workerPredicate(request()->user(), 'm');
             $year      = (int) now()->year;
             $yearStart = sprintf('%04d-01-01', $year);
@@ -302,7 +368,7 @@ class WorkerController extends Controller
     // ============================================================
     public function expiringDocs(Request $request)
     {
-        if (!Schema::connection('tenant')->hasTable('mitarbeiter_dokumente')) {
+        if (!TenantSchema::hasTable('mitarbeiter_dokumente')) {
             return response()->json([]);
         }
 
@@ -358,7 +424,14 @@ class WorkerController extends Controller
         // Strip sensitive
         unset($worker['password_hash'], $worker['password_plain']);
 
-        if (Schema::connection('tenant')->hasTable('mitarbeiter_dokumente')) {
+        // Payroll-critical fields only with the dedicated permission.
+        // Everyone else gets has_* flags so profile completeness hints keep
+        // working without exposing the values.
+        if (!self::canViewSensitive(request()->user())) {
+            $worker = self::maskSensitiveArray($worker);
+        }
+
+        if (TenantSchema::hasTable('mitarbeiter_dokumente')) {
             $worker['dokumente'] = DB::connection('tenant')
                 ->table('mitarbeiter_dokumente')
                 ->where('dienst_nr', $id)
@@ -381,7 +454,7 @@ class WorkerController extends Controller
             return response()->json(['error' => 'Mitarbeiter nicht gefunden'], 404);
         }
 
-        $docs = Schema::connection('tenant')->hasTable('mitarbeiter_dokumente')
+        $docs = TenantSchema::hasTable('mitarbeiter_dokumente')
             ? DB::connection('tenant')->table('mitarbeiter_dokumente')->where('dienst_nr', $id)->get()
             : collect();
 
@@ -456,8 +529,8 @@ class WorkerController extends Controller
 
         // Tenants without the assignment tables get a valid empty shell so
         // the frontend can show a friendly "no data" state.
-        if (!Schema::connection('tenant')->hasTable('einsatz_mitarbeiter')
-            || !Schema::connection('tenant')->hasTable('einsaetze')) {
+        if (!TenantSchema::hasTable('einsatz_mitarbeiter')
+            || !TenantSchema::hasTable('einsaetze')) {
             return response()->json([
                 'available'     => false,
                 'kpis'          => null,
@@ -475,7 +548,7 @@ class WorkerController extends Controller
 
         // Recorded hours only (NULL / 0 = nothing recorded → 0 h).
         $stdExpr = "COALESCE(em.ist_std, 0)";
-        $live = Schema::connection('tenant')->hasColumn('einsaetze', 'bestell_storno_at')
+        $live = TenantSchema::hasColumn('einsaetze', 'bestell_storno_at')
             ? ' AND e.bestell_storno_at IS NULL' : '';
         // Done = before today, or today with recorded hours.
         $done = "e.datum <= ? AND (e.datum < ? OR COALESCE(em.ist_std, 0) > 0)";
@@ -623,6 +696,12 @@ class WorkerController extends Controller
     public function store(Request $request)
     {
         $data = $request->all();
+        // Without the sensitive permission the payroll-critical fields are
+        // simply not accepted — dropped BEFORE validation/buildRow so a
+        // caller can neither set them nor trigger their validation errors.
+        if (!self::canViewSensitive($request->user())) {
+            foreach (self::SENSITIVE_FIELDS as $f) unset($data[$f]);
+        }
         if (!BereichScope::bereichInputAllowed($request->user(), $data['bereich'] ?? null)) {
             return response()->json(['error' => 'Kein Zugriff auf diesen Bereich'], 403);
         }
@@ -635,30 +714,44 @@ class WorkerController extends Controller
         }
 
         try {
-            $dienst_nr = IdGenerator::next('mitarbeiter', 'dienst_nr', 'MA');
-
             // Cryptographically random initial password
             $initialPassword = $this->generateInitialPassword();
 
             $row = $this->buildRow($data, false);
             // Multi-service tags (bereich remains the primary tag).
-            if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'bereiche')) {
+            if (TenantSchema::hasColumn('mitarbeiter', 'bereiche')) {
                 $list = BereichScope::bereicheForStorage($data['bereiche'] ?? [], $row['bereich'] ?? null);
                 $row['bereiche'] = $list ? json_encode($list) : null;
             }
             if (array_key_exists('qualifikationen', $data)
-                && Schema::connection('tenant')->hasColumn('mitarbeiter', 'qualifikationen')) {
+                && TenantSchema::hasColumn('mitarbeiter', 'qualifikationen')) {
                 $q = $this->qualifikationenForStorage($request->user(), $data['qualifikationen'], []);
                 $row['qualifikationen'] = $q ? json_encode($q) : null;
             }
-            $row['dienst_nr'] = $dienst_nr;
             $row['password_hash'] = Hash::make($initialPassword);
             $row['app_zugang'] = (int)($data['app_zugang'] ?? 1);
             $row['aktiv'] = (int)($data['aktiv'] ?? 1);
             // Systemic rule: an Austritt date always means inactive.
             if (!empty($row['austritt'])) $row['aktiv'] = 0;
 
-            DB::connection('tenant')->table('mitarbeiter')->insert($row);
+            // IdGenerator does read-max-then-insert without a lock, so two
+            // concurrent creates can race onto the same dienst_nr. The unique
+            // index turns the loser into a duplicate-key error — catch it and
+            // retry once with a freshly computed number instead of failing.
+            $dienst_nr = null;
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                $dienst_nr = IdGenerator::next('mitarbeiter', 'dienst_nr', 'MA');
+                $row['dienst_nr'] = $dienst_nr;
+                try {
+                    DB::connection('tenant')->table('mitarbeiter')->insert($row);
+                    break;
+                } catch (\Illuminate\Database\QueryException $qe) {
+                    if ($attempt < 2 && str_starts_with((string) $qe->getCode(), '23')) {
+                        continue; // unique collision → compute the next free number
+                    }
+                    throw $qe;
+                }
+            }
 
             return response()->json([
                 'success'         => true,
@@ -677,6 +770,15 @@ class WorkerController extends Controller
     public function update(Request $request, string $id)
     {
         $data = $request->all();
+
+        // Sensitive fields are dropped BEFORE validation/buildRow. This is
+        // also what protects stored values from being wiped: a user without
+        // the sensitive permission edits in a modal whose masked inputs are
+        // empty — because his payload never reaches the row, the stored
+        // wage/IBAN/tax ids survive the save untouched.
+        if (!self::canViewSensitive($request->user())) {
+            foreach (self::SENSITIVE_FIELDS as $f) unset($data[$f]);
+        }
 
         $existing = DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $id)->first();
         if (!$existing || !BereichScope::allowsWorker($request->user(), $id)) {
@@ -701,7 +803,7 @@ class WorkerController extends Controller
         $row = $this->buildRow($data, true);
         // Multi-service tags: the picker's list is merged with stored tags
         // outside the user's scope so his save never strips them.
-        if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'bereiche')) {
+        if (TenantSchema::hasColumn('mitarbeiter', 'bereiche')) {
             if (array_key_exists('bereiche', $data)) {
                 $keep = BereichScope::outOfScopeValues(
                     $request->user(), json_decode($existing->bereiche ?? '[]', true) ?: []);
@@ -718,7 +820,7 @@ class WorkerController extends Controller
             }
         }
         if (array_key_exists('qualifikationen', $data)
-            && Schema::connection('tenant')->hasColumn('mitarbeiter', 'qualifikationen')) {
+            && TenantSchema::hasColumn('mitarbeiter', 'qualifikationen')) {
             $q = $this->qualifikationenForStorage(
                 $request->user(), $data['qualifikationen'],
                 json_decode($existing->qualifikationen ?? '[]', true) ?: []);
@@ -734,7 +836,7 @@ class WorkerController extends Controller
         $effAustritt = array_key_exists('austritt', $row) ? $row['austritt'] : ($existing->austritt ?? null);
         if (!empty($effAustritt)) $row['aktiv'] = 0;
 
-        if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'geaendert_am')) {
+        if (TenantSchema::hasColumn('mitarbeiter', 'geaendert_am')) {
             $row['geaendert_am'] = now();
         }
 
@@ -755,12 +857,12 @@ class WorkerController extends Controller
             // Workers with shifts or clock records stay: deleting them would
             // drop their hours from Zeiterfassung, Abrechnung and every PDF
             // (all join `mitarbeiter`). Deactivate instead.
-            $einsaetze = Schema::connection('tenant')->hasTable('einsatz_mitarbeiter')
+            $einsaetze = TenantSchema::hasTable('einsatz_mitarbeiter')
                 ? DB::connection('tenant')->table('einsatz_mitarbeiter')->where('dienst_nr', $id)->count() : 0;
-            $zeiten = Schema::connection('tenant')->hasTable('zeiterfassung')
+            $zeiten = TenantSchema::hasTable('zeiterfassung')
                 ? DB::connection('tenant')->table('zeiterfassung')->where('dienst_nr', $id)->count() : 0;
             // Equipment still issued (Lager) must come back first.
-            $lagerOffen = Schema::connection('tenant')->hasTable('lager_ausgaben')
+            $lagerOffen = TenantSchema::hasTable('lager_ausgaben')
                 ? (int) DB::connection('tenant')->table('lager_ausgaben')->where('mitarbeiter_dienst_nr', $id)->where('status', 'offen')->sum('menge') : 0;
             if ($lagerOffen > 0) {
                 return response()->json([
@@ -776,16 +878,66 @@ class WorkerController extends Controller
             }
             DB::connection('tenant')->beginTransaction();
             try {
-                if (Schema::connection('tenant')->hasTable('mitarbeiter_dokumente')) {
+                $workerRow = DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $id)->first();
+                if (TenantSchema::hasTable('mitarbeiter_dokumente')) {
+                    // GDPR (Recht auf Löschen): the FILES must die with the
+                    // rows. Deleting only the DB rows used to orphan the
+                    // uploaded PDFs (Arbeitsvertrag, Personalausweis scans)
+                    // on disk forever. Mirrors the per-document cleanup in
+                    // WorkerDocumentController::destroy.
+                    $docs = DB::connection('tenant')->table('mitarbeiter_dokumente')->where('dienst_nr', $id)->get();
+                    $tenantId = (int) (\App\Services\TenantService::current()->id ?? 0);
+                    $verPrefix = 'worker-document-versions/' . $tenantId . '/';
+                    foreach ($docs as $doc) {
+                        if (TenantSchema::hasTable('mitarbeiter_dokument_versionen')) {
+                            $versions = DB::connection('tenant')->table('mitarbeiter_dokument_versionen')
+                                ->where('dokument_id', $doc->id)->where('dienst_nr', $id)->get();
+                            foreach ($versions as $version) {
+                                // Same guard as WorkerDocumentController: only
+                                // delete paths inside the versions prefix.
+                                if (is_string($version->dateipfad) && str_starts_with($version->dateipfad, $verPrefix)) {
+                                    Storage::disk('local')->delete($version->dateipfad);
+                                }
+                            }
+                            DB::connection('tenant')->table('mitarbeiter_dokument_versionen')
+                                ->where('dokument_id', $doc->id)->where('dienst_nr', $id)->delete();
+                        }
+                        if (!empty($doc->dateipfad)) {
+                            Storage::disk('public')->delete($doc->dateipfad);
+                            \App\Services\DocumentThumbnailer::delete('public', $doc->dateipfad);
+                        }
+                    }
                     DB::connection('tenant')->table('mitarbeiter_dokumente')->where('dienst_nr', $id)->delete();
                 }
-                if (Schema::connection('tenant')->hasTable('mitarbeiter_abwesenheiten')) {
+                if (TenantSchema::hasTable('mitarbeiter_abwesenheiten')) {
                     DB::connection('tenant')->table('mitarbeiter_abwesenheiten')->where('dienst_nr', $id)->delete();
                 }
-                if (Schema::connection('tenant')->hasTable('mitarbeiter_nachrichten')) {
+                if (TenantSchema::hasTable('mitarbeiter_nachrichten')) {
                     DB::connection('tenant')->table('mitarbeiter_nachrichten')->where('dienst_nr', $id)->delete();
                 }
+                // Profile photo file.
+                if ($workerRow && !empty($workerRow->foto)) {
+                    Storage::disk('public')->delete($workerRow->foto);
+                }
                 DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $id)->delete();
+                // Central auth tokens: the middleware already rejects them
+                // once the worker row is gone, but they must not linger as
+                // residue in the central database either. tokenable_id is
+                // the tenant-local numeric id — NOT globally unique — so the
+                // tenant filter inside the JSON abilities decides (decoded
+                // exactly like ResolveWorkerToken does); a bare id match
+                // would delete other tenants' worker sessions.
+                if ($workerRow) {
+                    $centralTenantId = (int) (\App\Services\TenantService::current()->id ?? 0);
+                    $candidates = DB::connection('mysql')->table('personal_access_tokens')
+                        ->where('tokenable_type', 'worker')->where('tokenable_id', $workerRow->id)->get();
+                    foreach ($candidates as $tok) {
+                        $ab = json_decode($tok->abilities ?? '', true) ?: [];
+                        if ((int) ($ab['tenant_id'] ?? 0) === $centralTenantId) {
+                            DB::connection('mysql')->table('personal_access_tokens')->where('id', $tok->id)->delete();
+                        }
+                    }
+                }
                 DB::connection('tenant')->commit();
                 return response()->json(['success' => true, 'mode' => 'deleted']);
             } catch (\Exception $e) {
@@ -795,7 +947,7 @@ class WorkerController extends Controller
         }
 
         $update = ['aktiv' => 0];
-        if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'austritt')) {
+        if (TenantSchema::hasColumn('mitarbeiter', 'austritt')) {
             $existing = DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $id)->first();
             if ($existing && empty($existing->austritt)) {
                 $update['austritt'] = now()->toDateString();
@@ -805,15 +957,15 @@ class WorkerController extends Controller
 
         // Still assigned to upcoming shifts → the UI warns to re-plan them.
         $future = 0;
-        if (Schema::connection('tenant')->hasTable('einsatz_mitarbeiter')) {
+        if (TenantSchema::hasTable('einsatz_mitarbeiter')) {
             $q = DB::connection('tenant')->table('einsatz_mitarbeiter as em')
                 ->join('einsaetze as e', 'e.einsatz_id', '=', 'em.einsatz_id')
                 ->where('em.dienst_nr', $id)->where('e.datum', '>=', now()->toDateString());
-            if (Schema::connection('tenant')->hasColumn('einsaetze', 'bestell_storno_at')) $q->whereNull('e.bestell_storno_at');
+            if (TenantSchema::hasColumn('einsaetze', 'bestell_storno_at')) $q->whereNull('e.bestell_storno_at');
             $future = $q->count();
         }
         // Equipment still issued → the UI reminds to collect it (Lager → Rückgabe).
-        $lagerOffen = Schema::connection('tenant')->hasTable('lager_ausgaben')
+        $lagerOffen = TenantSchema::hasTable('lager_ausgaben')
             ? (int) DB::connection('tenant')->table('lager_ausgaben')->where('mitarbeiter_dienst_nr', $id)->where('status', 'offen')->sum('menge') : 0;
         return response()->json(['success' => true, 'mode' => 'deactivated', 'future_shifts' => $future, 'lager_offen' => $lagerOffen]);
     }
@@ -866,7 +1018,7 @@ class WorkerController extends Controller
     // ============================================================
     public function suggestBarcode(Request $request)
     {
-        if (!Schema::connection('tenant')->hasColumn('mitarbeiter', 'barcode')) {
+        if (!TenantSchema::hasColumn('mitarbeiter', 'barcode')) {
             return response()->json([
                 'error' => 'Die Spalte „barcode" existiert in dieser Mandantendatenbank nicht.',
             ], 422);
@@ -918,8 +1070,19 @@ class WorkerController extends Controller
             $tenantSlug = $tenant ? $tenant->slug : 'default';
 
             $file = $request->file('foto');
-            $ext = $file->getClientOriginalExtension();
-            $filename = 'foto_' . time() . '.' . $ext;
+            // Extension is derived from the actual image content, NEVER from
+            // the client-supplied filename: getClientOriginalExtension() is
+            // raw user input and a crafted name like x.png"onerror=… would
+            // smuggle quotes into the stored path — which the office UI then
+            // renders as a stored-XSS vector inside <img src>. Same hardened
+            // pattern as WorkerAppPhotoController. The random name also
+            // avoids the time() collision of two uploads in the same second.
+            $info = @getimagesize($file->getRealPath());
+            $ext = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp', IMAGETYPE_GIF => 'gif'][$info[2] ?? 0] ?? null;
+            if (!$ext) {
+                return response()->json(['error' => 'Ungültiges Bildformat — nur JPG, PNG, WebP oder GIF'], 422);
+            }
+            $filename = 'foto_' . bin2hex(random_bytes(8)) . '.' . $ext;
             $storagePath = 'uploads/workers/' . $tenantSlug . '/' . $dienst_nr;
             $filepath = $storagePath . '/' . $filename;
 
@@ -946,6 +1109,11 @@ class WorkerController extends Controller
     // ============================================================
     public function export(Request $request)
     {
+        // The CSV is payroll-grade: Steuer-ID, SV-Nummer, IBAN of the whole
+        // company in one file. It must never be available to a plain viewer.
+        if (!self::canViewSensitive($request->user())) {
+            return response()->json(['error' => 'Kein Zugriff auf sensible Mitarbeiterdaten'], 403);
+        }
         [$xSql, $xParams] = BereichScope::workerPredicate($request->user(), 'mitarbeiter');
         $rows = DB::connection('tenant')->table('mitarbeiter')
             ->whereRaw($xSql, $xParams)
@@ -990,7 +1158,10 @@ class WorkerController extends Controller
     // ============================================================
     protected function generateInitialPassword(): string
     {
-        // 10-char password: 2 upper, 4 lower, 2 digits, 2 symbols, shuffled
+        // 10-char password: 2 upper, 4 lower, 2 digits, 2 symbols, shuffled.
+        // str_shuffle() is NOT cryptographically secure (Mersenne-Twister
+        // PRNG), so the permutation uses a Fisher-Yates shuffle driven by
+        // random_int — same CSPRNG as the character picks themselves.
         $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
         $lower = 'abcdefghjkmnpqrstuvwxyz';
         $digits = '23456789';
@@ -1000,7 +1171,12 @@ class WorkerController extends Controller
         $pw .= $this->randSlice($lower, 4);
         $pw .= $this->randSlice($digits, 2);
         $pw .= $this->randSlice($symbols, 2);
-        return str_shuffle($pw);
+        $chars = str_split($pw);
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+        }
+        return implode('', $chars);
     }
 
     private function randSlice(string $chars, int $count): string
@@ -1091,7 +1267,7 @@ class WorkerController extends Controller
             }
         }
         foreach ($allowedIfExist as $f) {
-            if (Schema::connection('tenant')->hasColumn('mitarbeiter', $f)) {
+            if (TenantSchema::hasColumn('mitarbeiter', $f)) {
                 if ($isUpdate) {
                     if (array_key_exists($f, $data)) {
                         $row[$f] = $this->normalizeNullable($data[$f]);
@@ -1102,11 +1278,11 @@ class WorkerController extends Controller
             }
         }
         if (array_key_exists('steuerklasse', $row) && (string) $row['steuerklasse'] !== '4'
-            && Schema::connection('tenant')->hasColumn('mitarbeiter', 'steuer_faktor')) {
+            && TenantSchema::hasColumn('mitarbeiter', 'steuer_faktor')) {
             $row['steuer_faktor'] = null;
         }
         if (array_key_exists('nicht_vorhanden', $data)
-            && Schema::connection('tenant')->hasColumn('mitarbeiter', 'nicht_vorhanden')) {
+            && TenantSchema::hasColumn('mitarbeiter', 'nicht_vorhanden')) {
             $allowed = ['geburtsname', 'geburtsort', 'geburtsland', 'telefon', 'mobil',
                 'strasse', 'plz', 'ort', 'personalausweis_nr', 'personalausweis_gueltig_ab',
                 'personalausweis_gueltig_bis', 'bewacherregister_nr', 'funkrufname',
@@ -1120,7 +1296,7 @@ class WorkerController extends Controller
         }
         // Stadium ban (2026_10_19_100000) — a warning flag, separate from
         // the catalog qualifications.
-        if (Schema::connection('tenant')->hasColumn('mitarbeiter', 'stadion_gesperrt')
+        if (TenantSchema::hasColumn('mitarbeiter', 'stadion_gesperrt')
             && ($isUpdate ? array_key_exists('stadion_gesperrt', $data) : true)) {
             $row['stadion_gesperrt'] = (int) (bool) ($data['stadion_gesperrt'] ?? 0);
         }
@@ -1326,7 +1502,7 @@ class WorkerController extends Controller
             $bc = trim((string) $data['barcode']);
             if (strlen($bc) > 50) {
                 $errors[] = 'Barcode: maximal 50 Zeichen';
-            } elseif (Schema::connection('tenant')->hasColumn('mitarbeiter', 'barcode')) {
+            } elseif (TenantSchema::hasColumn('mitarbeiter', 'barcode')) {
                 $exists = DB::connection('tenant')->table('mitarbeiter')
                     ->where('barcode', $bc)
                     ->when($id, fn($q) => $q->where('dienst_nr', '<>', $id))

@@ -52,6 +52,7 @@ final class PermissionRegistry
         'Personal' => [
             ['stammdaten.mitarbeiter.view',     'Mitarbeiter ansehen'],
             ['stammdaten.mitarbeiter.edit',     'Mitarbeiter bearbeiten'],
+            ['stammdaten.mitarbeiter.sensitive', 'Mitarbeiter: sensible Daten (Lohn, Steuer-ID, SV-Nr., Bank)'],
             ['stammdaten.nu.view',              'Nachunternehmer ansehen'],
             ['stammdaten.nu.edit',              'Nachunternehmer bearbeiten'],
         ],
@@ -124,7 +125,7 @@ final class PermissionRegistry
             'stammdaten.nu.view',
             'stammdaten.lager.view', 'stammdaten.lager.edit',
             'stammdaten.preise.view',
-            'stammdaten.mitarbeiter.view', 'stammdaten.mitarbeiter.edit',
+            'stammdaten.mitarbeiter.view', 'stammdaten.mitarbeiter.edit', 'stammdaten.mitarbeiter.sensitive',
             'auftraege.eingang.view',      'auftraege.eingang.edit',
             'auftraege.bestaetigung.view', 'auftraege.bestaetigung.edit',
             'auftraege.dispo.view',        'auftraege.dispo.edit',
