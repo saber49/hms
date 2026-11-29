@@ -420,7 +420,6 @@ async function openObjectModal(id = null) {
     `;
 
     const footer = `
-        <md-text-button onclick="closeObjectsDialog()">Schließen</md-text-button>
         <md-filled-button onclick="saveObject('${id || ''}')"><md-icon slot="icon">save</md-icon>${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
     `;
     openObjectsDialog(id ? 'Objekt bearbeiten — ' + (obj.obj_id || '') : 'Neues Objekt anlegen', body, footer, true);
