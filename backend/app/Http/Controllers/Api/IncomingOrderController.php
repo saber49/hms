@@ -1303,6 +1303,29 @@ class IncomingOrderController extends Controller
     public function closeOrder(string $eingangId): array
     {
         $db = DB::connection('tenant');
+
+        // Guard: an order with active (unconfirmed, non-rejected) Einsätze must
+        // not be closed — they would be stranded forever: invisible to the
+        // worker app flow yet counted as unfinished. Either confirm them in
+        // Dispo or stornieren first. hms_bestaetigt='ausstehend' covers open,
+        // draft-assigned AND geplant shifts (geplant keeps 'ausstehend' until
+        // the confirmation step).
+        $openCount = (int) $db->table('einsaetze')
+            ->whereIn('bestell_id', function ($q) use ($eingangId) {
+                $q->select('bestell_id')->from('bestellungen')->where('eingang_id', $eingangId);
+            })
+            ->where('hms_bestaetigt', 'ausstehend')
+            ->whereNull('bestell_storno_at')
+            ->count();
+        if ($openCount > 0) {
+            return [
+                'error' => "Abschließen nicht möglich: noch {$openCount} "
+                    . ($openCount === 1 ? 'Einsatz ist' : 'Einsätze sind') . " nicht bestätigt. "
+                    . "Bitte zuerst in Dispo bestätigen oder stornieren.",
+                'status' => 409,
+            ];
+        }
+
         $db->table('bestellungen')->where('eingang_id', $eingangId)->update(['status' => 'abgeschlossen', 'updated_at' => now()]);
         $db->table('bestelleingang')->where('eingang_id', $eingangId)->update([
             'status' => 'abgeschlossen', 'updated_at' => now(), 'updated_by' => optional(auth()->user())->id,
@@ -1909,6 +1932,17 @@ class IncomingOrderController extends Controller
         }
 
         if (empty($tage)) {
+            // Keep bestellungen.soll_std_betrag in sync with the day rows
+            // (Σ soll_std × menge — planned hours). Wizard writes pass NULL,
+            // and Controlling/Analytics read the column directly as fallback.
+            $sumSoll = (float) DB::connection('tenant')->table('bestelleingang_tage')
+                ->where('eingang_id', $eingangId)
+                ->selectRaw('COALESCE(SUM(COALESCE(soll_std, 0) * COALESCE(menge, 1)), 0) as s')
+                ->value('s');
+            DB::connection('tenant')->table('bestellungen')
+                ->where('eingang_id', $eingangId)
+                ->update(['soll_std_betrag' => $sumSoll > 0 ? round($sumSoll, 2) : null]);
+
             return ['bestell_id' => $bestell_id, 'tasks_created' => 0, 'tasks_updated' => 0];
         }
 
