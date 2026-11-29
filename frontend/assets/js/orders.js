@@ -565,14 +565,62 @@ async function viewOrderDetails(id) {
         + confirmedNu.reduce((s, w) => s + entryStd(w), 0);
     const totalConfirmedEntries = confirmedWorkers.length + confirmedNu.length;
 
-    // Build planned days table
+    // Build planned days — smart grouping: identical shifts (same times,
+    // pause, hours, menge, description) collapse into ONE group row with
+    // compact date chips, so a 50-day order shows a handful of patterns
+    // instead of an endless table. Exceptions stand out as own groups.
     let plannedDaysHtml = '';
     if (incomingDays.length > 0) {
         const totalSollStd = incomingDays.reduce((sum, t) => sum + ((parseFloat(t.soll_std) || 0) * (parseFloat(t.menge) || 1)), 0);
-        // Day descriptions render as a normal per-row column (clamped to
-        // two lines, click to expand) — even when every day shares one text.
-        const descs = [...new Set(incomingDays.map(t => (t.beschreibung || '').trim()).filter(Boolean))];
-        const descCol = descs.length > 0;
+        const pauseOf = (t) => {
+            const hasP = t.pause_minuten != null && t.pause_minuten !== '';
+            if (hasP) return parseInt(t.pause_minuten) || 0;
+            if (t.zeit_von && t.zeit_bis && t.soll_std) {
+                const sv = t.zeit_von.split(':').map(Number);
+                const ev = t.zeit_bis.split(':').map(Number);
+                let totalMin = (ev[0]*60+ev[1]) - (sv[0]*60+sv[1]);
+                if (totalMin < 0) totalMin += 1440; // overnight shift
+                return Math.max(0, totalMin - Math.round(parseFloat(t.soll_std)*60));
+            }
+            return 0;
+        };
+        const wdShort = (datum) => {
+            const d = datum ? new Date(String(datum).slice(0, 10) + 'T00:00:00') : null;
+            return d ? (DAYS_DE[d.getDay()] || '').slice(0, 2) : '';
+        };
+        const dmShort = (datum) => {
+            const m = String(datum || '').slice(0, 10).split('-');
+            return m.length === 3 ? `${m[2]}.${m[1]}.` : '';
+        };
+        const groups = new Map();
+        incomingDays.forEach(t => {
+            const key = [t.zeit_von || '', t.zeit_bis || '', pauseOf(t), t.soll_std || '', t.menge || '', (t.beschreibung || '').trim()].join('|');
+            if (!groups.has(key)) groups.set(key, { first: t, pause: pauseOf(t), dates: [] });
+            groups.get(key).dates.push(t);
+        });
+        const groupHtml = [...groups.values()].map(g => {
+            const t = g.first;
+            const soll = parseFloat(t.soll_std) || 0;
+            const menge = parseFloat(t.menge) || 1;
+            const chips = g.dates
+                .slice().sort((x, y) => String(x.datum) < String(y.datum) ? -1 : 1)
+                .map(d => `<span class="or-date-chip">${wdShort(d.datum)} ${dmShort(d.datum)}</span>`).join('');
+            const meta = [
+                soll ? `<strong>${soll} Std</strong>` : '',
+                g.pause > 0 ? `Pause ${g.pause} Min` : '',
+                menge > 1 ? `Menge ${menge}` : '',
+            ].filter(Boolean).join(' · ');
+            const desc = (t.beschreibung || '').trim();
+            return `<div class="or-day-group">
+                <div class="or-day-group-head">
+                    <span class="or-day-group-time">${formatTime(t.zeit_von)} – ${formatTime(t.zeit_bis)}</span>
+                    ${meta ? `<span class="or-day-group-meta">${meta}</span>` : ''}
+                    <span class="or-day-group-count">${g.dates.length} ${g.dates.length === 1 ? 'Tag' : 'Tage'}</span>
+                </div>
+                ${desc ? `<div class="or-desc-clamp or-day-group-desc" title="Klicken zum Auf-/Zuklappen" onclick="this.classList.toggle('open')">${escapeHtml(desc)}</div>` : ''}
+                <div class="or-day-group-dates">${chips}</div>
+            </div>`;
+        }).join('');
         plannedDaysHtml = `
             <div class="or-section">
                 <div class="or-section-head">
@@ -580,87 +628,75 @@ async function viewOrderDetails(id) {
                     <span class="or-section-title">Geplante Tage</span>
                     <span class="or-section-badge">${incomingDays.length} Tage · ${totalSollStd.toFixed(2)} Std</span>
                 </div>
-                <div class="or-sub-table-wrap">
-                    <table class="or-sub-table${descCol ? '' : ' no-desc'}">
-                        <thead><tr>
-                            <th>#</th><th>Datum</th><th>Wochentag</th><th>Von</th><th>Bis</th>
-                            <th>Pause</th><th>Soll-Std</th><th>Menge</th>${descCol ? '<th>Beschreibung</th>' : ''}
-                        </tr></thead>
-                        <tbody>
-                            ${incomingDays.map(t => {
-                                // ONE pause (Planung / Bestelleingang) — no separate Kunden-Pause.
-                                const hasP = t.pause_minuten != null && t.pause_minuten !== '';
-                                let pauseMin = hasP ? (parseInt(t.pause_minuten) || 0) : 0;
-                                if (!hasP && t.zeit_von && t.zeit_bis && t.soll_std) {
-                                    const sv = t.zeit_von.split(':').map(Number);
-                                    const ev = t.zeit_bis.split(':').map(Number);
-                                    let totalMin = (ev[0]*60+ev[1]) - (sv[0]*60+sv[1]);
-                                    if (totalMin < 0) totalMin += 1440; // overnight shift
-                                    pauseMin = Math.max(0, totalMin - Math.round(parseFloat(t.soll_std)*60));
-                                }
-                                return `<tr>
-                                    <td><strong>${t.tag_nr}</strong></td>
-                                    <td>${formatDate(t.datum)}</td>
-                                    <td>${t.wochentag || '–'}</td>
-                                    <td>${formatTime(t.zeit_von)}</td>
-                                    <td>${formatTime(t.zeit_bis)}</td>
-                                    <td>${pauseMin > 0 ? pauseMin + ' Min' : '–'}</td>
-                                    <td><strong>${t.soll_std ? parseFloat(t.soll_std) : '–'}</strong></td>
-                                    <td>${t.menge ? parseFloat(t.menge) : '–'}</td>
-                                    ${descCol ? `<td>${(t.beschreibung || '').trim()
-                                        ? `<div class="or-desc-clamp" title="Klicken zum Auf-/Zuklappen" onclick="this.classList.toggle('open')">${escapeHtml(t.beschreibung.trim())}</div>`
-                                        : '–'}</td>` : ''}
-                                </tr>`;
-                            }).join('')}
-                        </tbody>
-                        <tfoot><tr>
-                            <td colspan="6" style="text-align:right">Gesamt:</td>
-                            <td>${totalSollStd.toFixed(2)}</td>
-                            <td colspan="${descCol ? 2 : 1}"></td>
-                        </tr></tfoot>
-                    </table>
-                </div>
+                <div class="or-day-groups">${groupHtml}</div>
             </div>`;
     }
 
-    // Build confirmed workers table — chronological (datum, then name).
-    // Internal + NU rows are merged so the whole list reads as a timeline.
+    // Build confirmed workers — grouped per person: one collapsible row
+    // per worker with entry count + total hours; expanding reveals the
+    // per-day detail rows. Large orders stay scannable.
     let workersHtml = '';
     if (totalConfirmedEntries > 0) {
-        const rows = [];
-        const pushRow = (w, isNu) => rows.push({
-            isNu,
-            name: isNu
-                ? (((w.vorname || '') + ' ' + (w.name || '')).trim() || ('NU-' + w.nu_worker_id))
-                : (((w.vorname || '') + ' ' + (w.name || '')).trim() || w.dienst_nr),
-            nuFirma: w.nu_firmenname || '',
-            datum: w.datum || '',
-            start: formatTime(w.ist_start),
-            end: formatTime(w.ist_ende),
-            pauseMin: parseInt(w.pause_minuten) || 0,
-            std: (w.ist_std !== null && w.ist_std !== '' && parseFloat(w.ist_std) > 0)
-                ? parseFloat(w.ist_std) : (parseFloat(w.ist_std_menge) || 0),
-        });
+        const wgKey = (w, isNu) => (isNu ? 'nu' + (w.nu_worker_id || '') : 'ma' + (w.dienst_nr || ''))
+            + '|' + (((w.vorname || '') + ' ' + (w.name || '')).trim());
+        const wgroups = new Map();
+        const pushRow = (w, isNu) => {
+            const key = wgKey(w, isNu);
+            if (!wgroups.has(key)) wgroups.set(key, {
+                isNu,
+                name: isNu
+                    ? (((w.vorname || '') + ' ' + (w.name || '')).trim() || ('NU-' + w.nu_worker_id))
+                    : (((w.vorname || '') + ' ' + (w.name || '')).trim() || w.dienst_nr),
+                nuFirma: w.nu_firmenname || '',
+                entries: [],
+                totalStd: 0,
+            });
+            const g = wgroups.get(key);
+            const std = (w.ist_std !== null && w.ist_std !== '' && parseFloat(w.ist_std) > 0)
+                ? parseFloat(w.ist_std) : (parseFloat(w.ist_std_menge) || 0);
+            g.entries.push({
+                datum: w.datum || '',
+                start: formatTime(w.ist_start),
+                end: formatTime(w.ist_ende),
+                pauseMin: parseInt(w.pause_minuten) || 0,
+                std,
+            });
+            g.totalStd += std;
+        };
         confirmedWorkers.forEach(w => pushRow(w, false));
         confirmedNu.forEach(w => pushRow(w, true));
-        rows.sort((a, b) => a.datum === b.datum
-            ? a.name.localeCompare(b.name, 'de')
-            : (a.datum < b.datum ? -1 : 1));
+        const wlist = [...wgroups.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
 
-        const workerRows = rows.map((r, i) => {
-            const datumObj = r.datum ? new Date(r.datum + 'T00:00:00') : null;
-            const wochentag = datumObj ? DAYS_DE[datumObj.getDay()] : '–';
-            return `<tr>
-                <td><strong>${i + 1}</strong></td>
-                <td><strong>${escapeHtml(r.name)}</strong>${r.isNu ? `<span class="or-nu-badge">${escapeHtml(r.nuFirma || 'NU')}</span>` : ''}</td>
-                <td>${formatDate(r.datum)}</td>
-                <td>${wochentag}</td>
-                <td>${r.start}</td>
-                <td>${r.end}</td>
-                <td>${r.pauseMin > 0 ? r.pauseMin + ' Min' : '–'}</td>
-                <td><strong>${r.std ? r.std.toFixed(2) : '–'}</strong></td>
-            </tr>`;
-        });
+        const workerGroups = wlist.map(g => {
+            g.entries.sort((a, b) => a.datum < b.datum ? -1 : 1);
+            const detailRows = g.entries.map(e => {
+                const datumObj = e.datum ? new Date(e.datum + 'T00:00:00') : null;
+                const wochentag = datumObj ? DAYS_DE[datumObj.getDay()] : '–';
+                return `<tr>
+                    <td>${formatDate(e.datum)}</td>
+                    <td>${wochentag}</td>
+                    <td>${e.start}</td>
+                    <td>${e.end}</td>
+                    <td>${e.pauseMin > 0 ? e.pauseMin + ' Min' : '–'}</td>
+                    <td><strong>${e.std ? e.std.toFixed(2) : '–'}</strong></td>
+                </tr>`;
+            }).join('');
+            return `<div class="or-wgroup">
+                <div class="or-wgroup-head" onclick="this.parentElement.classList.toggle('open')" title="Klicken zum Auf-/Zuklappen">
+                    <span class="or-wgroup-arrow">${orIcon('chevron_right', 'font-size:18px')}</span>
+                    <span class="or-wgroup-name">${escapeHtml(g.name)}${g.isNu ? `<span class="or-nu-badge">${escapeHtml(g.nuFirma || 'NU')}</span>` : ''}</span>
+                    <span class="or-wgroup-stats">${g.entries.length} ${g.entries.length === 1 ? 'Einsatz' : 'Einsätze'} · <strong>${g.totalStd.toFixed(2)} Std</strong></span>
+                </div>
+                <div class="or-wgroup-detail">
+                    <table class="or-sub-table done or-wgroup-table">
+                        <thead><tr>
+                            <th>Datum</th><th>Tag</th><th>Von</th><th>Bis</th><th>Pause</th><th>Std</th>
+                        </tr></thead>
+                        <tbody>${detailRows}</tbody>
+                    </table>
+                </div>
+            </div>`;
+        }).join('');
 
         workersHtml = `
             <div class="or-section">
@@ -669,19 +705,7 @@ async function viewOrderDetails(id) {
                     <span class="or-section-title">Freigegebene Mitarbeiter</span><span class="or-section-badge" title="Nur Einsätze mit Kunden-Freigabe (Monatsabschluss, Modus „Kunde“) — genau diese stehen im Leistungsnachweis">Leistungsnachweis</span>
                     <span class="or-section-badge done">${totalConfirmedEntries} Einträge · ${totalConfirmedStd.toFixed(2)} Std</span>
                 </div>
-                <div class="or-sub-table-wrap">
-                    <table class="or-sub-table done">
-                        <thead><tr>
-                            <th>#</th><th>Mitarbeiter</th><th>Datum</th><th>Tag</th>
-                            <th>Von</th><th>Bis</th><th>Pause</th><th>Std</th>
-                        </tr></thead>
-                        <tbody>${workerRows.join('')}</tbody>
-                        <tfoot><tr>
-                            <td colspan="7" style="text-align:right">Gesamt:</td>
-                            <td>${totalConfirmedStd.toFixed(2)}</td>
-                        </tr></tfoot>
-                    </table>
-                </div>
+                <div class="or-wgroups">${workerGroups}</div>
             </div>`;
     } else {
         workersHtml = `
