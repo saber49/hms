@@ -758,7 +758,6 @@ function maOpenExportDialog(format) {
         cache: {}, data: null, loading: false, req: 0,
     };
     const footer = `
-        <md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button>
         <md-filled-button id="maExpGo" onclick="maExpRun()" disabled></md-filled-button>`;
     openModal('Exportieren', `<div class="ma-exp" id="maExpBody"></div>`, footer);
     maExpRender();
