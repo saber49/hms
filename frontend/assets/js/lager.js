@@ -677,8 +677,7 @@ async function openLgArtikelDialog(id = null) {
                 </div>
             </div>
         </div>`,
-        `<md-outlined-button onclick="closeLagerDialog()">Abbrechen</md-outlined-button>
-         <md-filled-button onclick="saveLgArtikel(${id || 'null'})"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
+        `<md-filled-button onclick="saveLgArtikel(${id || 'null'})"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`);
 }
 
 async function saveLgArtikel(id) {

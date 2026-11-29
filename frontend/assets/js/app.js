@@ -613,9 +613,9 @@ const PAGE_MODULE_SCRIPTS = {
     interessenten: ['assets/js/crm.js?v=20261117md3l'],
     customers: ['assets/js/customers.js?v=20261129custdlg1'],
     objects: ['assets/js/objects.js?v=20261129objdlg1'],
-    subcontractors: ['assets/js/subcontractors.js?v=20261117md3l'],
+    subcontractors: ['assets/js/subcontractors.js?v=20261129dlg3'],
     price_history: ['assets/js/price_history.js?v=20261129phdlg1'],
-    lager: ['assets/js/lager.js?v=20261117md3l'],
+    lager: ['assets/js/lager.js?v=20261129dlg3'],
     orders: ['assets/js/orders.js?v=20261129nobanner1'],
     auftragsbestaetigung: ['assets/js/order_confirmations.js?v=20261129unifiedid1'],
     tasks: TASKS_MODULE_SCRIPTS,
@@ -637,7 +637,7 @@ const PAGE_MODULE_SCRIPTS = {
     // order exactly (same pattern as controlling-*), so cross-references
     // resolve identically to the former single file.
     workers: [
-        'assets/js/workers-core.js?v=20261129split1',
+        'assets/js/workers-core.js?v=20261129dlg3',
         'assets/js/workers-profile.js?v=20261129split1',
         'assets/js/workers-docs.js?v=20261129split1',
         'assets/js/workers-absences.js?v=20261129split1',
