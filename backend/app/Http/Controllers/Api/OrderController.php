@@ -197,7 +197,9 @@ class OrderController extends Controller
             }
         }
 
-        $bestell_id = IdGenerator::uniqueId('bestellungen', 'bestell_id', 'B-');
+        // Unique across BOTH order tables — a standalone bestellung id
+        // must never collide with a future unified eingang id.
+        $bestell_id = IdGenerator::uniqueOrderId();
 
         DB::connection('tenant')->table('bestellungen')->insert([
             'bestell_id' => $bestell_id,

@@ -39,6 +39,26 @@ class IdGenerator
         return $prefix . date('Ym') . '-' . time() . '-' . random_int(10, 99);
     }
 
+    /**
+     * Unified order identity: ONE number for an order across the whole
+     * system. The Bestelleingang and its Bestellung carry the SAME value
+     * (bestellungen.bestell_id == bestelleingang.eingang_id), so a new id
+     * must be unique in BOTH tables — a standalone bestellung (legacy
+     * manual path) must never collide with a future eingang.
+     */
+    public static function uniqueOrderId(): string
+    {
+        $maxAttempts = 20;
+        for ($i = 0; $i < $maxAttempts; $i++) {
+            $id = 'B-' . date('Ym') . '-' . str_pad(random_int(1, 9999), 4, '0', STR_PAD_LEFT);
+            $inEingang  = DB::connection('tenant')->table('bestelleingang')->where('eingang_id', $id)->exists();
+            $inBestell  = DB::connection('tenant')->table('bestellungen')->where('bestell_id', $id)->exists();
+            if (!$inEingang && !$inBestell) return $id;
+        }
+        // Fallback with timestamp to guarantee uniqueness
+        return 'B-' . date('Ym') . '-' . time() . '-' . random_int(10, 99);
+    }
+
     public static function einsatzId(string $datum): string
     {
         $dateStr = str_replace('-', '', $datum);

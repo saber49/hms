@@ -127,10 +127,10 @@ class BestellungWriteTools implements WriteToolsProvider
             (string)($a['obj_id']   ?? ''), 'objekt');
         $this->assertBestellungRefsInScope($kunde->kunde_id, $objekt->obj_id, $a);
 
-        // Same generator and "B-YYYYMM-NNNN" shape that OrderController
-        // and IncomingOrderController already use, so AI-created orders
+        // Same unified order id that OrderController and
+        // IncomingOrderController use, so AI-created orders
         // are indistinguishable from manually-created ones.
-        $bestell_id = IdGenerator::uniqueId('bestellungen', 'bestell_id', 'B-');
+        $bestell_id = IdGenerator::uniqueOrderId();
 
         $datumVon = $this->date($a, 'datum_von');
         $datumBis = $this->date($a, 'datum_bis');

@@ -203,8 +203,10 @@ class BestelleingangWriteTools implements WriteToolsProvider
             $this->str($a, 'zeit_bis'),
         );
 
-        $eingang_id = IdGenerator::uniqueId('bestelleingang', 'eingang_id', 'BE-');
-        $bestell_id = IdGenerator::uniqueId('bestellungen',   'bestell_id', 'B-');
+        // ONE order number across the system: eingang and bestellung
+        // share the same unified id from birth.
+        $eingang_id = IdGenerator::uniqueOrderId();
+        $bestell_id = $eingang_id;
 
         $createdEinsaetze = 0;
         $createdEinsatzIds = [];
