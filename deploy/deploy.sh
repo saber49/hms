@@ -101,4 +101,23 @@ else
 fi
 echo "$NEW" > "$SHA"
 echo "== done. backup: $BK"
+
+# --- 5) backup retention: keep only the newest 10 per environment -------------
+# Names carry a zero-padded UTC timestamp, so lexical sort = chronological.
+# The case guard makes sure only real backup dirs can ever be removed, and a
+# pruning failure warns without failing the (already finished) deploy.
+# Never runs in --dry mode: dry exits before the apply step above.
+KEEP=10
+mapfile -t BKS < <(ls -1d /root/deploy_backup_${ENV}_* 2>/dev/null | sort)
+if [ "${#BKS[@]}" -gt "$KEEP" ]; then
+  DROP=$(( ${#BKS[@]} - KEEP ))
+  for d in "${BKS[@]:0:$DROP}"; do
+    case "$d" in
+      /root/deploy_backup_${ENV}_????????_??????)
+        if rm -rf -- "$d"; then echo "pruned old backup: $d"
+        else echo "!! could not prune $d — investigate manually"; fi ;;
+      *) echo "!! skipping unexpected path: $d" ;;
+    esac
+  done
+fi
 REMOTE
