@@ -23,21 +23,6 @@ function orIcon(name, style = '') {
 }
 const orSpinner = (size = 32) => `<md-circular-progress indeterminate style="--md-circular-progress-size:${size}px"></md-circular-progress>`;
 
-// Task description shared by all planned days — shown once, collapsed to a
-// few lines. "•"-separated texts (typical for pasted customer briefs)
-// render as a bullet list; the leading sentence stays the intro line.
-function orDescBoxHtml(text, dayCount) {
-    const parts = text.split(/\s*•\s*/).map(s => s.trim()).filter(Boolean);
-    const body = parts.length >= 3
-        ? `${text.trim().startsWith('•') ? '' : `<p>${escapeHtml(parts.shift())}</p>`}<ul>${parts.map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul>`
-        : `<p>${escapeHtml(text)}</p>`;
-    const long = text.length > 260;
-    return `<div class="or-desc-box${long ? ' collapsed' : ''}">
-        <div class="or-desc-head">${orIcon('assignment', 'font-size:15px')} Aufgabenbeschreibung <span class="or-desc-hint">gilt für alle ${dayCount} Tage</span></div>
-        <div class="or-desc-body">${body}</div>
-        ${long ? `<md-text-button class="or-desc-toggle" onclick="const b=this.closest('.or-desc-box');b.classList.toggle('collapsed');this.textContent=b.classList.contains('collapsed')?'Mehr anzeigen':'Weniger anzeigen'">Mehr anzeigen</md-text-button>` : ''}
-    </div>`;
-}
 function openOrDialog(title, bodyHtml, footerHtml = '', wide = false) {
     document.getElementById('orMdDialog')?.remove();
     const dlg = document.createElement('md-dialog');
@@ -586,12 +571,10 @@ async function viewOrderDetails(id) {
     let plannedDaysHtml = '';
     if (incomingDays.length > 0) {
         const totalSollStd = incomingDays.reduce((sum, t) => sum + ((parseFloat(t.soll_std) || 0) * (parseFloat(t.menge) || 1)), 0);
-        // The day description is usually the SAME task text on every day
-        // (often 1–2k chars) — show it once above the table instead of
-        // repeating it per row; only differing texts stay in the column.
+        // Day descriptions render as a normal per-row column (clamped to
+        // two lines, click to expand) — even when every day shares one text.
         const descs = [...new Set(incomingDays.map(t => (t.beschreibung || '').trim()).filter(Boolean))];
-        const sharedDesc = descs.length === 1 && incomingDays.every(t => (t.beschreibung || '').trim() === descs[0]) ? descs[0] : '';
-        const descCol = !sharedDesc && descs.length > 0;
+        const descCol = descs.length > 0;
         plannedDaysHtml = `
             <div class="or-section">
                 <div class="or-section-head">
@@ -599,7 +582,6 @@ async function viewOrderDetails(id) {
                     <span class="or-section-title">Geplante Tage</span>
                     <span class="or-section-badge">${incomingDays.length} Tage · ${totalSollStd.toFixed(2)} Std</span>
                 </div>
-                ${sharedDesc ? orDescBoxHtml(sharedDesc, incomingDays.length) : ''}
                 <div class="or-sub-table-wrap">
                     <table class="or-sub-table${descCol ? '' : ' no-desc'}">
                         <thead><tr>
