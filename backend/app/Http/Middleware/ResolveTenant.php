@@ -16,6 +16,17 @@ class ResolveTenant
             return response()->json(['error' => 'Nicht angemeldet'], 401);
         }
 
+        // Re-check activation on EVERY request, not only at login: Sanctum
+        // resolves the bearer token straight to the user row, so without
+        // this a deactivated (e.g. former) employee keeps full access
+        // through every token issued before the deactivation. The worker
+        // app has always done this (ResolveWorkerToken) — office users
+        // must not be weaker. 401 so the frontend drops the dead session
+        // back to the login screen instead of looping permission errors.
+        if (!($user->aktiv ?? false)) {
+            return response()->json(['error' => 'Konto deaktiviert'], 401);
+        }
+
         $tenant = $user->tenant;
 
         if (!$tenant || !$tenant->aktiv) {
