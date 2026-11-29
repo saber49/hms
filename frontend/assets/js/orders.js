@@ -468,18 +468,21 @@ function orBuildRow(o) {
     const bestaetigt = parseInt(o.einsatz_bestaetigt) || 0;
     const geplant = parseInt(o.einsatz_geplant) || 0;
     const ausstehend = parseInt(o.einsatz_ausstehend) || 0;
+    const zugewiesen = parseInt(o.einsatz_zugewiesen) || 0;
     const abgelehnt = parseInt(o.einsatz_abgelehnt) || 0;
 
     const pctB = total > 0 ? (bestaetigt / total * 100) : 0;
     const pctG = total > 0 ? (geplant / total * 100) : 0;
+    const pctZ = total > 0 ? (zugewiesen / total * 100) : 0;
     const pctA = total > 0 ? (ausstehend / total * 100) : 0;
     const pctX = total > 0 ? (abgelehnt / total * 100) : 0;
 
     const progressBar = total > 0
-        ? `<div class="or-row-progress" title="${bestaetigt} bestätigt · ${geplant} geplant · ${ausstehend} offen${abgelehnt > 0 ? ' · ' + abgelehnt + ' abgelehnt' : ''} von ${total}">
+        ? `<div class="or-row-progress" title="${bestaetigt} bestätigt · ${geplant} geplant${zugewiesen > 0 ? ' · ' + zugewiesen + ' zugewiesen (Entwurf)' : ''} · ${ausstehend} offen${abgelehnt > 0 ? ' · ' + abgelehnt + ' abgelehnt' : ''} von ${total}">
             <div class="or-row-progress-bar">
                 <div class="or-row-progress-seg bestaetigt" style="width:${pctB}%"></div>
                 <div class="or-row-progress-seg geplant" style="width:${pctG}%"></div>
+                ${pctZ > 0 ? `<div class="or-row-progress-seg zugewiesen" style="width:${pctZ}%"></div>` : ''}
                 <div class="or-row-progress-seg ausstehend" style="width:${pctA}%"></div>
                 ${pctX > 0 ? `<div class="or-row-progress-seg abgelehnt" style="width:${pctX}%"></div>` : ''}
             </div>
@@ -550,9 +553,11 @@ async function viewOrderDetails(id) {
     const progBest = parseInt(prog.bestaetigt) || 0;
     const progGepl = parseInt(prog.geplant) || 0;
     const progAus = parseInt(prog.ausstehend) || 0;
+    const progZug = parseInt(prog.zugewiesen) || 0;
     const progPct = progTotal > 0 ? Math.round((progBest / progTotal) * 100) : 0;
     const pctB = progTotal > 0 ? (progBest / progTotal * 100) : 0;
     const pctG = progTotal > 0 ? (progGepl / progTotal * 100) : 0;
+    const pctZ = progTotal > 0 ? (progZug / progTotal * 100) : 0;
     const pctA = progTotal > 0 ? (progAus / progTotal * 100) : 0;
 
     const confirmedWorkers = order.confirmed_workers || [];
@@ -772,11 +777,13 @@ async function viewOrderDetails(id) {
                 <div class="or-detail-progress-bar">
                     <div style="width:${pctB}%;background:var(--or-done)"></div>
                     <div style="width:${pctG}%;background:var(--or-planned)"></div>
+                    ${pctZ > 0 ? `<div style="width:${pctZ}%;background:#7e57c2" title="Zugewiesen (Entwurf)"></div>` : ''}
                     <div style="width:${pctA}%;background:var(--or-pending)"></div>
                 </div>
                 <div class="or-detail-progress-legend">
                     <div class="or-detail-progress-legend-item"><span class="or-detail-progress-legend-dot" style="background:var(--or-done)"></span> ${progBest} Bestätigt</div>
                     <div class="or-detail-progress-legend-item"><span class="or-detail-progress-legend-dot" style="background:var(--or-planned)"></span> ${progGepl} Geplant</div>
+                    <div class="or-detail-progress-legend-item" title="Mitarbeiter zugewiesen, aber noch nicht geplant — für den Mitarbeiter unsichtbar"><span class="or-detail-progress-legend-dot" style="background:#7e57c2"></span> ${progZug} Zugewiesen <span style="font-size:10px;color:var(--or-text-muted)">(Entwurf)</span></div>
                     <div class="or-detail-progress-legend-item"><span class="or-detail-progress-legend-dot" style="background:var(--or-pending)"></span> ${progAus} Offen</div>
                     <div class="or-detail-progress-legend-item" style="color:var(--or-text-muted)">${progTotal} gesamt</div>
                 </div>

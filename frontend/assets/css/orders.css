@@ -1224,3 +1224,4 @@ md-dialog.or-context [slot="headline"] {
 .or-wgroup.open .or-wgroup-detail { display: block; }
 .or-wgroup-table thead th { padding: 6px 12px; }
 .or-wgroup-table tbody td { padding: 5px 12px; font-size: 12px; }
+.or-row-progress-seg.zugewiesen { background: #7e57c2; }

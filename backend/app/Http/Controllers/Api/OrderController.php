@@ -70,7 +70,10 @@ class OrderController extends Controller
                     COUNT(*) as total,
                     SUM(CASE WHEN hms_bestaetigt = 'ja' THEN 1 ELSE 0 END) as bestaetigt,
                     SUM(CASE WHEN hms_bestaetigt != 'ja' AND hms_bestaetigt != 'nein' AND pruefung = 'geplant' THEN 1 ELSE 0 END) as geplant,
-                    SUM(CASE WHEN hms_bestaetigt = 'ausstehend' AND (pruefung IS NULL OR pruefung != 'geplant') THEN 1 ELSE 0 END) as ausstehend,
+                    SUM(CASE WHEN hms_bestaetigt = 'ausstehend' AND (pruefung IS NULL OR pruefung != 'geplant')
+                        AND NOT EXISTS (SELECT 1 FROM einsatz_mitarbeiter em WHERE em.einsatz_id = einsaetze.einsatz_id) THEN 1 ELSE 0 END) as ausstehend,
+                    SUM(CASE WHEN hms_bestaetigt = 'ausstehend' AND (pruefung IS NULL OR pruefung != 'geplant')
+                        AND EXISTS (SELECT 1 FROM einsatz_mitarbeiter em WHERE em.einsatz_id = einsaetze.einsatz_id) THEN 1 ELSE 0 END) as zugewiesen,
                     SUM(CASE WHEN hms_bestaetigt = 'nein' THEN 1 ELSE 0 END) as abgelehnt
                 ")
                 ->groupBy('bestell_id')
@@ -86,16 +89,18 @@ class OrderController extends Controller
         // (Σ Soll-Std, Umsatz, Top-Listen) render 0. Aggregate it here at read time
         // so existing orders are fixed without needing a re-save.
         $sollByEingang = [];
+        $lastDayByEingang = [];
         if ($orders->isNotEmpty()) {
             $eingangIds = $orders->pluck('eingang_id')->filter()->unique()->values()->all();
             if (!empty($eingangIds)) {
                 $sums = DB::connection('tenant')->table('bestelleingang_tage')
                     ->whereIn('eingang_id', $eingangIds)
-                    ->selectRaw('eingang_id, SUM(COALESCE(soll_std, 0) * COALESCE(menge, 1)) as total_soll')
+                    ->selectRaw('eingang_id, SUM(COALESCE(soll_std, 0) * COALESCE(menge, 1)) as total_soll, MAX(datum) as last_day')
                     ->groupBy('eingang_id')
                     ->get();
                 foreach ($sums as $s) {
                     $sollByEingang[$s->eingang_id] = (float) $s->total_soll;
+                    $lastDayByEingang[$s->eingang_id] = $s->last_day ?? null;
                 }
             }
         }
@@ -107,6 +112,7 @@ class OrderController extends Controller
             $order->einsatz_bestaetigt  = (int)($c->bestaetigt ?? 0);
             $order->einsatz_geplant     = (int)($c->geplant ?? 0);
             $order->einsatz_ausstehend  = (int)($c->ausstehend ?? 0);
+            $order->einsatz_zugewiesen  = (int)($c->zugewiesen ?? 0);
             $order->einsatz_abgelehnt   = (int)($c->abgelehnt ?? 0);
             // Backward-compatible aliases for old field names
             $order->einsaetze_total = $order->einsatz_total;
@@ -117,10 +123,14 @@ class OrderController extends Controller
             if ($computedSoll > 0) {
                 $order->soll_std_betrag = round($computedSoll, 2);
             }
-            // Overdue flag: open order with datum_bis in the past
+            // Overdue flag: open order whose end date lies in the past. When
+            // datum_bis is empty (wizard orders don't always carry it) fall
+            // back to the last planned day — an order never ends before its days.
+            $endDatum = !empty($order->datum_bis) ? $order->datum_bis
+                : ($lastDayByEingang[$order->eingang_id ?? ''] ?? null);
             $order->ueberfaellig = ($order->status === 'offen'
-                && !empty($order->datum_bis)
-                && $order->datum_bis < $today);
+                && !empty($endDatum)
+                && $endDatum < $today);
         }
 
         return response()->json($orders);
@@ -160,7 +170,10 @@ class OrderController extends Controller
             ->where('bestell_id', $id)
             ->selectRaw("
                 COUNT(*) AS total,
-                SUM(CASE WHEN hms_bestaetigt = 'ausstehend' AND (pruefung IS NULL OR pruefung != 'geplant') THEN 1 ELSE 0 END) AS ausstehend,
+                SUM(CASE WHEN hms_bestaetigt = 'ausstehend' AND (pruefung IS NULL OR pruefung != 'geplant')
+                    AND NOT EXISTS (SELECT 1 FROM einsatz_mitarbeiter em WHERE em.einsatz_id = einsaetze.einsatz_id) THEN 1 ELSE 0 END) AS ausstehend,
+                SUM(CASE WHEN hms_bestaetigt = 'ausstehend' AND (pruefung IS NULL OR pruefung != 'geplant')
+                    AND EXISTS (SELECT 1 FROM einsatz_mitarbeiter em WHERE em.einsatz_id = einsaetze.einsatz_id) THEN 1 ELSE 0 END) AS zugewiesen,
                 SUM(CASE WHEN hms_bestaetigt != 'ja' AND hms_bestaetigt != 'nein' AND pruefung = 'geplant' THEN 1 ELSE 0 END) AS geplant,
                 SUM(CASE WHEN hms_bestaetigt = 'ja' THEN 1 ELSE 0 END) AS bestaetigt,
                 SUM(CASE WHEN hms_bestaetigt = 'nein' THEN 1 ELSE 0 END) AS abgelehnt
@@ -283,6 +296,22 @@ class OrderController extends Controller
         // Status-only update (close / cancel)
         if (!empty($data['status_only'])) {
             $newStatus = $data['status'] ?? 'offen';
+            // Same guard as closeOrder(): never close while active Einsätze
+            // remain — they would be stranded without a resolution path.
+            if ($newStatus === 'abgeschlossen') {
+                $openCount = (int) DB::connection('tenant')->table('einsaetze')
+                    ->where('bestell_id', $id)
+                    ->where('hms_bestaetigt', 'ausstehend')
+                    ->whereNull('bestell_storno_at')
+                    ->count();
+                if ($openCount > 0) {
+                    return response()->json([
+                        'error' => "Abschließen nicht möglich: noch {$openCount} "
+                            . ($openCount === 1 ? 'Einsatz ist' : 'Einsätze sind') . " nicht bestätigt. "
+                            . "Bitte zuerst in Dispo bestätigen oder stornieren.",
+                    ], 409);
+                }
+            }
             DB::connection('tenant')->table('bestellungen')->where('bestell_id', $id)->update([
                 'status' => $newStatus,
                 'updated_at' => now(),
