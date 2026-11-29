@@ -486,7 +486,6 @@ async function openCustomerModal(id = null) {
     const body = tabs + uebersichtTab + stammdatenTab + dokumenteTab + favoritenTab + kportalTab;
 
     const footer = `
-        <md-text-button onclick="closeCustomersDialog()">Abbrechen</md-text-button>
         <md-filled-button onclick="saveCustomer('${id || ''}')">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
     `;
     openCustomersDialog(id ? 'Kunde bearbeiten — ' + (c.kunde_id || '') : 'Neuen Kunden anlegen', body, footer, true);
