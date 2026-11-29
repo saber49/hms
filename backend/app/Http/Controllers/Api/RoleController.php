@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\TenantRole;
 use App\Support\PermissionRegistry;
 use App\Support\UserAuditLogger;
+use App\Support\UserAdministration;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -50,6 +51,7 @@ class RoleController extends Controller
             'label'       => $r->label,
             'permissions' => $r->resolvedPermissions(),
             'user_count'  => (int) ($counts[$r->slug] ?? 0),
+            'manageable'  => UserAdministration::canManageRole($request->user(), $r),
         ]));
     }
 
@@ -83,6 +85,9 @@ class RoleController extends Controller
         $perms = PermissionRegistry::filterValid($data['permissions']);
         if (empty($perms)) {
             return response()->json(['error' => 'Bitte mindestens eine gültige Berechtigung wählen.'], 422);
+        }
+        if (!UserAdministration::canGrantPermissions($request->user(), $perms)) {
+            return response()->json(['error' => 'Sie dürfen nur eigene Berechtigungen weitergeben.'], 403);
         }
 
         $slug = TenantRole::makeSlug($tenantId, $label);
@@ -126,6 +131,9 @@ class RoleController extends Controller
         if (!$role) {
             return response()->json(['error' => 'Rolle nicht gefunden'], 404);
         }
+        if (!UserAdministration::canManageRole($request->user(), $role)) {
+            return response()->json(['error' => 'Diese Rolle ist für Sie geschützt.'], 403);
+        }
 
         $before = ['label' => $role->label, 'permissions' => $role->resolvedPermissions()];
         $update = [];
@@ -149,6 +157,9 @@ class RoleController extends Controller
             $perms = PermissionRegistry::filterValid($data['permissions']);
             if (empty($perms)) {
                 return response()->json(['error' => 'Bitte mindestens eine gültige Berechtigung wählen.'], 422);
+            }
+            if (!UserAdministration::canGrantPermissions($request->user(), $perms)) {
+                return response()->json(['error' => 'Sie dürfen nur eigene Berechtigungen weitergeben.'], 403);
             }
             $update['permissions'] = $perms;
         }
@@ -183,6 +194,9 @@ class RoleController extends Controller
         $role = TenantRole::where('tenant_id', $tenantId)->where('id', $id)->first();
         if (!$role) {
             return response()->json(['error' => 'Rolle nicht gefunden'], 404);
+        }
+        if (!UserAdministration::canManageRole($request->user(), $role)) {
+            return response()->json(['error' => 'Diese Rolle ist für Sie geschützt.'], 403);
         }
 
         $snapshot = $role->resolvedPermissions();

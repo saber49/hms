@@ -82,6 +82,7 @@ final class PermissionRegistry
             ['qm.objektleitung',                'Objektleiter: nur zuständige Objekte (Wachbuch, Dienstanweisung, Reklamationen)'],
         ],
         'System' => [
+            ['users.view',                      'Benutzer ansehen'],
             ['users.manage',                    'Benutzer & Berechtigungen verwalten'],
             ['system.dokument_design.manage',   'Dokumentvorlagen verwalten'],
         ],
@@ -244,6 +245,7 @@ final class PermissionRegistry
 
     /** Section edit implies section view. */
     private const IMPLIES = [
+        'users.manage' => 'users.view',
         'crm.leads.edit' => 'crm.leads.view',
         'crm.deals.edit' => 'crm.deals.view',
         'crm.kontakte.edit' => 'crm.kontakte.view',
