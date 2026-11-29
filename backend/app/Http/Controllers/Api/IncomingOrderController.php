@@ -485,7 +485,9 @@ class IncomingOrderController extends Controller
             }
         }
 
-        $eingang_id = IdGenerator::uniqueId('bestelleingang', 'eingang_id', 'BE-');
+        // ONE order number across the whole system: the eingang and its
+        // bestellung are born with the same unified id.
+        $eingang_id = IdGenerator::uniqueOrderId();
 
         DB::connection('tenant')->beginTransaction();
         try {
@@ -532,8 +534,8 @@ class IncomingOrderController extends Controller
                 $this->saveDays($eingang_id, $data['tage']);
             }
 
-            // Auto-create order
-            $bestell_id = IdGenerator::uniqueId('bestellungen', 'bestell_id', 'B-');
+            // Auto-create order — same unified number as the eingang.
+            $bestell_id = $eingang_id;
             $bestellInsert = [
                 'bestell_id' => $bestell_id,
                 'eingang_id' => $eingang_id,
@@ -1882,7 +1884,13 @@ class IncomingOrderController extends Controller
             if ($bestellArtikelCols) $bestellUpdate['artikel_ids'] = json_encode($artikelIds);
             DB::connection('tenant')->table('bestellungen')->where('bestell_id', $bestell_id)->update($bestellUpdate);
         } else {
-            $bestell_id = IdGenerator::uniqueId('bestellungen', 'bestell_id', 'B-');
+            // Unified order number: a B-format eingang id IS the bestell_id.
+            // Legacy BE-eingänge (pre-migration) still get a fresh B- id —
+            // the id-unification migration aligns their pair afterwards.
+            $bestell_id = str_starts_with($eingangId, 'B-')
+                && !DB::connection('tenant')->table('bestellungen')->where('bestell_id', $eingangId)->exists()
+                ? $eingangId
+                : IdGenerator::uniqueOrderId();
             $bestellInsert = [
                 'bestell_id' => $bestell_id,
                 'eingang_id' => $eingangId,

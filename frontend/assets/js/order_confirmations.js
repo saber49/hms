@@ -263,7 +263,7 @@ function abRowHtml(r, editable) {
         <tr class="${sent ? 'oc-row-sent' : ''}">
             <td>
                 <div class="oc-id">${escapeHtml(r.eingang_id)}</div>
-                ${r.bestell_id ? `<div class="oc-id-sub">${escapeHtml(r.bestell_id)}</div>` : ''}
+                ${r.bestell_id && r.bestell_id !== r.eingang_id ? `<div class="oc-id-sub">${escapeHtml(r.bestell_id)}</div>` : ''}
             </td>
             <td>
                 <div class="oc-kunde">${escapeHtml(r.kundenname || '—')}</div>

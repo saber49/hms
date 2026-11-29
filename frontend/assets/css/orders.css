@@ -486,11 +486,6 @@ select.or-select:focus {
     border-radius: var(--md-sys-shape-corner-small);
     display: inline-block;
 }
-.or-eingang-link {
-    font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-    font-size: var(--md-sys-typescale-body-small-size);
-    color: var(--or-text-muted);
-}
 .or-kunde-cell {
     display: flex;
     flex-direction: column;

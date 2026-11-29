@@ -586,7 +586,7 @@ function beRowHtml(i) {
         : '';
 
     return `<tr class="${dispoStorno > 0 ? 'be-row-storno' : ''}">
-        <td><span class="be-id-cell">${escapeHtml(i.eingang_id)}</span>${i.bestell_id ? `<div style="font-size:0.68rem;color:var(--be-text-muted);font-family:ui-monospace,'SF Mono',monospace" title="Bestell-Nr.">${escapeHtml(i.bestell_id)}</div>` : ''}${stornoBadge}</td>
+        <td><span class="be-id-cell">${escapeHtml(i.eingang_id)}</span>${i.bestell_id && i.bestell_id !== i.eingang_id ? `<div style="font-size:0.68rem;color:var(--be-text-muted);font-family:ui-monospace,'SF Mono',monospace" title="Bestell-Nr.">${escapeHtml(i.bestell_id)}</div>` : ''}${stornoBadge}</td>
         <td>
             <div style="font-weight:600">${escapeHtml(i.kundenname || i.kunden_id || '–')}</div>
             <div style="font-size:0.7rem;color:var(--be-text-muted);font-family:ui-monospace,'SF Mono',monospace">${escapeHtml(i.kunden_id || '')}</div>

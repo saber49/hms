@@ -94,7 +94,7 @@ class EinsatzWriteTools implements WriteToolsProvider
                         'items' => [
                             'type' => 'object',
                             'properties' => [
-                                'bestell_id'   => ['type' => 'string', 'description' => 'Pflicht — z.B. "BE-2026-0142"'],
+                                'bestell_id'   => ['type' => 'string', 'description' => 'Pflicht — z.B. "B-202611-0142"'],
                                 'datum'        => ['type' => 'string', 'description' => 'Pflicht — YYYY-MM-DD oder DD.MM.YYYY'],
                                 'kunden_id'    => ['type' => 'string'],
                                 'obj_id'       => ['type' => 'string'],

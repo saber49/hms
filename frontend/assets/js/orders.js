@@ -373,7 +373,6 @@ function orRenderOverview() {
                     <thead>
                         <tr>
                             <th>Bestell-ID</th>
-                            <th>Eingang</th>
                             <th>Kunde</th>
                             <th>Objekt</th>
                             <th>Periode</th>
@@ -507,7 +506,6 @@ function orBuildRow(o) {
 
     return `<tr data-mk="${escapeHtml(o.bestell_id)}" class="${rowClass}">
         <td><span class="or-id-cell">${escapeHtml(o.bestell_id)}</span></td>
-        <td>${o.eingang_id ? `<span class="or-eingang-link">${escapeHtml(o.eingang_id)}</span>` : '<span style="color:var(--or-text-soft)">–</span>'}</td>
         <td>
             <div class="or-kunde-cell">
                 <span class="or-kunde-name">${escapeHtml(o.kundenname || o.kunden_id)}</span>
@@ -1154,7 +1152,7 @@ async function orExportCSV() {
     const filtered = orFilterAndSort(_orState.orders);
     if (filtered.length === 0) { showToast('Keine Bestellungen zum Export', 'error'); return; }
 
-    const header = ['Bestell-ID', 'Eingang-ID', 'Kunde-ID', 'Kunde', 'Bereich', 'Objekt-ID', 'Objekt',
+    const header = ['Bestell-ID', 'Kunde-ID', 'Kunde', 'Bereich', 'Objekt-ID', 'Objekt',
         'Kunden-Obj-Nr', 'Monat', 'Jahr', 'Datum von', 'Datum bis', 'Zeit von', 'Zeit bis',
         'Soll-Std', 'Preis Kunde €', 'Umsatz (geschätzt) €',
         'Einsätze total', 'Bestätigt', 'Geplant', 'Offen', 'Abgelehnt', 'Fortschritt %',
@@ -1170,7 +1168,6 @@ async function orExportCSV() {
         const pct = total > 0 ? Math.round((bestaetigt / total) * 100) : 0;
         return [
             o.bestell_id || '',
-            o.eingang_id || '',
             o.kunden_id || '',
             o.kundenname || '',
             o.kunden_bereich || '',
