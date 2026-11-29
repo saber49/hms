@@ -1167,7 +1167,7 @@ function showNuWorkerDetail(workerId) {
             </div>
         </div>
     `;
-    const footer = `<md-text-button onclick="closeSubDialog()">Schließen</md-text-button>`;
+    const footer = ``;
 
     openSubDialog('Mitarbeiter: ' + name, body, footer, true);
 }

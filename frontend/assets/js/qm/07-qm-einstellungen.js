@@ -267,7 +267,7 @@ async function qmKzDialog(id = null) {
             ${z ? `<label class="crm-switch-row"><md-checkbox id="qk_aktiv" ${z.aktiv ? 'checked' : ''}></md-checkbox> Zugang aktiv</label>` : '<div></div>'}
             <div class="crm-span2"><div class="crm-sec">Sichtbare Objekte</div><div id="qk_objekte" data-f="objekte">${z ? objHtml(z.kunde_id, z.objekte) : '<div class="crm-muted">Bitte zuerst den Kunden wählen</div>'}</div></div>
         </div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button id="qkSave" onclick="qmKzSpeichern(${id || 'null'})"><md-icon slot="icon">save</md-icon>${z ? 'Speichern' : 'Anlegen & Start-Passwort erzeugen'}</md-filled-button>`, 'modal-lg');
+        `<md-filled-button id="qkSave" onclick="qmKzSpeichern(${id || 'null'})"><md-icon slot="icon">save</md-icon>${z ? 'Speichern' : 'Anlegen & Start-Passwort erzeugen'}</md-filled-button>`, 'modal-lg');
 }
 
 async function qmKzSpeichern(id) {

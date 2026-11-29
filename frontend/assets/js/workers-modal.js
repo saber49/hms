@@ -214,8 +214,7 @@ async function openWorkerModal(id = null) {
     `;
 
     const footer = `
-        <md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button>
-        <md-filled-button onclick="saveWorker(${hmsJsStr(id || '')})" style="--md-filled-button-container-color:var(--wk-accent)">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
+<md-filled-button onclick="saveWorker(${hmsJsStr(id || '')})" style="--md-filled-button-container-color:var(--wk-accent)">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
     `;
     openWorkersDialog(id ? 'Mitarbeiter bearbeiten — ' + id : 'Neuen Mitarbeiter anlegen', body, footer, true);
     const absent = wkAbsentFields(w);
@@ -694,8 +693,7 @@ function wkResetPasswordModal(dienstNr) {
         </div>
     `;
     const footer = `
-        <md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button>
-        <md-filled-button onclick="wkSavePassword(${hmsJsStr(dienstNr)})" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">key</md-icon>Passwort setzen</md-filled-button>
+<md-filled-button onclick="wkSavePassword(${hmsJsStr(dienstNr)})" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">key</md-icon>Passwort setzen</md-filled-button>
     `;
     openWorkersDialog('Passwort ändern — ' + dienstNr, body, footer);
 }

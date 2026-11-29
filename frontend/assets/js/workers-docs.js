@@ -105,7 +105,7 @@ async function wkOpenProtectedPdf(url) {
 
 async function wkOpenDocVersions(id) {
     openWorkersDialog('Frühere Dokumentversionen', `${wkSpinner()} Laden...`,
-        '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+        '', true);
     const versions = await apiGet(WK_API.docs + '/' + id + '/versions').catch(() => null);
     const body = document.getElementById('workersDialogBody');
     if (!body) return;
@@ -217,7 +217,7 @@ function wkEditDoc(docId, titel, ablauf, dienstNr, dokTyp) {
             </div>
         </div>
     `;
-    const footer = `<md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button><md-filled-button onclick="wkSaveDocEdit(${docId},${hmsJsStr(dienstNr)})" style="--md-filled-button-container-color:var(--wk-accent)">Speichern</md-filled-button>`;
+    const footer = `<md-filled-button onclick="wkSaveDocEdit(${docId},${hmsJsStr(dienstNr)})" style="--md-filled-button-container-color:var(--wk-accent)">Speichern</md-filled-button>`;
     openWorkersDialog('Dokument bearbeiten', body, footer);
 }
 

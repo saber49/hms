@@ -63,8 +63,7 @@ async function openListModal(id = null) {
         </div>
     `;
     const footer = `
-        <md-outlined-button  onclick="closeModal()">Abbrechen</md-outlined-button>
-        <md-filled-button  onclick="saveListItem(${id || 'null'})">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
+<md-filled-button  onclick="saveListItem(${id || 'null'})">${id ? 'Aktualisieren' : 'Erstellen'}</md-filled-button>
     `;
     openModal(id ? 'Eintrag bearbeiten' : 'Neuer Listeneintrag', body, footer);
 }

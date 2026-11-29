@@ -778,7 +778,7 @@ function openLgFotoView(artikelId) {
         src
             ? `<img class="lg-foto-big" src="${escapeHtml(src)}" alt="${escapeHtml(a.name)}">`
             : `<div class="lg-foto-none">${lgThumb(a, 120)}<p class="lg-muted">Kein Foto hinterlegt</p></div>`,
-        `<md-outlined-button onclick="closeLagerDialog()">Schließen</md-outlined-button>`);
+        ``);
 }
 
 function lgOpenMaAusgaben(gi) {
@@ -797,7 +797,7 @@ function lgOpenMaAusgaben(gi) {
                 </span>
                 ${editable ? `<md-outlined-button onclick="lgRueckgabe(${r.ausgabe_id},${r.menge})"><md-icon slot="icon">keyboard_return</md-icon>Rückgabe</md-outlined-button>` : ''}
             </div>`).join('')}</div>`,
-        `<md-outlined-button onclick="closeLagerDialog()">Schließen</md-outlined-button>`);
+        ``);
 }
 
 // ---------- Ausgabe ----------
@@ -823,8 +823,7 @@ async function openLgAusgabeDialog(artikelId) {
                 <md-outlined-text-field id="f_lg_abem" label="Bemerkung (optional)"></md-outlined-text-field>
             </div>
         </div>`,
-        `<md-outlined-button onclick="closeLagerDialog()">Abbrechen</md-outlined-button>
-         <md-filled-button onclick="lgDoAusgabe(${artikelId})"><md-icon slot="icon">logout</md-icon>Ausgeben</md-filled-button>`);
+        `<md-filled-button onclick="lgDoAusgabe(${artikelId})"><md-icon slot="icon">logout</md-icon>Ausgeben</md-filled-button>`);
     lgRenderMaList(artikelId);
 }
 
@@ -888,8 +887,7 @@ async function lgRueckgabe(ausgabeId, maxMenge) {
             <div id="lgProtName" class="lg-muted" style="font-size:.78rem;margin-top:4px"></div>
         </div>
         <div class="lg-hint">${lgIcon('info', 'font-size:15px')} Teilrückgaben werden automatisch gesplittet.</div>`,
-        `<md-outlined-button onclick="closeLagerDialog()">Abbrechen</md-outlined-button>
-         <md-filled-button onclick="lgDoRueckgabe(${ausgabeId},${maxMenge})"><md-icon slot="icon">keyboard_return</md-icon>Rückgabe</md-filled-button>`);
+        `<md-filled-button onclick="lgDoRueckgabe(${ausgabeId},${maxMenge})"><md-icon slot="icon">keyboard_return</md-icon>Rückgabe</md-filled-button>`);
 }
 
 async function lgDoRueckgabe(ausgabeId, maxMenge) {
@@ -942,7 +940,7 @@ async function openLgVerlauf(artikelId, name) {
                 <span class="lg-muted" style="font-size:.78rem">${formatDateTimeLocal(o.ausgegeben_am)}${o.rueckgabe_am ? ' → ' + formatDateTimeLocal(o.rueckgabe_am) : ''}</span>
             </div>`).join('')}</div>`
         : '<div class="lg-muted" style="padding:14px;text-align:center">Noch keine Ausgaben für diesen Artikel</div>') + logHtml,
-        `<md-outlined-button onclick="closeLagerDialog()">Schließen</md-outlined-button>`);
+        ``);
 }
 
 // ---------- Kategorien ----------
@@ -959,7 +957,7 @@ async function openLgKategorien() {
         'Kategorien verwalten',
         `<div class="lg-kat-list">${rows}</div>`,
         `<md-filled-button onclick="openLgKatForm()"><md-icon slot="icon">add</md-icon>Neue Kategorie</md-filled-button>
-         <md-outlined-button onclick="closeLagerDialog()">Schließen</md-outlined-button>`);
+`);
 }
 
 function openLgKatForm(id = null, name = '', icon = 'category', farbe = '') {

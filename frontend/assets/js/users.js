@@ -913,8 +913,7 @@ async function openRolesModal() {
       <div id="rolesList">${rowsHtml}</div>
     `;
     const footer = `
-      <md-text-button onclick="closeRolesAndRefresh()">Schließen</md-text-button>
-      <md-filled-button onclick="openRoleEditor(null)"><md-icon slot="icon">add</md-icon>Neue Rolle</md-filled-button>
+<md-filled-button onclick="openRoleEditor(null)"><md-icon slot="icon">add</md-icon>Neue Rolle</md-filled-button>
     `;
     openUsersDialog('Rollen verwalten', body, footer, true);
 }

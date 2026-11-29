@@ -743,7 +743,7 @@ function wkOpenBirthdays() {
     if (!rows.length) {
         openWorkersDialog('Geburtstage — ' + monthName,
             `<div class="wk-empty">${wkIcon('cake')}<p>Keine Geburtstage in diesem Monat</p></div>`,
-            '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+            '', true);
         return;
     }
 
@@ -780,7 +780,7 @@ function wkOpenBirthdays() {
         </div>
     `;
     openWorkersDialog(`Geburtstage — ${monthName} (${rows.length})`, html,
-        '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+        '', true);
 }
 
 // ============================================================
@@ -846,7 +846,7 @@ function wkOpenTotalDetail() {
             '#ef4444')).join('')}</div>` : `<div class="wk-empty" style="padding:12px">${wkIcon('check_circle')}<p>Alle Mitarbeiter sind aktiv</p></div>`}
     `;
     openWorkersDialog(`Mitarbeiter — Gesamt ${ws.length}`, html,
-        '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+        '', true);
 }
 
 // ---- Beschäftigung → full distribution; click a type to filter the grid ----
@@ -858,7 +858,7 @@ function wkOpenBeschaeftigungDetail() {
     if (!dist.length) {
         openWorkersDialog('Beschäftigung — Verteilung',
             `<div class="wk-empty">${wkIcon('work')}<p>Keine Daten</p></div>`,
-            '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+            '', true);
         return;
     }
 
@@ -883,7 +883,7 @@ function wkOpenBeschaeftigungDetail() {
 
     openWorkersDialog(`Beschäftigung — ${total} aktiv`, `<div class="wk-cl-list">${rows}</div>
         <div style="margin-top:8px;font-size:0.75rem;color:var(--wk-text-muted)">${wkIcon('info', 'font-size:14px;vertical-align:-2px')} Klick auf einen Typ filtert die Mitarbeiterliste.</div>`,
-        '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+        '', true);
 }
 
 function wkFilterByBeschaeftigung(typ) {
@@ -899,7 +899,7 @@ async function wkOpenUrlaubDetail() {
     const year = new Date().getFullYear();
     openWorkersDialog(`Urlaubs-Auslastung ${year}`,
         `<div class="ph-loading" style="padding:30px;text-align:center;color:var(--wk-text-muted)">${wkSpinner()} Laden...</div>`,
-        '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+        '', true);
 
     const data = await apiGet(window.location.origin + `/api/worker-absences/calendar?von=${year}-01-01&bis=${year}-12-31`).catch(() => null);
     const eintraege = (data && data.eintraege) || [];
@@ -986,7 +986,7 @@ async function wkResendDocRenewal(id) {
 async function wkOpenRenewalLog(id) {
     openWorkersDialog('Benachrichtigungs-Protokoll',
         `<div class="ph-loading" style="padding:30px;text-align:center;color:var(--wk-text-muted)">${wkSpinner()} Laden...</div>`,
-        '<md-text-button onclick="closeWorkersDialog()">Schließen</md-text-button>', true);
+        '', true);
 
     const data = await apiGet(WK_API.renewalsLog(id)).catch(() => null);
     const rows = (data && data.log) || [];
@@ -1039,8 +1039,7 @@ async function wkApproveDocRenewal(id, ablaufNeu, dienstNr, dokumentId) {
             <div style="font-size:0.75rem;color:var(--wk-text-muted);margin-top:4px">${requiresExpiry ? 'Für eine ablaufende Datei ist ein zukünftiges Ablaufdatum erforderlich.' : 'Leer lassen, wenn das Dokument kein Ablaufdatum hat.'}</div>
         </div>`;
     const footer = `
-        <md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button>
-        <md-filled-button id="wkRenewalApproveBtn" style="--md-filled-button-container-color:#16a34a"><md-icon slot="icon">check</md-icon>Genehmigen</md-filled-button>`;
+<md-filled-button id="wkRenewalApproveBtn" style="--md-filled-button-container-color:#16a34a"><md-icon slot="icon">check</md-icon>Genehmigen</md-filled-button>`;
     openWorkersDialog('Dokument genehmigen', body, footer);
     if (old) document.getElementById('wkRenewalOldFile').onclick = () => hmsOpenFile(hmsFileArg(old.dateipfad));
     document.getElementById('wkRenewalApproveBtn').onclick = async () => {
@@ -1069,8 +1068,7 @@ function wkRejectDocRenewal(id, dienstNr) {
             <div style="font-size:0.75rem;color:var(--wk-text-muted);margin-top:4px">Der Mitarbeiter wird benachrichtigt und kann erneut hochladen.</div>
         </div>`;
     const footer = `
-        <md-text-button onclick="closeWorkersDialog()">Abbrechen</md-text-button>
-        <md-filled-button id="wkRenewalRejectBtn" style="--md-filled-button-container-color:#dc2626"><md-icon slot="icon">close</md-icon>Ablehnen</md-filled-button>`;
+<md-filled-button id="wkRenewalRejectBtn" style="--md-filled-button-container-color:#dc2626"><md-icon slot="icon">close</md-icon>Ablehnen</md-filled-button>`;
     openWorkersDialog('Dokument ablehnen', body, footer);
     document.getElementById('wkRenewalRejectBtn').onclick = async () => {
         const grund = document.getElementById('wkRenewalGrund').value.trim();

@@ -110,7 +110,7 @@ function qmLoadImages(root) {
 }
 function qmFotoGross(url, text = '') {
     openModal('Foto', `<div class="qm-foto-gross"><img data-qm-src="${qmE(url)}" alt="">${text ? `<p>${qmE(text)}</p>` : ''}</div>`,
-        `<md-outlined-button onclick="closeModal()">Schließen</md-outlined-button>`, 'modal-lg');
+        ``, 'modal-lg');
     qmLoadImages(document.getElementById('modalOverlay'));
 }
 

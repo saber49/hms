@@ -76,7 +76,7 @@ function qmMnNeu(preset = {}) {
             <md-outlined-text-field class="crm-fld crm-span2" label="Beschreibung" type="textarea" id="qm_text" rows="3" maxlength="4000"></md-outlined-text-field>
             <label class="crm-switch-row crm-span2"><md-checkbox id="qm_portal"></md-checkbox> Im Kundenportal anzeigen (ohne Ursache und Namen)</label>
         </div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button id="qmSave" onclick='qmMnSpeichern(${JSON.stringify({ quelle_typ: preset.quelle_typ || "manuell", quelle_id: preset.quelle_id || null })})'><md-icon slot="icon">save</md-icon>Anlegen</md-filled-button>`, 'modal-lg');
+        `<md-filled-button id="qmSave" onclick='qmMnSpeichern(${JSON.stringify({ quelle_typ: preset.quelle_typ || "manuell", quelle_id: preset.quelle_id || null })})'><md-icon slot="icon">save</md-icon>Anlegen</md-filled-button>`, 'modal-lg');
 }
 
 async function qmMnSpeichern(quelle) {
@@ -152,7 +152,7 @@ function qmMnBearbeitenDialog(id) {
             <md-outlined-text-field class="crm-fld crm-span2" label="Beschreibung" type="textarea" id="qm_text" rows="3" value="${qmE(m.text || '')}"></md-outlined-text-field>
             <label class="crm-switch-row crm-span2"><md-checkbox id="qm_portal" ${m.im_kundenportal ? 'checked' : ''}></md-checkbox> Im Kundenportal anzeigen</label>
         </div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button onclick="qmMnPatch(${id})"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`, 'modal-lg');
+        `<md-filled-button onclick="qmMnPatch(${id})"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button>`, 'modal-lg');
 }
 async function qmMnPatch(id) {
     const r = await qmReq('PUT', QM_API + '/massnahmen/' + id, { titel: qmV('qm_titel'), art: qmV('qm_art'), verantwortlich_id: +qmV('qm_ver'),
@@ -167,13 +167,13 @@ function qmMnVerlaengernDialog(id) {
         <div class="crm-muted">Bisher ${qmE(qmDate(m.frist))}${m.frist_verlaengert ? ` · bereits ${m.frist_verlaengert}× verlängert (max. ${qmE(qm.opt.einstellungen?.mn_max_verlaengerung || 2)})` : ''}</div>
         <md-outlined-text-field class="crm-fld" label="Neue Frist *" id="qv_frist" type="date" data-f="frist" min="${qmAddDays(1, m.frist)}" value="${qmAddDays(14, m.frist)}"></md-outlined-text-field>
         <md-outlined-text-field class="crm-fld" label="Begründung *" type="textarea" id="qv_grund" rows="3" data-f="grund"></md-outlined-text-field></div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button onclick="qmMnAktion(${id},'verlaengern',{frist:qmV('qv_frist'),grund:qmV('qv_grund')})"><md-icon slot="icon">update</md-icon>Verlängern</md-filled-button>`);
+        `<md-filled-button onclick="qmMnAktion(${id},'verlaengern',{frist:qmV('qv_frist'),grund:qmV('qv_grund')})"><md-icon slot="icon">update</md-icon>Verlängern</md-filled-button>`);
 }
 function qmMnErledigenDialog(id) {
     openModal('Maßnahme erledigt', `<div class="crm-form">
         <md-outlined-text-field class="crm-fld" label="Nachweis (was wurde getan, wo ist es dokumentiert?) *" type="textarea" id="qe_nachweis" rows="4" data-f="nachweis"></md-outlined-text-field>
         <div class="crm-muted">Die Wirksamkeit wird nach ${qmE(qm.opt.einstellungen?.mn_wirksam_tage || 30)} Tagen vom QMB geprüft.</div></div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button onclick="qmMnAktion(${id},'erledigen',{nachweis:qmV('qe_nachweis')})"><md-icon slot="icon">done_all</md-icon>Erledigt</md-filled-button>`);
+        `<md-filled-button onclick="qmMnAktion(${id},'erledigen',{nachweis:qmV('qe_nachweis')})"><md-icon slot="icon">done_all</md-icon>Erledigt</md-filled-button>`);
 }
 function qmMnWirksamDialog(id) {
     openModal('Wirksamkeit bewerten', `<div class="crm-form">
@@ -186,7 +186,7 @@ function qmMnWirksamDialog(id) {
             <md-outlined-text-field class="crm-fld" label="Frist *" id="qw_ffrist" type="date" min="${qmHeute()}" value="${qmAddDays(30)}"></md-outlined-text-field>
             <md-outlined-select class="crm-fld" label="Verantwortlich" id="qw_fver">${qmUserOptions(qm.cache.mnDetail?.verantwortlich_id)}</md-outlined-select>
         </div></div>`,
-        `<md-outlined-button onclick="closeModal()">Abbrechen</md-outlined-button><md-filled-button onclick="qmMnWirksam(${id})"><md-icon slot="icon">fact_check</md-icon>Speichern</md-filled-button>`);
+        `<md-filled-button onclick="qmMnWirksam(${id})"><md-icon slot="icon">fact_check</md-icon>Speichern</md-filled-button>`);
 }
 function qmMnWirksam(id) {
     const ergebnis = [...document.querySelectorAll('md-radio[name="qw_erg"]')].find(r => r.checked).value;
