@@ -65,7 +65,7 @@ async function showConversationList() {
         chatMessagePollInterval = null;
     }
 
-    document.getElementById('chatPanelTitle').innerHTML = '<i class="material-symbols-outlined">forum</i> <span class="chat-title-text">Nachrichten</span>';
+    document.getElementById('chatPanelTitle').innerHTML = '<i class="material-symbols-outlined">forum</i> <span class="chat-title-text">Team-Chat</span>';
     document.getElementById('chatNewBtn').style.display = '';
     document.getElementById('chatBackBtn').style.display = 'none';
     document.getElementById('chatDeleteBtn').style.display = 'none';

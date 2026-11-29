@@ -390,7 +390,7 @@ header('Expires: 0');
                 <button class="topbar-icon-btn" id="aiToggleBtn" onclick="if(window.HMSAiAssistant)HMSAiAssistant.toggle()" title="KI-Assistent" aria-label="KI-Assistent öffnen">
                     <i class="material-symbols-outlined">smart_toy</i>
                 </button>
-                <button class="topbar-icon-btn" id="chatToggleBtn" onclick="toggleChatPanel()" title="Nachrichten">
+                <button class="topbar-icon-btn" id="chatToggleBtn" onclick="toggleChatPanel()" title="Team-Chat" aria-label="Team-Chat öffnen">
                     <i class="material-symbols-outlined">forum</i>
                     <span class="chat-badge" id="chatBadge"></span>
                 </button>
