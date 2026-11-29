@@ -640,7 +640,7 @@ const PAGE_MODULE_SCRIPTS = {
         'assets/js/workers-core.js?v=20261129dlg3',
         'assets/js/workers-profile.js?v=20261129split1',
         'assets/js/workers-docs.js?v=20261129split1',
-        'assets/js/workers-absences.js?v=20261129split1',
+        'assets/js/workers-absences.js?v=20261129dlg4',
         'assets/js/workers-modal.js?v=20261129split1'
     ],
     absences: ['assets/js/absences.js?v=20261129abtoggle3'],

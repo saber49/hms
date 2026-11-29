@@ -480,7 +480,7 @@ function abCalOpenDay(iso) {
     dlg.innerHTML = `
         <div slot="headline">${escapeHtml(title)} <span class="ab-dd-count">${list.length} abwesend</span></div>
         <div slot="content" class="ab-dd-list">${rows}</div>
-        <div slot="actions"><md-text-button onclick="document.getElementById('abDayDialog')?.close()">Schließen</md-text-button></div>`;
+        `;
     document.body.appendChild(dlg);
     dlg.addEventListener('closed', () => dlg.remove());
     dlg.show();
