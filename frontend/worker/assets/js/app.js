@@ -146,6 +146,11 @@ async function wBootstrap() {
         else await requestNotifPermission();
         initAdminMode(); return;
     }
+    // Worker still on the office-generated initial password? Force the
+    // change BEFORE the app becomes usable. Enforcement is client-side by
+    // design: app versions without this flow simply ignore the flag, so the
+    // backend rollout could never strand a fielded device.
+    if (localStorage.getItem('w_must_change_pw') === '1') wForcePasswordChange();
     initNavigation();
     setTimeout(() => { if (window.WQm) { WQm.konfig(wQmCfg()); WQm.flush(); } }, 4000);
     switchTab('feed');
@@ -1718,6 +1723,7 @@ async function renderChat() {
             </div>
         </div>
     `;
+    wHydrateAuthMedia(document.getElementById('chatMessages'));
     chatScrollBottom();
     startChatPoll();
     chatLoadPhotoContext();
@@ -1757,13 +1763,19 @@ function chatBubble(msg) {
     }
     // Authenticated per-message route (verifies the doc belongs to THIS worker
     // via the token) — never the public /serve?path= endpoint.
-    const docUrl = msg.datei_pfad ? `${W_API_BASE}/worker-app/messages/document/${msg.id}?token=${encodeURIComponent(wGetToken() || '')}` : '';
+    // SECURITY: the token is NOT part of the URL anymore. URLs end up in
+    // proxy/server logs and browser history, so the bearer token now travels
+    // in the Authorization header — photos through the blob hydrator below,
+    // documents through wOpenAuthDoc(). The backend still accepts the legacy
+    // ?token= form for older installs.
+    const docUrl = msg.datei_pfad ? `${W_API_BASE}/worker-app/messages/document/${msg.id}` : '';
     const isPhoto = !!msg.datei_pfad && /\.(jpe?g|png|webp)$/i.test(msg.datei_pfad);
-    const photoSrc = msg._localSrc || docUrl;
-    const attachment = isPhoto ? `
-        <img class="chat-photo" src="${esc(photoSrc)}" alt="Foto" loading="lazy" onclick="chatPhotoView(this.src)">`
+    const photoTag = msg._localSrc
+        ? `<img class="chat-photo" src="${esc(msg._localSrc)}" alt="Foto" loading="lazy" onclick="chatPhotoView(this.src)">`
+        : `<img class="chat-photo" data-authsrc="${esc(docUrl)}" alt="Foto" loading="lazy" onclick="chatPhotoView(this.src)" style="background:#e2e8f0;min-height:60px">`;
+    const attachment = isPhoto ? photoTag
         : msg.datei_pfad ? `
-        <a href="${docUrl}" onclick="event.preventDefault();openDocument('${docUrl.replace(/'/g, "\\'")}', ${JSON.stringify(esc(msg.datei_name || 'Dokument'))});return false;" style="display:flex;align-items:center;gap:8px;padding:10px 12px;margin-top:6px;background:rgba(255,255,255,.9);border-radius:10px;text-decoration:none;color:#1a1a1a;border:1px solid rgba(0,0,0,.1)">
+        <a href="${esc(docUrl)}" onclick="event.preventDefault();wOpenAuthDoc('${docUrl.replace(/'/g, "\\'")}', ${JSON.stringify(esc(msg.datei_name || 'Dokument'))});return false;" style="display:flex;align-items:center;gap:8px;padding:10px 12px;margin-top:6px;background:rgba(255,255,255,.9);border-radius:10px;text-decoration:none;color:#1a1a1a;border:1px solid rgba(0,0,0,.1)">
             <i class="fas fa-file-alt" style="font-size:1.4rem;color:#dc2626"></i>
             <div style="flex:1;min-width:0">
                 <div style="font-size:0.82rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(msg.datei_name || 'Dokument')}</div>
@@ -1913,6 +1925,51 @@ async function chatPhotoPicked(input) {
 }
 
 // Full-screen photo view inside the app — no print/save/share bar.
+// Fetch every [data-authsrc] image with the bearer token and swap in a
+// blob: object URL — the credential never appears in a request URL.
+async function wHydrateAuthMedia(root) {
+    const imgs = (root || document).querySelectorAll('img[data-authsrc]');
+    for (const img of imgs) {
+        const url = img.getAttribute('data-authsrc');
+        if (!url) continue;
+        img.removeAttribute('data-authsrc'); // never twice, even if the fetch fails
+        try {
+            const res = await fetch(url, { headers: wAuthHeaders() });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const blob = await res.blob();
+            img.src = URL.createObjectURL(blob);
+            img.style.background = '';
+            img.style.minHeight = '';
+        } catch (e) {
+            img.style.opacity = '0.35';
+            img.alt = 'Foto nicht ladbar';
+        }
+    }
+}
+
+// Open an authenticated document without exposing the token in any URL.
+// Web/PWA: blob → object URL in a new tab. Native: the DocumentViewer plugin
+// fetches the URL itself and cannot send headers — there the legacy token
+// URL is still required (the backend accepts both); everything else already
+// travels header-only.
+async function wOpenAuthDoc(url, name) {
+    if (!IS_CAPACITOR) {
+        try {
+            showToast('Dokument wird geladen…');
+            const res = await fetch(url, { headers: wAuthHeaders() });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const blob = await res.blob();
+            openDocument(URL.createObjectURL(blob), name);
+            return;
+        } catch (e) {
+            showToast('Dokument konnte nicht geladen werden', 'error');
+            return;
+        }
+    }
+    const sep = url.includes('?') ? '&' : '?';
+    openDocument(url + sep + 'token=' + encodeURIComponent(wGetToken() || ''), name);
+}
+
 function chatPhotoView(src) {
     if (!src) return;
     document.querySelectorAll('#chatPhotoViewer').forEach(v => v.remove());
@@ -2002,6 +2059,7 @@ function startChatPoll() {
             const el = document.getElementById('chatMessages');
             if (el) {
                 el.innerHTML = chatMessages.map(m => chatBubble(m)).join('');
+                wHydrateAuthMedia(el);
                 chatScrollBottom();
             }
         }
@@ -2064,7 +2122,7 @@ function renderProfil() {
                 <label class="modal-input-label">Aktuelles Passwort</label>
                 <input type="password" class="modal-input" id="pw_old" placeholder="Altes Passwort">
                 <label class="modal-input-label">Neues Passwort</label>
-                <input type="password" class="modal-input" id="pw_new" placeholder="Mind. 6 Zeichen">
+                <input type="password" class="modal-input" id="pw_new" placeholder="Mind. 8 Zeichen">
                 <label class="modal-input-label">Neues Passwort bestätigen</label>
                 <input type="password" class="modal-input" id="pw_confirm" placeholder="Wiederholen">
                 <button class="modal-btn modal-btn-primary" onclick="submitChangePassword()">Passwort ändern</button>
@@ -2177,6 +2235,48 @@ function openChangePassword() {
     wOpenSheet('pwModal');
 }
 
+// ---- forced first-login password change (must_change_password) ----
+// Self-contained overlay — independent of which tab/template is rendered,
+// because the regular pwModal only exists inside the profile screen.
+function wForcePasswordChange() {
+    document.getElementById('wForcePwOverlay')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `
+        <div class="modal-overlay active" id="wForcePwOverlay" style="z-index:99999">
+            <div class="modal-sheet">
+                <div class="modal-title"><i class="fas fa-key" style="color:#d97706;margin-right:6px"></i>Neues Passwort erforderlich</div>
+                <div style="font-size:0.85rem;color:#64748b;margin:-6px 0 12px;line-height:1.45">
+                    Sie nutzen noch Ihr Start-Passwort. Bitte wählen Sie jetzt ein eigenes,
+                    mindestens <strong>8 Zeichen</strong> langes Passwort.
+                </div>
+                <label class="modal-input-label">Aktuelles (Start-)Passwort</label>
+                <input type="password" class="modal-input" id="fw_old" autocomplete="current-password" placeholder="Start-Passwort">
+                <label class="modal-input-label">Neues Passwort</label>
+                <input type="password" class="modal-input" id="fw_new" autocomplete="new-password" placeholder="Mind. 8 Zeichen">
+                <label class="modal-input-label">Neues Passwort bestätigen</label>
+                <input type="password" class="modal-input" id="fw_confirm" autocomplete="new-password" placeholder="Wiederholen">
+                <button class="modal-btn modal-btn-primary" onclick="wSubmitForcedPassword()">Passwort festlegen</button>
+                <button class="modal-btn modal-btn-outline" onclick="handleLogout()">Abmelden</button>
+            </div>
+        </div>`);
+}
+
+async function wSubmitForcedPassword() {
+    const oldPw = document.getElementById('fw_old').value;
+    const newPw = document.getElementById('fw_new').value;
+    const confirmPw = document.getElementById('fw_confirm').value;
+    if (!oldPw || !newPw) { showToast('Alle Felder ausfüllen', 'error'); return; }
+    if (newPw.length < 8) { showToast('Mind. 8 Zeichen erforderlich', 'error'); return; }
+    if (newPw !== confirmPw) { showToast('Passwörter stimmen nicht überein', 'error'); return; }
+    const result = await apiPost(API.auth + '/change-password', { old_password: oldPw, new_password: newPw });
+    if (result && result.success) {
+        localStorage.removeItem('w_must_change_pw');
+        document.getElementById('wForcePwOverlay')?.remove();
+        showToast('Passwort festgelegt — willkommen!');
+    } else {
+        showToast((result && result.error) || 'Fehler beim Ändern', 'error');
+    }
+}
+
 function closeChangePassword() {
     document.getElementById('pwModal').classList.remove('active');
     document.getElementById('pw_old').value = '';
@@ -2190,7 +2290,7 @@ async function submitChangePassword() {
     const confirmPw = document.getElementById('pw_confirm').value;
 
     if (!oldPw || !newPw) { showToast('Alle Felder ausfüllen', 'error'); return; }
-    if (newPw.length < 6) { showToast('Mind. 6 Zeichen erforderlich', 'error'); return; }
+    if (newPw.length < 8) { showToast('Mind. 8 Zeichen erforderlich', 'error'); return; }
     if (newPw !== confirmPw) { showToast('Passwörter stimmen nicht überein', 'error'); return; }
 
     const result = await apiPost(API.auth + '/change-password', {
@@ -2199,6 +2299,7 @@ async function submitChangePassword() {
     });
 
     if (result && result.success) {
+        localStorage.removeItem('w_must_change_pw');
         closeChangePassword();
         showToast('Passwort geändert');
     } else {

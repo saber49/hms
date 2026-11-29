@@ -633,7 +633,16 @@ const PAGE_MODULE_SCRIPTS = {
         'assets/js/controlling/controlling-cockpit.js?v=20261117md3l',
         'assets/js/controlling.js?v=20261117md3l'
     ],
-    workers: ['assets/js/workers.js?v=20261125dochistory1'],
+    // Split 2026-11-29 — load order preserves the original concatenation
+    // order exactly (same pattern as controlling-*), so cross-references
+    // resolve identically to the former single file.
+    workers: [
+        'assets/js/workers-core.js?v=20261129split1',
+        'assets/js/workers-profile.js?v=20261129split1',
+        'assets/js/workers-docs.js?v=20261129split1',
+        'assets/js/workers-absences.js?v=20261129split1',
+        'assets/js/workers-modal.js?v=20261129split1'
+    ],
     absences: ['assets/js/absences.js?v=20261129abtoggle3'],
     users: ['assets/js/users.js?v=20261117md3l'],
     pdf_design: ['assets/js/pdf_design.js?v=20261117md3l'],

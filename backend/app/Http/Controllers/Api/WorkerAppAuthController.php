@@ -109,9 +109,22 @@ class WorkerAppAuthController extends Controller
             'updated_at'     => now(),
         ]);
 
+        // Worker still on the office-generated initial password? The app
+        // forces a password change before entering when this is true. Older
+        // app versions ignore the flag — deliberate, so the rollout can
+        // never lock a fielded device out.
+        $mustChange = false;
+        try {
+            if (TenantSchema::hasColumn('mitarbeiter', 'must_change_password')) {
+                $mustChange = (bool) DB::connection('tenant')->table('mitarbeiter')
+                    ->where('id', $matchedWorker->id)->value('must_change_password');
+            }
+        } catch (\Throwable $e) { /* never block a login */ }
+
         return response()->json([
             'success' => true,
             'token'   => $tokenPlain,
+            'must_change_password' => $mustChange,
             'user'    => [
                 'id'        => $matchedWorker->id,
                 'dienst_nr' => $matchedWorker->dienst_nr,
@@ -140,9 +153,13 @@ class WorkerAppAuthController extends Controller
             return response()->json(['error' => 'Altes Passwort ist falsch'], 401);
         }
 
+        $pwUpdate = ['password_hash' => Hash::make($request->new_password)];
+        if (TenantSchema::hasColumn('mitarbeiter', 'must_change_password')) {
+            $pwUpdate['must_change_password'] = 0;
+        }
         DB::connection('tenant')->table('mitarbeiter')
             ->where('dienst_nr', $dienstNr)
-            ->update(['password_hash' => Hash::make($request->new_password)]);
+            ->update($pwUpdate);
 
         // Log out the worker's OTHER devices (current token stays valid).
         $workerId = $request->attributes->get('worker_id');

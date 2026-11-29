@@ -729,6 +729,12 @@ class WorkerController extends Controller
                 $row['qualifikationen'] = $q ? json_encode($q) : null;
             }
             $row['password_hash'] = Hash::make($initialPassword);
+            // New workers start on the initial password — flag them for the
+            // app-side forced change. Enforcement lives in the client, so a
+            // worker with an older app version is never locked out by this.
+            if (TenantSchema::hasColumn('mitarbeiter', 'must_change_password')) {
+                $row['must_change_password'] = 1;
+            }
             $row['app_zugang'] = (int)($data['app_zugang'] ?? 1);
             $row['aktiv'] = (int)($data['aktiv'] ?? 1);
             // Systemic rule: an Austritt date always means inactive.
@@ -751,6 +757,16 @@ class WorkerController extends Controller
                     }
                     throw $qe;
                 }
+            }
+
+            // Seed the central login hint right away: without it only a first
+            // SUCCESSFUL login writes the hint, so every first-time app login
+            // scans all tenant DBs. The hint is an optimisation, never an
+            // authority (see LoginHint) — a stale one just costs one extra
+            // query before the scan continues.
+            $email = trim((string) ($row['email'] ?? ''));
+            if ($email !== '') {
+                \App\Support\LoginHint::remember('worker', $email, (int) (\App\Services\TenantService::current()->id ?? 0));
             }
 
             return response()->json([
@@ -841,6 +857,15 @@ class WorkerController extends Controller
         }
 
         DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $id)->update($row);
+
+        // Refresh the login hint when the e-mail is (re)set — same reasoning
+        // as in store().
+        if (array_key_exists('email', $row)) {
+            $email = trim((string) ($row['email'] ?? ''));
+            if ($email !== '') {
+                \App\Support\LoginHint::remember('worker', $email, (int) (\App\Services\TenantService::current()->id ?? 0));
+            }
+        }
 
         return response()->json(['success' => true]);
     }

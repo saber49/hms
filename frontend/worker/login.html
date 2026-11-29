@@ -331,6 +331,11 @@
 
                 if (data.success && data.token) {
                     localStorage.removeItem('w_is_admin');
+                    // Backend flags workers still on the office-generated
+                    // initial password — index.html forces the change before
+                    // the app becomes usable. Older app versions ignore this.
+                    if (data.must_change_password) localStorage.setItem('w_must_change_pw', '1');
+                    else localStorage.removeItem('w_must_change_pw');
                     if (window.WStore) { await WStore.setSession(data.token, data.user || {}); }
                     else { localStorage.setItem('w_token', data.token); localStorage.setItem('w_user', JSON.stringify(data.user || {})); }
                     window.location.href = 'index.html';
