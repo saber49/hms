@@ -831,39 +831,7 @@ select.or-select:focus {
     .or-sub-table tbody td { white-space: nowrap; }
 .or-sub-table tbody td:last-child { white-space: normal; min-width: 160px; max-width: 320px; }
 .or-sub-table.no-desc tbody td:last-child { white-space: nowrap; min-width: 0; }
-/* Planned days: task description shown once above the table */
-.or-desc-box {
-    background: var(--or-canvas);
-    border: 1px solid var(--or-border);
-    border-left: 3px solid var(--or-primary);
-    border-radius: var(--or-radius);
-    padding: 10px 14px;
-    margin-bottom: 10px;
-    font-size: var(--md-sys-typescale-body-medium-size);
-    color: var(--or-text);
-}
-.or-desc-head {
-    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-    font-weight: 700; color: var(--or-text-strong); margin-bottom: 6px;
-}
-.or-desc-head .material-symbols-outlined { color: var(--or-primary); }
-.or-desc-hint { font-weight: 500; font-size: var(--md-sys-typescale-body-small-size); color: var(--or-text-muted, var(--md-sys-color-primary)); }
-.or-desc-body { line-height: 1.5; overflow-wrap: anywhere; }
-.or-desc-body p { margin: 0 0 4px; }
-.or-desc-body ul { margin: 0; padding-left: 18px; }
-.or-desc-body li { margin: 2px 0; }
-.or-desc-box.collapsed .or-desc-body {
-    max-height: 4.6em;
-    overflow: hidden;
-    -webkit-mask-image: linear-gradient(var(--md-sys-color-inverse-surface) 55%, transparent);
-            mask-image: linear-gradient(var(--md-sys-color-inverse-surface) 55%, transparent);
-}
-.or-desc-toggle {
-    margin-top: 4px; padding: 2px 0; border: 0; background: none; cursor: pointer;
-    color: var(--or-primary); font-weight: 600; font-size: var(--md-sys-typescale-body-small-size);
-}
-.or-desc-toggle:hover { text-decoration: underline; }
-/* Differing per-day texts: 2 lines, click to expand */
+/* Per-day task texts: 2 lines, click to expand */
 .or-desc-clamp {
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
     overflow: hidden; cursor: pointer; white-space: normal;
