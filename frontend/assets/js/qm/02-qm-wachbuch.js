@@ -19,7 +19,7 @@ async function renderQmWachbuch() {
         return;
     }
     const p = qmParams();
-    if (p.get('obj')) { qm.wb.tab = 'blaetter'; qm.wb.obj = p.get('obj'); qm.wb.tag = p.get('datum') || ''; }
+    if (p.get('obj')) { qm.wb.tab = 'blaetter'; qm.wb.obj = p.get('obj'); qm.wb.tag = p.get('datum') || ''; qm.wb.monat = qm.wb.tag.slice(0, 7); }
     document.getElementById('pageTitle').textContent = qmLabel();
     content.innerHTML = `
         <div class="crm-page qm-page">
@@ -44,8 +44,12 @@ function qmWbRender() { return qm.wb.tab === 'blaetter' ? qmBlaetterRender() : q
 
 /** From the Leitstand / a notification straight to one Objekt + day. */
 function qmWbOeffne(objId, datum) {
-    qm.wb.obj = objId; qm.wb.tag = datum || qmHeute(); qm.wb.monat = (datum || qmHeute()).slice(0, 7);
-    if (currentPage !== 'qm_wachbuch') { window._pageParams = new URLSearchParams({ obj: objId, datum: qm.wb.tag }); return loadPage('qm_wachbuch'); }
+    qm.wb.obj = objId; qm.wb.tag = datum || ''; qm.wb.monat = qm.wb.tag.slice(0, 7);
+    if (currentPage !== 'qm_wachbuch') {
+        window._pageParams = new URLSearchParams({ obj: objId });
+        if (datum) window._pageParams.set('datum', datum);
+        return loadPage('qm_wachbuch');
+    }
     qmWbSetTab('blaetter');
 }
 
@@ -154,12 +158,17 @@ async function qmObjektLaden() {
                 <div><span>Dienstanweisung</span>${da ? `<a href="#" onclick="qmOpenPdf('${QM_API}/dienstanweisungen/${da.id}/pdf');return false">Version ${da.version} · gültig ab ${qmE(qmDate(da.gueltig_ab))}</a>` : '<span class="crm-muted">keine</span>'}</div>
             </div>
         </div>`;
-    const monate = d.monate || [];
-    const aktMonat = qmHeute().slice(0, 7);
-    if (!monate.some(m => m.monat === aktMonat)) monate.unshift({ monat: aktMonat, tage: 0, eintraege: 0, vorkommnisse: 0 });
-    if (!qm.wb.monat) {
+    const monate = [...(d.monate || [])];
+    const zielMonat = qm.wb.tag.slice(0, 7);
+    if (zielMonat && !monate.some(m => m.monat === zielMonat)) monate.unshift({ monat: zielMonat, tage: 0, eintraege: 0, vorkommnisse: 0 });
+    if (!monate.length) {
+        qm.wb.monat = '';
+        box.innerHTML = qmEmpty('menu_book', 'Für dieses Objekt sind noch keine Wachbuchblätter vorhanden.');
+        return;
+    }
+    if (!monate.some(m => m.monat === qm.wb.monat)) {
         const letzterMitDaten = monate.find(m => +m.tage > 0 || +m.eintraege > 0);
-        qm.wb.monat = (qm.wb.tag || letzterMitDaten?.monat || aktMonat).slice(0, 7);
+        qm.wb.monat = zielMonat || letzterMitDaten?.monat || monate[0].monat;
     }
     box.innerHTML = monate.map(m => `
         <details class="crm-card qm-monat" data-monat="${m.monat}" ${m.monat === qm.wb.monat ? 'open' : ''}>
@@ -188,10 +197,12 @@ function qmMonatName(ym) {
 const QM_TAG_STATUS = { laeuft: ['läuft', 'ok'], abgeschlossen: ['abgeschlossen', ''], gegengezeichnet: ['gegengezeichnet', 'info'] };
 
 async function qmTageLaden(monat) {
+    const obj = qm.wb.obj;
     const box = document.getElementById('qmTage_' + monat);
     if (!box) return;
     if (!box.dataset.loaded) box.innerHTML = qmLoading();
-    const r = await qmGet(QM_API + '/wachbuch/objekte/' + encodeURIComponent(qm.wb.obj) + '/tage?monat=' + monat);
+    const r = await qmGet(QM_API + '/wachbuch/objekte/' + encodeURIComponent(obj) + '/tage?monat=' + monat);
+    if (obj !== qm.wb.obj || box !== document.getElementById('qmTage_' + monat)) return;
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, `qmTageLaden('${monat}')`); return; }
     const tage = r.data.tage || [];
     box.dataset.loaded = '1';
@@ -203,7 +214,7 @@ async function qmTageLaden(monat) {
                 <td class="crm-num">${t.vorkommnisse ? qmBadge(t.vorkommnisse, 'err') : '0'}</td>
                 <td>${qmBadge(...(QM_TAG_STATUS[t.status] || [t.status]))}</td></tr>
             <tr class="qm-tag-row" id="qmTag_${t.datum}" ${t.datum === qm.wb.tag ? '' : 'hidden'}><td colspan="6"><div class="qm-tag-body"></div></td></tr>`).join('')}
-        </tbody></table></div>` : `<div class="crm-muted crm-pad">Keine Wachbuchblätter in diesem Monat.</div>`;
+        </tbody></table></div>` : `<div class="crm-muted crm-pad">Für ${qmE(qmMonatName(monat))} sind für dieses Objekt keine Wachbuchblätter vorhanden. Andere Monate bleiben davon unberührt.</div>`;
     if (qm.wb.tag && qm.wb.tag.startsWith(monat)) qmTagLaden(qm.wb.tag);
 }
 
