@@ -91,6 +91,12 @@ Do not call a source commit a deployed mobile/desktop release.
   precache list; bump `CACHE_NAME` in both native and PWA SW and the
   PWA `register('sw.js?v=N')` to the same N. Never reuse a `?v=` value.
   Verify public asset bytes after deploy. Keep special PWA forms intact.
+  The same rule covers OFFICE assets: `index.php` versions every file it
+  references, and `app.js` embeds the `?v=` of every lazily-loaded module
+  — so whenever a module version inside `app.js` changes, the
+  `app.js?v=` in `index.php` MUST be bumped in the same commit. Cloudflare
+  serves edge-cached bytes for a reused URL regardless of the origin's
+  no-cache header, which produces half-old/half-new mixed states.
 
 ## Native mobile releases
 
