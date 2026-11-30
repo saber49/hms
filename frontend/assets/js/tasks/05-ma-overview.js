@@ -844,9 +844,10 @@ function maBuildWorkerBlock(worker, isNu, blockId) {
     const sollTotal = worker.entries.reduce((s, e) => s + maSollStd(e), 0);
     const istTotal = worker.entries.reduce((s, e) => s + (maIstStd(e) || 0), 0);
     // Kunde mode margin pair: employee-recorded hours (cost) vs customer-billed
-    // net hours (revenue). Hoisted so the header template stays readable.
-    const kMaIst = worker.entries.reduce((s, e) => s + (maIstStd(e._ma) || 0), 0);
-    const kAbr = worker.entries.reduce((s, e) => s + maKundeAbrStd(e), 0);
+    // net hours (revenue). Only projected Kunde entries carry _ma — in MA mode
+    // these sums are unused, and reading e._ma there would throw.
+    const kMaIst = kunde ? worker.entries.reduce((s, e) => s + (maIstStd(e._ma) || 0), 0) : 0;
+    const kAbr = kunde ? worker.entries.reduce((s, e) => s + maKundeAbrStd(e), 0) : 0;
 
     // Abwesenheiten (Anträge & Urlaub) — internal workers only.
     const abwList = (!isNu && (worker.abw || _maAbw[worker.dienst_nr])) || [];
