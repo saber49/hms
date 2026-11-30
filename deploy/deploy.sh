@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # HMS deploy via git monorepo.
 #
-#   deploy/deploy.sh staging|prod [--force] [--dry]
+#   deploy/deploy.sh staging|prod [--force] [--dry] [--keep-backups]
 #
 # Flow (all on the server via `ssh hms`):
 #   1. /var/www/hms-repo: git fetch + checkout origin/<branch>
@@ -17,11 +17,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ENV="${1:-}"; shift || true
-FORCE=0; DRY=0
-for a in "$@"; do case "$a" in --force) FORCE=1;; --dry) DRY=1;; *) echo "unknown arg: $a"; exit 2;; esac; done
-[ "$ENV" = staging ] || [ "$ENV" = prod ] || { echo "usage: $0 staging|prod [--force] [--dry]"; exit 2; }
+FORCE=0; DRY=0; KEEP_BACKUPS=0
+for a in "$@"; do case "$a" in --force) FORCE=1;; --dry) DRY=1;; --keep-backups) KEEP_BACKUPS=1;; *) echo "unknown arg: $a"; exit 2;; esac; done
+[ "$ENV" = staging ] || [ "$ENV" = prod ] || { echo "usage: $0 staging|prod [--force] [--dry] [--keep-backups]"; exit 2; }
 
-ssh hms "ENV=$ENV FORCE=$FORCE DRY=$DRY bash -s" <<'REMOTE'
+ssh hms "ENV=$ENV FORCE=$FORCE DRY=$DRY KEEP_BACKUPS=$KEEP_BACKUPS bash -s" <<'REMOTE'
 set -euo pipefail
 REPO=/var/www/hms-repo
 if [ "$ENV" = staging ]; then
@@ -107,6 +107,10 @@ echo "== done. backup: $BK"
 # The case guard makes sure only real backup dirs can ever be removed, and a
 # pruning failure warns without failing the (already finished) deploy.
 # Never runs in --dry mode: dry exits before the apply step above.
+if [ "$KEEP_BACKUPS" = 1 ]; then
+  echo "--keep-backups: retaining all previous deployment backups"
+  exit 0
+fi
 KEEP=10
 mapfile -t BKS < <(ls -1d /root/deploy_backup_${ENV}_* 2>/dev/null | sort)
 if [ "${#BKS[@]}" -gt "$KEEP" ]; then

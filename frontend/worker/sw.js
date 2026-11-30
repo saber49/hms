@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hms-worker-v96';
+const CACHE_NAME = 'hms-worker-v98';
 const FETCH_TIMEOUT_MS = 12000;
 
 // fetch() has no built-in timeout — a stalled connection on a bad network
@@ -62,12 +62,12 @@ const STATIC_ASSETS = [
     './assets/css/md3-tokens.css',
     './assets/css/app.css',
     './assets/css/ms-icons.css',
-    './assets/css/qm-wachbuch.css?v=20261118qmfix2',
-    './assets/js/qm-wachbuch.js?v=20261125qm-unify1',
+    './assets/css/qm-wachbuch.css?v=20261130terminal1',
+    './assets/js/qm-wachbuch.js?v=20261130isolation1',
     './assets/js/qm-live.js?v=20261109live1',
     './assets/fonts/material-symbols-rounded.woff2',
     './assets/js/storage.js',
-    './assets/js/app.js?v=20261020fx1',
+    './assets/js/app.js?v=20261130isolation1',
     './assets/js/call.js?v=20260929call6',
     './assets/js/capacitor-bridge.js'
 ];

@@ -22,21 +22,69 @@
 
     let cfg = null;           // { base, headers(json), onAuthLost(), label }
     let state = { data: null, view: 'wachbuch', das: null, root: null };
+    let session = null, mountTurn = 0;
+    const photoUrls = new Set();
+
+    function contextKey(options) {
+        const h = options?.headers(false) || {};
+        const auth = h.Authorization || h.authorization;
+        const guard = h['X-QM-Wachperson'] || '';
+        if (!auth || /^Bearer (null|undefined)?$/.test(auth) || (options.base.includes('qm-terminal') && !guard)) return null;
+        return JSON.stringify([options.base, auth, guard]);
+    }
+    const current = ctx => !!ctx && session === ctx && contextKey(ctx.options) === ctx.key;
+    const stale = () => ({ ok: false, status: -1, stale: true, data: {} });
+    function releasePhotos() {
+        photoUrls.forEach(url => URL.revokeObjectURL(url));
+        photoUrls.clear();
+    }
+    function reset() {
+        session = null;
+        cfg = null;
+        mountTurn++;
+        zu(true);
+        if (state.root) state.root.innerHTML = '';
+        releasePhotos();
+        state = { data: null, view: 'wachbuch', das: null, root: null };
+    }
 
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const zeit = ts => { const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
     const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
     const toast = (m, t) => (typeof window.showToast === 'function' ? window.showToast(m, t) : alert(m));
 
-    async function req(method, path, body, isForm) {
-        const h = cfg.headers(!isForm && method !== 'GET');
+    async function req(method, path, body, isForm, ctx = session) {
+        if (!current(ctx)) return stale();
+        const h = !isForm && method !== 'GET' ? ctx.jsonHeaders : ctx.headers;
         try {
-            const res = await fetch(cfg.base + path, { method, headers: h, body: method === 'GET' ? undefined : (isForm ? body : JSON.stringify(body || {})) });
-            if (res.status === 401) { cfg.onAuthLost && cfg.onAuthLost(); return { ok: false, status: 401, data: {} }; }
+            const res = await fetch(ctx.options.base + path, { method, headers: h, cache: 'no-store', body: method === 'GET' ? undefined : (isForm ? body : JSON.stringify(body || {})) });
+            if (!current(ctx)) return stale();
             const data = await res.json().catch(() => ({}));
+            if (!current(ctx)) return stale();
+            if (res.status === 401 || data.code === 'qm_context_changed' || data.wachperson_noetig) {
+                const onAuthLost = ctx.options.onAuthLost;
+                reset();
+                onAuthLost && onAuthLost();
+                return stale();
+            }
+            if (res.ok && path === '/wachbuch' && /^[a-f0-9]{64}$/.test(data.offline_owner || '')) {
+                const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([ctx.options.base, data.offline_owner])));
+                if (!current(ctx)) return stale();
+                const owner = [...new Uint8Array(hash)].map(x => x.toString(16).padStart(2, '0')).join('');
+                if (ctx.owner && ctx.owner !== owner) {
+                    try { localStorage.removeItem('cx_qm_owner:' + ctx.cacheKey); } catch (e) { /* storage unavailable */ }
+                    const onAuthLost = ctx.options.onAuthLost;
+                    reset();
+                    onAuthLost && onAuthLost();
+                    return stale();
+                }
+                ctx.owner = owner;
+                try { localStorage.setItem('cx_qm_owner:' + ctx.cacheKey, ctx.owner); } catch (e) { /* session-only cache */ }
+            }
             if (res.status === 413) data.error = data.error || 'Das Foto ist für den Server zu groß. Bitte ein kleineres Bild wählen.';
             return { ok: res.ok, status: res.status, data };
         } catch (e) {
+            if (!current(ctx)) return stale();
             return { ok: false, status: 0, data: { error: 'offline' } };   // status 0 = no network
         }
     }
@@ -48,44 +96,73 @@
     function idb() {
         if (DB.db) return Promise.resolve(DB.db);
         return new Promise((res, rej) => {
-            const r = indexedDB.open('cx-qm', 1);
-            r.onupgradeneeded = () => r.result.createObjectStore('queue', { keyPath: 'id', autoIncrement: true });
+            const r = indexedDB.open('cx-qm', 2);
+            r.onupgradeneeded = () => {
+                const store = r.result.objectStoreNames.contains('queue')
+                    ? r.transaction.objectStore('queue')
+                    : r.result.createObjectStore('queue', { keyPath: 'id', autoIncrement: true });
+                if (!store.indexNames.contains('owner')) store.createIndex('owner', 'owner');
+            };
             r.onsuccess = () => { DB.db = r.result; res(DB.db); };
             r.onerror = () => rej(r.error);
         });
     }
-    async function qAdd(item) { const db = await idb(); return new Promise(r => { const tx = db.transaction('queue', 'readwrite'); tx.objectStore('queue').add({ ...item, base: cfg.base }); tx.oncomplete = r; }); }
-    async function qAll() { const db = await idb(); return new Promise(r => { const q = db.transaction('queue').objectStore('queue').getAll(); q.onsuccess = () => r((q.result || []).filter(x => x.base === cfg.base)); }); }
-    async function qDel(id) { const db = await idb(); return new Promise(r => { const tx = db.transaction('queue', 'readwrite'); tx.objectStore('queue').delete(id); tx.oncomplete = r; }); }
-    async function qCount() { try { return (await qAll()).length; } catch (e) { return 0; } }
-    const uuidMap = () => { try { return JSON.parse(localStorage.getItem('cx_qm_uuid') || '{}'); } catch (e) { return {}; } };
-    const uuidSet = (u, id) => { const m = uuidMap(); m[u] = id; localStorage.setItem('cx_qm_uuid', JSON.stringify(m)); };
+    async function qAdd(item, ctx) {
+        const db = await idb();
+        if (!current(ctx) || !ctx.owner) throw new Error('Sicherer Offline-Kontext nicht verfügbar.');
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('queue', 'readwrite');
+            tx.objectStore('queue').add({ ...item, owner: ctx.owner });
+            tx.oncomplete = resolve;
+            tx.onerror = tx.onabort = () => reject(tx.error || new Error('Offline-Speicher nicht verfügbar.'));
+        });
+    }
+    async function qAll(ctx = session) {
+        if (!current(ctx) || !ctx.owner) return [];
+        const db = await idb();
+        if (!current(ctx)) return [];
+        return new Promise((resolve, reject) => {
+            // Unscoped legacy records stay quarantined; never infer an owner.
+            const q = db.transaction('queue').objectStore('queue').index('owner').getAll(ctx.owner);
+            q.onsuccess = () => resolve(q.result || []);
+            q.onerror = () => reject(q.error);
+        });
+    }
+    async function qDel(id) { const db = await idb(); return new Promise((resolve, reject) => { const tx = db.transaction('queue', 'readwrite'); tx.objectStore('queue').delete(id); tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error); }); }
+    async function qCount(ctx) { try { return (await qAll(ctx)).length; } catch (e) { return 0; } }
+    const uuidMap = ctx => { try { return JSON.parse(localStorage.getItem('cx_qm_uuid:' + ctx.owner) || '{}'); } catch (e) { return {}; } };
+    const uuidSet = (ctx, u, id) => { const m = uuidMap(ctx); m[u] = id; localStorage.setItem('cx_qm_uuid:' + ctx.owner, JSON.stringify(m)); };
 
     let flushing = false;
     async function flush() {
-        if (flushing || !cfg) return;
+        const ctx = session;
+        if (flushing || !current(ctx) || !ctx.owner) return;
         flushing = true;
         try {
-            const items = (await qAll()).sort((a, b) => (a.kind === 'foto') - (b.kind === 'foto') || a.id - b.id);
+            const items = (await qAll(ctx)).sort((a, b) => (a.kind === 'foto') - (b.kind === 'foto') || a.id - b.id);
             for (const it of items) {
+                if (!current(ctx)) break;
                 if (it.kind === 'eintrag') {
-                    const r = await sendEintrag(it.body, it.blob, it.meta);
-                    if (r.status === 0) break;                               // still offline
-                    if (r.ok && r.data.eintrag) uuidSet(it.body.client_uuid, r.data.eintrag.id);
-                    await qDel(it.id);                                       // sent, duplicate or permanent rejection
+                    const r = await sendEintrag(it.body, it.blob, it.meta, ctx);
+                    if (!current(ctx) || r.status === 0 || r.status >= 500 || [401, 403, 429].includes(r.status)) break;
+                    if (r.ok && r.data.eintrag) uuidSet(ctx, it.body.client_uuid, r.data.eintrag.id);
+                    if (r.ok) await qDel(it.id);
+                    else break; // Keep rejected evidence for recovery, not silent deletion.
                 } else {
-                    const id = uuidMap()[it.eintrag_uuid];
-                    if (!id) { if (Date.now() - it.t > 864e5) await qDel(it.id); continue; }
-                    const r = await sendFoto(id, it.blob, it.meta);
-                    if (r.status === 0) break;
+                    const id = uuidMap(ctx)[it.eintrag_uuid];
+                    if (!id) continue;
+                    const r = await sendFoto(id, it.blob, it.meta, ctx);
+                    if (!current(ctx) || !r.ok) break;
                     await qDel(it.id);
                 }
             }
         } catch (e) { /* storage unavailable — retry later */ }
         finally { flushing = false; }
+        if (!current(ctx)) { if (current(session)) flush(); return; }
         if (state.root && state.view === 'wachbuch') render();
     }
     window.addEventListener('online', () => flush());
+    window.addEventListener('storage', () => { if (session && !current(session)) reset(); });
 
     // ---------------------------------------------------------------
     // Photos: camera → GPS (max 5 s) → scaled to 1600 px
@@ -162,34 +239,70 @@
         if (file.size > 0 && file.size <= ORIGINAL_FALLBACK_MAX) return file;
         throw new Error('Das Foto ist zu groß und konnte auf diesem Gerät nicht verkleinert werden. Bitte erneut mit geringerer Auflösung aufnehmen.');
     }
-    function sendFoto(eintragId, blob, meta) {
+    function sendFoto(eintragId, blob, meta, ctx) {
         const fd = new FormData();
         fd.append('foto', blob, 'foto.jpg');
         Object.entries(meta || {}).forEach(([k, v]) => { if (v != null) fd.append(k, v); });
-        return req('POST', '/wachbuch/eintraege/' + eintragId + '/fotos', fd, true);
+        return req('POST', '/wachbuch/eintraege/' + eintragId + '/fotos', fd, true, ctx);
     }
-    function sendEintrag(body, blob, meta) {
-        if (!blob) return req('POST', '/wachbuch/eintraege', body);
+    function sendEintrag(body, blob, meta, ctx) {
+        if (!blob) return req('POST', '/wachbuch/eintraege', body, false, ctx);
         const fd = new FormData();
         Object.entries(body || {}).forEach(([k, v]) => {
             if (v != null) fd.append(k, typeof v === 'object' ? JSON.stringify(v) : v);
         });
         fd.append('foto', blob, 'foto.jpg');
         Object.entries(meta || {}).forEach(([k, v]) => { if (v != null) fd.append(k, v); });
-        return req('POST', '/wachbuch/eintraege', fd, true);
+        return req('POST', '/wachbuch/eintraege', fd, true, ctx);
     }
 
     // ---------------------------------------------------------------
     // Render
     // ---------------------------------------------------------------
-    async function mount(root, options) {
+    async function konfig(options) {
+        const key = contextKey(options);
+        let fresh = false;
+        if (!session || session.key !== key) {
+            reset();
+            const turn = ++mountTurn;
+            try {
+                if (!key || !crypto.subtle) throw new Error('Sicherer Sitzungskontext nicht verfügbar. Bitte neu anmelden.');
+                const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+                if (turn !== mountTurn || contextKey(options) !== key) return;
+                const cacheKey = [...new Uint8Array(hash)].map(x => x.toString(16).padStart(2, '0')).join('');
+                const cachedOwner = localStorage.getItem('cx_qm_owner:' + cacheKey);
+                session = { key, cacheKey, owner: /^[a-f0-9]{64}$/.test(cachedOwner || '') ? cachedOwner : null,
+                    headers: { ...options.headers(false) }, jsonHeaders: { ...options.headers(true) }, options };
+                fresh = true;
+            } catch (e) {
+                return null;
+            }
+        }
+        session.options = options;
         cfg = options;
+        if (fresh || !session.owner) {
+            const ctx = session;
+            await req('GET', '/wachbuch', undefined, false, ctx);
+            if (!current(ctx)) return null;
+        }
+        return session;
+    }
+
+    async function mount(root, options) {
+        root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>';
+        const ctx = await konfig(options);
+        if (!current(ctx)) {
+            if (!session) root.innerHTML = '<div class="wqm-empty">Sicherer Sitzungskontext nicht verfügbar. Bitte neu anmelden.</div>';
+            return;
+        }
+        const turn = ++mountTurn;
         state.root = root;
         state.view = options.view || state.view;
         root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>';
         flush();
         if (state.view === 'dienstanweisungen') return renderDa();
         const r = await req('GET', '/wachbuch');
+        if (!current(ctx) || turn !== mountTurn || r.stale) return;
         if (r.status === 0 && state.data) return render(true);
         state.data = r.ok ? r.data : null;
         render(r.status === 0);
@@ -204,8 +317,12 @@
     }
 
     async function render(offline = false) {
+        const ctx = session;
+        if (!current(ctx)) return;
         const d = state.data;
-        const pending = await qCount();
+        const pending = await qCount(ctx);
+        if (!current(ctx)) return;
+        releasePhotos();
         if (cfg.label == null && d?.label) cfg.label = d.label;
         if (!d) { state.root.innerHTML = tabs() + `<div class="wqm-empty"><i class="fas fa-wifi"></i><p>Keine Verbindung. Einträge werden gespeichert, sobald das Netz zurück ist.</p></div>`; return; }
         if (!d.aktiv) {
@@ -220,6 +337,7 @@
             <div class="wqm-head">
                 <div><strong>${esc(s.objektname)}</strong><div class="wqm-muted">Plan ${esc(s.plan_von)}–${esc(s.plan_bis)} · ${s.status === 'pause' ? 'Pause' : 'im Dienst'}</div></div>
                 ${pending || offline ? `<span class="wqm-pending"><i class="fas fa-cloud-arrow-up"></i> ${pending} wartet auf Netz</span>` : ''}
+                ${cfg.wachbuchPdf ? `<button type="button" class="wqm-export" id="wqmExport" ${pending || offline ? 'disabled' : ''}><i class="fas fa-file-pdf"></i> ${pending ? 'PDF nach Synchronisierung' : (offline ? 'PDF nur online verfügbar' : 'Schicht als PDF')}</button>` : ''}
             </div>
             ${d.notfallkontakte ? `<details class="wqm-notfall"><summary><i class="fas fa-phone"></i> Notfallkontakte</summary><div>${esc(d.notfallkontakte).replace(/\n/g, '<br>')}</div></details>` : ''}
             ${offeneHinweise.map(h => `<div class="wqm-hinweis"><i class="fas fa-bullhorn"></i><div><strong>Hinweis vom Kunden · ${zeit(h.zeit)}</strong><div>${esc(h.text)}</div></div>
@@ -231,7 +349,7 @@
                 <div><strong>Übergabe zur Übernahme</strong> · ${esc(d.offene_uebergaben.map(h => h.von).join(', '))}</div></div>` : ''}
             <div class="wqm-grid">${ARTEN_BUTTONS.map(([a, l, i]) => `<button class="wqm-art wqm-art-${a}" onclick="WQm.neu('${a}')"><i class="fas ${i}"></i><span>${l}</span></button>`).join('')}</div>
             ${cfg.uebergabe ? `<label class="wqm-label">Hinweis an die Folgeschicht (wird beim Check-out übergeben)</label>
-                <textarea class="wqm-input" rows="2" maxlength="2000" oninput="localStorage.setItem('cx_qm_uebergabe', this.value)">${esc(localStorage.getItem('cx_qm_uebergabe') || '')}</textarea>` : ''}
+                <textarea class="wqm-input" rows="2" maxlength="2000" oninput="WQm.hinweis(this.value)">${esc(localStorage.getItem('cx_qm_uebergabe:' + ctx.owner) || '')}</textarea>` : ''}
             <div class="wqm-list">${d.eintraege.slice().reverse().map(e => `
                 <div class="wqm-e wqm-e-${esc(e.art)}${struck.has(e.id) ? ' wqm-struck' : ''}">
                     <div class="wqm-e-time">${zeit(e.zeit)}<small>#${e.nr}</small></div>
@@ -243,10 +361,18 @@
                     </div>
                     ${!e.auto && e.art !== 'berichtigung' && !struck.has(e.id) && e.dienst_nr ? `<button class="wqm-e-fix" title="Berichtigen" onclick="WQm.neu('berichtigung', ${e.id})"><i class="fas fa-eraser"></i></button>` : ''}
                 </div>`).join('')}</div>`;
+        const exportBtn = state.root.querySelector('#wqmExport');
+        if (exportBtn) exportBtn.addEventListener('click', () => cfg.wachbuchPdf(exportBtn));
         state.root.querySelectorAll('img[data-wqm-foto]').forEach(async img => {
             try {
-                const res = await fetch(cfg.base + '/wachbuch/fotos/' + img.dataset.wqmFoto, { headers: cfg.headers(false) });
-                if (res.ok) img.src = URL.createObjectURL(await res.blob());
+                const res = await fetch(ctx.options.base + '/wachbuch/fotos/' + img.dataset.wqmFoto, { headers: ctx.headers, cache: 'no-store' });
+                if (res.ok && current(ctx)) {
+                    const blob = await res.blob();
+                    if (!current(ctx) || !img.isConnected) return;
+                    const url = URL.createObjectURL(blob);
+                    photoUrls.add(url);
+                    img.src = url;
+                }
             } catch (e) { /* offline */ }
         });
     }
@@ -254,10 +380,11 @@
     // ---------------------------------------------------------------
     // Entry sheet
     // ---------------------------------------------------------------
-    function feld(id, label, attrs = '') { return `<label class="wqm-label">${label}</label><input id="${id}" class="wqm-input" ${attrs}>`; }
+    function feld(id, label, attrs = '') { return `<label for="${id}" class="wqm-label">${label}</label><input id="${id}" class="wqm-input" ${attrs}>`; }
     function janein(id, label) { return `<label class="wqm-check"><input type="checkbox" id="${id}"> ${label}</label>`; }
 
     function neu(art, refId = null, besucherId = null) {
+        if (!current(session) || !state.data?.aktiv) return;
         const d = state.data;
         const fotoPflicht = d?.fotopflicht && art === 'vorkommnis';
         const ref = refId ? d.eintraege.find(e => e.id === refId) : null;
@@ -290,24 +417,22 @@
         };
         spezifisch.alarm = spezifisch.vorkommnis;
         const titel = ref ? 'Berichtigung zu #' + ref.nr : (besucher ? 'Besucher abmelden' : (ARTEN_BUTTONS.find(a => a[0] === art) || [, art])[1]);
-        document.getElementById('wqmSheet')?.remove();
-        document.body.insertAdjacentHTML('beforeend', `
-            <div class="wqm-sheet-overlay" id="wqmSheet" onclick="if(event.target===this)WQm.zu()"><div class="wqm-sheet">
-                <div class="wqm-sheet-title">${esc(titel)}<button onclick="WQm.zu()" aria-label="Schließen">&times;</button></div>
+        oeffne(titel, `<div class="wqm-sheet-body">
                 ${ref ? `<div class="wqm-muted">Der ursprüngliche Eintrag bleibt durchgestrichen sichtbar: „${esc((ref.text || ref.art_label).slice(0, 120))}“</div>` : feld('wq_ort', 'Ort', 'maxlength="200"')}
                 ${besucher ? `<p>${esc(besucher.name)} · ${esc(besucher.ziel)} · angemeldet ${zeit(besucher.zeit)}</p>` : spezifisch[art] || ''}
-                <label class="wqm-label">${ref ? 'Richtigstellung *' : (['notiz', 'vorkommnis', 'alarm'].includes(art) ? 'Text *' : 'Bemerkung')}</label>
+                <label for="wq_text" class="wqm-label">${ref ? 'Richtigstellung *' : (['notiz', 'vorkommnis', 'alarm'].includes(art) ? 'Text *' : 'Bemerkung')}</label>
                 <textarea id="wq_text" class="wqm-input" rows="4" maxlength="4000"></textarea>
                 ${ref ? '' : `<label class="wqm-label">Foto${fotoPflicht || art === 'foto' ? ' *' : ''}</label><input id="wq_foto" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" class="wqm-input">`}
-                <div class="wqm-err" id="wq_err"></div>
-                <button class="wqm-primary" id="wq_save" onclick="WQm.speichern('${art}', ${refId || 'null'}, ${fotoPflicht || art === 'foto'}, ${besucherId || 'null'})">Speichern</button>
-            </div></div>`);
+                <div class="wqm-err" id="wq_err" role="alert"></div></div>
+                <div class="wqm-sheet-footer"><button type="button" class="wqm-primary" id="wq_save" data-wqm-submit onclick="WQm.speichern('${art}', ${refId || 'null'}, ${fotoPflicht || art === 'foto'}, ${besucherId || 'null'})">Speichern</button></div>`);
         if (art === 'foto') setTimeout(() => document.getElementById('wq_foto')?.click(), 100);
     }
 
     function wert(id) { const el = document.getElementById(id); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : undefined; }
 
     async function speichern(art, refId, fotoNoetig, besucherId = null) {
+        const ctx = session;
+        if (!current(ctx)) return;
         const err = m => { document.getElementById('wq_err').textContent = m; };
         const file = document.getElementById('wq_foto')?.files?.[0];
         if (fotoNoetig && !file) return err('Bitte ein Foto aufnehmen.');
@@ -348,27 +473,76 @@
         try {
             blob = file ? await verkleinern(file) : null;
         } catch (e) {
+            if (!current(ctx)) return;
             btn.disabled = false;
             return err(e.message || 'Das Foto konnte nicht vorbereitet werden.');
         }
-        const r = await sendEintrag(body, blob, meta);
+        if (!current(ctx)) return;
+        const r = await sendEintrag(body, blob, meta, ctx);
+        if (!current(ctx) || r.stale) return;
         if (r.status === 0) {
-            await qAdd({ kind: 'eintrag', body, blob, meta: { ...meta, erfasst_am: body.erfasst_am }, t: Date.now() });
-            zu(); toast('Offline gespeichert — wird automatisch gesendet');
+            try {
+                await qAdd({ kind: 'eintrag', body, blob, meta: { ...meta, erfasst_am: body.erfasst_am }, t: Date.now() }, ctx);
+            } catch (e) {
+                if (current(ctx)) { btn.disabled = false; err('Offline-Speichern fehlgeschlagen. Bitte Eingaben behalten und erneut versuchen.'); }
+                return;
+            }
+            if (!current(ctx)) return;
+            zu(true); toast('Offline gespeichert — wird automatisch gesendet');
             state.data.eintraege.push({ id: -Date.now(), nr: '…', art: body.art, art_label: (ARTEN_BUTTONS.find(a => a[0] === art) || [, art])[1], zeit: body.erfasst_am,
                 text, ort: body.ort, fotos: [], nachgereicht: true, auto: false });
             return render(true);
         }
         btn.disabled = false;
         if (!r.ok) return err(r.data.error || Object.values(r.data.errors || {}).flat()[0] || 'Speichern fehlgeschlagen');
-        zu(); toast((art === 'alarm' ? 'Alarm gemeldet — die Objektleitung ist informiert' : 'Gespeichert'));
+        zu(true); toast((art === 'alarm' ? 'Alarm gemeldet — die Objektleitung ist informiert' : 'Gespeichert'));
         mount(state.root, cfg);
     }
 
-    function zu() { document.getElementById('wqmSheet')?.remove(); }
+    let sheetState = null;
+    function oeffne(titel, inhalt) {
+        if (document.getElementById('wqmSheet') && !zu()) return false;
+        const opener = document.activeElement;
+        document.body.insertAdjacentHTML('beforeend', `<div class="wqm-sheet-overlay" id="wqmSheet">
+            <div class="wqm-sheet" role="dialog" aria-modal="true" aria-labelledby="wqmSheetTitle" tabindex="-1">
+                <div class="wqm-sheet-title"><span id="wqmSheetTitle">${esc(titel)}</span><button type="button" onclick="WQm.zu()" aria-label="Schließen">&times;</button></div>
+                ${inhalt}
+            </div></div>`);
+        const overlay = document.getElementById('wqmSheet');
+        const dialog = overlay.querySelector('.wqm-sheet');
+        sheetState = { opener, dirty: false };
+        document.body.classList.add('wqm-modal-open');
+        ['input', 'change'].forEach(type => overlay.addEventListener(type, () => { if (sheetState) sheetState.dirty = true; }));
+        overlay.addEventListener('keydown', e => {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); zu(); }
+            if (e.key !== 'Tab') return;
+            const items = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]')]
+                .filter(el => el.getClientRects().length);
+            const first = items[0], last = items[items.length - 1];
+            if (!first) { e.preventDefault(); dialog.focus(); return; }
+            if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && (document.activeElement === last || document.activeElement === dialog)) { e.preventDefault(); first.focus(); }
+        });
+        dialog.focus();
+        return true;
+    }
+
+    function zu(force = false) {
+        const overlay = document.getElementById('wqmSheet');
+        if (!force && overlay?.querySelector('[data-wqm-submit]:disabled')) return false;
+        if (!force && sheetState?.dirty && !window.confirm('Ungespeicherte Eingaben verwerfen?')) return false;
+        const opener = sheetState?.opener;
+        overlay?.remove();
+        sheetState = null;
+        document.body.classList.remove('wqm-modal-open');
+        if (opener?.isConnected) opener.focus();
+        return true;
+    }
 
     async function umgesetzt(id) {
+        const ctx = session;
         const r = await req('POST', '/wachbuch/hinweise/' + id + '/umgesetzt');
+        if (!current(ctx) || r.stale) return;
         if (!r.ok) return toast(r.data.error || 'Keine Verbindung', 'error');
         toast('Als umgesetzt vermerkt');
         mount(state.root, cfg);
@@ -378,12 +552,16 @@
     // Dienstanweisungen (spec §6.7)
     // ---------------------------------------------------------------
     async function ladeDa() {
+        const ctx = session;
         const r = await req('GET', '/dienstanweisungen');
+        if (!current(ctx)) return stale();
         if (r.ok) state.das = r.data.dienstanweisungen || [];
         return r;
     }
     async function renderDa(fokusId) {
+        const ctx = session;
         const r = await ladeDa();
+        if (!current(ctx) || r.stale || state.view !== 'dienstanweisungen' || !state.root) return;
         if (!r.ok) { state.root.innerHTML = tabs() + `<div class="wqm-empty"><i class="fas fa-wifi"></i><p>Dienstanweisungen konnten nicht geladen werden.</p></div>`; return; }
         const das = state.das;
         state.root.innerHTML = tabs() + (das.length ? das.map(d => `
@@ -399,29 +577,40 @@
         if (fokusId) document.getElementById('wqmDa_' + fokusId)?.scrollIntoView({ block: 'center' });
     }
     async function pdf(id) {
+        const ctx = session;
         const r = await req('GET', '/dienstanweisungen/' + id + '/link');
+        if (!current(ctx) || r.stale) return;
         if (!r.ok || !r.data.url) return toast(r.data.error || 'PDF konnte nicht geöffnet werden', 'error');
         if (typeof window.openDocument === 'function') window.openDocument(r.data.url, 'Dienstanweisung');
         else window.open(r.data.url, '_blank');
         // The server marks the PDF as opened when the signed link is fetched.
-        setTimeout(() => { const b = document.getElementById('wqmDaOk_' + id); if (b) b.disabled = false; }, 1500);
+        setTimeout(() => { if (!current(ctx)) return; const b = document.getElementById('wqmDaOk_' + id); if (b) b.disabled = false; }, 1500);
     }
     async function bestaetigen(id) {
+        const ctx = session;
         const r = await req('POST', '/dienstanweisungen/' + id + '/bestaetigen');
+        if (!current(ctx) || r.stale) return;
         if (!r.ok) return toast(r.data.error || 'Keine Verbindung', 'error');
         toast('Bestätigt');
         cfg.nachBestaetigung ? cfg.nachBestaetigung(id) : renderDa();
     }
 
     window.WQm = {
-        mount, flush, neu, speichern, zu, umgesetzt, pdf, bestaetigen, ladeDa, _verkleinern: verkleinern,
-        konfig(o) { cfg = o; },
+        mount, flush, reset, neu, speichern, oeffne, zu, umgesetzt, pdf, bestaetigen, ladeDa, _verkleinern: verkleinern,
+        hinweis(value) {
+            if (!current(session) || !session.owner) return null;
+            const key = 'cx_qm_uebergabe:' + session.owner;
+            if (value !== undefined) localStorage.setItem(key, value);
+            return localStorage.getItem(key) || null;
+        },
+        konfig,
         /** Live update (Reverb): re-fetch the open view without spinner; never while a form is open. */
         async refresh() {
+            const ctx = session;
             if (!cfg || !state.root || !document.body.contains(state.root) || document.getElementById('wqmSheet')) return;
             if (state.view === 'dienstanweisungen') return renderDa();
             const r = await req('GET', '/wachbuch');
-            if (r.ok) { state.data = r.data; render(); }
+            if (current(ctx) && r.ok && state.view === 'wachbuch') { state.data = r.data; render(); }
         },
         zeige(v, fokusId) { state.view = v; return v === 'dienstanweisungen' ? (state.root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>', renderDa(fokusId)) : mount(state.root, cfg); },
         offeneDa: async () => { const r = await ladeDa(); return r.ok ? state.das.filter(d => !d.bestaetigt_am).length : 0; },

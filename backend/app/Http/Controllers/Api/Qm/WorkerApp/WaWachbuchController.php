@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Qm\WorkerApp;
 use App\Http\Controllers\Api\Qm\Wachbuch\WachbuchblattController;
 use App\Http\Controllers\Controller;
 use App\Services\Qm\FotoService;
+use App\Services\Qm\WachbuchPdf;
 use App\Services\Qm\WachbuchService;
 use App\Support\Qm\Qm;
 use Illuminate\Http\Request;
@@ -27,11 +28,12 @@ class WaWachbuchController extends Controller
     public function show(Request $request)
     {
         $dn = (string) $request->attributes->get('worker_dienst_nr');
-        if (!Qm::ready()) return response()->json(['aktiv' => false]);
+        $scope = ['offline_owner' => Qm::offlineOwner($dn, $request->attributes->get('qm_terminal_obj'))];
+        if (!Qm::ready()) return response()->json($scope + ['aktiv' => false]);
         $schicht = $this->laufendeSchicht($dn, $request->attributes->get('qm_terminal_obj'));
         $label = \App\Support\TenantProfile::objektbuchLabel(\App\Services\TenantService::current());
         if (!$schicht) {
-            return response()->json(['aktiv' => false, 'label' => $label, 'arten' => WachbuchService::ARTEN, 'freigabe_durch' => WachbuchService::FREIGABE_DURCH]);
+            return response()->json($scope + ['aktiv' => false, 'label' => $label, 'arten' => WachbuchService::ARTEN, 'freigabe_durch' => WachbuchService::FREIGABE_DURCH]);
         }
         $blatt = WachbuchService::blattFuerSchicht($schicht->einsatz_id, $dn);
         $cfg = Qm::objektEinstellung($schicht->obj_id);
@@ -57,7 +59,7 @@ class WaWachbuchController extends Controller
         $hinweise = Qm::t('qm_wb_eintraege')->where('obj_id', $schicht->obj_id)->where('art', 'hinweis')
             ->where('quelle', 'kunde')->where('zeit', '>=', now()->subHours(24))->orderBy('zeit')->get()
             ->map(fn ($h) => WachbuchService::format($h) + ['umgesetzt_am' => $h->bearbeitet_am])->values();
-        return response()->json([
+        return response()->json($scope + [
             'aktiv' => true, 'label' => $label,
             'schicht' => [
                 'einsatz_id' => $schicht->einsatz_id, 'obj_id' => $schicht->obj_id, 'objektname' => $schicht->objektname,
@@ -79,6 +81,25 @@ class WaWachbuchController extends Controller
             'hinweise' => $hinweise,
             'arten' => WachbuchService::ARTEN, 'freigabe_durch' => WachbuchService::FREIGABE_DURCH,
         ]);
+    }
+
+    /** GET /api/qm-terminal/wachbuch/pdf — never accept a client-selected sheet or Objekt. */
+    public function terminalPdf(Request $request)
+    {
+        $dn = (string) $request->attributes->get('worker_dienst_nr');
+        $objId = (string) $request->attributes->get('qm_terminal_obj');
+        abort_if($dn === '' || $objId === '', 403);
+        abort_unless(Qm::ready(), 404);
+        $schicht = $this->laufendeSchicht($dn, $objId);
+        if (!$schicht) return response()->json(['error' => 'Kein laufender Dienst zum Exportieren.'], 409);
+
+        $blatt = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('dienst_nr', $dn)
+            ->where('einsatz_id', $schicht->einsatz_id)->first();
+        abort_unless($blatt, 404);
+
+        return WachbuchPdf::download($objId, $blatt->datum, false, (int) $blatt->id)
+            ->header('Cache-Control', 'private, no-store, max-age=0')
+            ->header('X-Content-Type-Options', 'nosniff');
     }
 
     /** POST /api/worker-app/qm/wachbuch/eintraege {art, text, details, client_uuid, erfasst_am, einsatz_id?} */

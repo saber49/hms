@@ -6,11 +6,16 @@
    3. Dienstanweisung gate → Check-in → Wachbuch (shared WQm module) → Check-out
    ============================================ */
 const T_API = window.location.origin + '/api/qm-terminal';
-const T = { status: null };
+const T = { status: null, epoch: 0, startTurn: 0 };
 
 const tEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tToken = () => localStorage.getItem('qmt_token');
-function tHeaders(json) { const h = { Accept: 'application/json', Authorization: 'Bearer ' + tToken() }; if (json) h['Content-Type'] = 'application/json'; return h; }
+function tHeaders(json) {
+    const h = { Accept: 'application/json', Authorization: 'Bearer ' + tToken() };
+    if (T.status?.wachperson) h['X-QM-Wachperson'] = String(T.status.wachperson.dienst_nr);
+    if (json) h['Content-Type'] = 'application/json';
+    return h;
+}
 window.showToast = function (msg, type) {
     const t = document.createElement('div');
     t.className = 't-toast' + (type === 'error' ? ' t-toast-err' : '');
@@ -20,9 +25,12 @@ window.showToast = function (msg, type) {
 };
 
 async function tReq(method, path, body) {
+    const token = tToken(), epoch = T.epoch;
     try {
-        const res = await fetch(T_API + path, { method, headers: tHeaders(method !== 'GET'), body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
+        const res = await fetch(T_API + path, { method, headers: tHeaders(method !== 'GET'), cache: 'no-store', body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
         const data = await res.json().catch(() => ({}));
+        if (token !== tToken() || epoch !== T.epoch) return { ok: false, stale: true, data: {} };
+        if (data.code === 'qm_context_changed') { window.WQm?.reset(); tStart(); return { ok: false, data }; }
         if (res.status === 401 && data.abgemeldet !== false && path !== '/wachperson') { localStorage.removeItem('qmt_token'); tLogin(data.error); return { ok: false, data }; }
         return { ok: res.ok, status: res.status, data };
     } catch (e) { return { ok: false, status: 0, data: { error: 'Keine Verbindung' } }; }
@@ -30,6 +38,11 @@ async function tReq(method, path, body) {
 
 // ---------- 1. Objekt login ----------
 function tLogin(msg = '') {
+    T.epoch++;
+    window.WQm?.reset();
+    window.CxQmLive?.stop();
+    T.live = false;
+    T.status = null;
     document.getElementById('tObjekt').textContent = 'Objekt-Terminal';
     document.getElementById('tSub').textContent = '';
     document.getElementById('tTopActions').innerHTML = '';
@@ -45,15 +58,19 @@ function tLogin(msg = '') {
 }
 async function tLoginSenden(e) {
     e.preventDefault();
+    const epoch = T.epoch;
     const r = await fetch(T_API + '/login', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ kennung: document.getElementById('tKennung').value, pin: document.getElementById('tPin').value }) })
         .then(async x => ({ ok: x.ok, data: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, data: { error: 'Keine Verbindung' } }));
+    if (epoch !== T.epoch) return;
     if (!r.ok) return tLogin(r.data.error || 'Anmeldung fehlgeschlagen');
     localStorage.setItem('qmt_token', r.data.token);
     tStart();
 }
 async function tLogout() {
     if (!confirm('Gerät vom Objekt abmelden?')) return;
+    T.epoch++;
+    window.WQm?.reset();
     await tReq('POST', '/logout');
     localStorage.removeItem('qmt_token');
     tLogin();
@@ -61,8 +78,10 @@ async function tLogout() {
 
 // ---------- 2. Wer bist du? ----------
 async function tStart() {
+    const turn = ++T.startTurn;
     if (!tToken()) return tLogin();
     const r = await tReq('GET', '/status');
+    if (r.stale || turn !== T.startTurn) return;
     if (!r.ok) return r.status === 0 ? (document.getElementById('tMain').innerHTML = '<div class="wqm-empty"><i class="fas fa-wifi"></i><p>Keine Verbindung</p><button class="wqm-secondary" onclick="tStart()">Erneut versuchen</button></div>') : null;
     T.status = r.data;
     if (window.CxQmLive && !T.live) { T.live = true; CxQmLive.start({ base: T_API, headers: tHeaders, onChange: () => { if (document.getElementById('wqmSheet')) return; if (T.status?.wachperson && window.WQm) WQm.refresh(); } }); }
@@ -77,6 +96,7 @@ async function tStart() {
 }
 
 function tWerBistDu() {
+    window.WQm?.reset();
     const g = T.status.geplant || [];
     document.getElementById('tMain').innerHTML = `<div class="t-card"><h2>Wer bist du?</h2>
         ${T.status.notfallkontakte ? `<details class="wqm-notfall"><summary><i class="fas fa-phone"></i> Notfallkontakte</summary><div>${tEsc(T.status.notfallkontakte).replace(/\n/g, '<br>')}</div></details>` : ''}
@@ -105,17 +125,25 @@ function tPinDialog(dn, name, neu = false, fehler = '') {
 }
 async function tPinSenden(e, dn, name, neu) {
     e.preventDefault();
+    const epoch = T.epoch;
     const body = { dienst_nr: dn, pin: document.getElementById('tP1').value };
     if (neu) {
         if (document.getElementById('tP2').value !== document.getElementById('tP3').value) return tPinDialog(dn, name, true, 'Die neuen PINs stimmen nicht überein.');
         body.neue_pin = document.getElementById('tP2').value;
     }
     const r = await tReq('POST', '/wachperson', body);
+    if (r.stale || epoch !== T.epoch) return;
     if (r.data.neue_pin_noetig) return tPinDialog(dn, name, true, neu ? r.data.error : '');
     if (!r.ok) return tPinDialog(dn, name, false, r.data.error || 'Anmeldung fehlgeschlagen');
     tStart();
 }
-async function tWechseln() { await tReq('POST', '/wachperson/abmelden'); tStart(); }
+async function tWechseln() {
+    T.epoch++;
+    window.WQm?.reset();
+    const r = await tReq('POST', '/wachperson/abmelden');
+    if (!r.ok) return showToast(r.data.error || 'Abmelden fehlgeschlagen. Bitte erneut versuchen.', 'error');
+    tStart();
+}
 
 // ---------- 3. Dienst ----------
 function tWqmCfg(view) {
@@ -123,7 +151,49 @@ function tWqmCfg(view) {
         base: T_API, label: T.status.label, view, uebergabe: false, headers: tHeaders,
         onAuthLost: () => tStart(), hinweisOhneDienst: 'Bitte zuerst einchecken.',
         nachBestaetigung: () => tDienst(),
+        wachbuchPdf: tWachbuchPdf,
     };
+}
+async function tWachbuchPdf(button) {
+    if (button.disabled || T.pdfBusy) return;
+    const original = button.innerHTML;
+    const token = tToken(), dienstNr = T.status?.wachperson?.dienst_nr, epoch = T.epoch;
+    button.disabled = true;
+    T.pdfBusy = true;
+    button.textContent = 'PDF wird erstellt...';
+    try {
+        const res = await fetch(T_API + '/wachbuch/pdf', {
+            headers: { ...tHeaders(false), Accept: 'application/pdf, application/json' }, cache: 'no-store',
+        });
+        if (token !== tToken() || epoch !== T.epoch || dienstNr !== T.status?.wachperson?.dienst_nr) return;
+        if (res.status === 401) { localStorage.removeItem('qmt_token'); tLogin('Sitzung abgelaufen. Bitte erneut anmelden.'); return; }
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (res.status === 403) tStart();
+            throw new Error(data.error || (res.status === 429 ? 'Zu viele Exporte. Bitte kurz warten.' : 'PDF konnte nicht erstellt werden.'));
+        }
+        const blob = await res.blob();
+        if (!res.headers.get('Content-Type')?.includes('application/pdf') || await blob.slice(0, 5).text() !== '%PDF-') {
+            throw new Error('Der Server hat keine gültige PDF-Datei geliefert.');
+        }
+        // A download on a shared device must not outlive a change of identity.
+        if (token !== tToken() || epoch !== T.epoch || dienstNr !== T.status?.wachperson?.dienst_nr) return;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        const filename = /filename="([^"]+)"/i.exec(res.headers.get('Content-Disposition') || '')?.[1];
+        link.download = filename ? filename.replace(/[^A-Za-z0-9_.-]/g, '_') : 'Wachbuch_Schicht.pdf';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+        showToast(e instanceof TypeError ? 'Keine Verbindung. PDF-Export benötigt eine Internetverbindung.' : e.message, 'error');
+    } finally {
+        T.pdfBusy = false;
+        button.disabled = false;
+        button.innerHTML = original;
+    }
 }
 async function tDienst() {
     const ich = T.status.geplant.find(p => p.dienst_nr === T.status.wachperson.dienst_nr) || {};
@@ -143,16 +213,18 @@ async function tCheckIn() {
     tStart();
 }
 function tCheckOut() {
-    document.getElementById('wqmSheet')?.remove();
-    document.body.insertAdjacentHTML('beforeend', `<div class="wqm-sheet-overlay" id="wqmSheet"><div class="wqm-sheet">
-        <div class="wqm-sheet-title">Check-out<button onclick="WQm.zu()">&times;</button></div>
-        <label class="wqm-label">Hinweis an die Folgeschicht (optional)</label><textarea id="tUebergabe" class="wqm-input" rows="3" maxlength="2000"></textarea>
-        <button class="wqm-primary" onclick="tCheckOutSenden()">Dienst beenden</button></div></div>`);
+    WQm.oeffne('Check-out', `<div class="wqm-sheet-body">
+        <label for="tUebergabe" class="wqm-label">Hinweis an die Folgeschicht (optional)</label><textarea id="tUebergabe" class="wqm-input" rows="3" maxlength="2000"></textarea></div>
+        <div class="wqm-sheet-footer"><button type="button" class="wqm-primary" id="tCheckOutSave" data-wqm-submit onclick="tCheckOutSenden()">Dienst beenden</button></div>`);
 }
 async function tCheckOutSenden() {
+    const button = document.getElementById('tCheckOutSave');
+    if (!button || button.disabled) return;
+    button.disabled = true;
     const r = await tReq('POST', '/check-out', { uebergabe: document.getElementById('tUebergabe').value.trim() || null });
+    button.disabled = false;
     if (!r.ok) return showToast(r.data.error || 'Check-out fehlgeschlagen', 'error');
-    WQm.zu();
+    WQm.zu(true);
     showToast('Dienstende — du bist abgemeldet');
     tStart();
 }

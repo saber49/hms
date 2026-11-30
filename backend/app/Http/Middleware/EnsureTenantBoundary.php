@@ -36,10 +36,16 @@ class EnsureTenantBoundary
             Log::warning('TenantBoundary: no tenant resolved', [
                 'path' => $request->path(),
             ]);
+            TenantService::reset();
             return response()->json(['error' => 'Tenant nicht aufgelöst'], 500);
         }
 
-        if ($expected !== null && (int) $current->id !== $expected) {
+        try {
+            if ($expected === null || $expected < 1) {
+                throw new \RuntimeException('Missing authoritative tenant');
+            }
+            TenantService::assertCurrentMatches($expected);
+        } catch (\RuntimeException $e) {
             Log::critical('TenantBoundary VIOLATION', [
                 'path'     => $request->path(),
                 'expected' => $expected,

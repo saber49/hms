@@ -24,7 +24,7 @@ class WachbuchPdf
     /** Cap embedded photos so a photo-heavy day cannot blow up Dompdf. */
     public const MAX_FOTOS = 20;
 
-    public static function download(string $objId, string $datum, bool $kunde)
+    public static function download(string $objId, string $datum, bool $kunde, ?int $blattId = null)
     {
         $tenant = TenantService::assertActive();
         $o = Qm::t('objekte as o')->leftJoin('kunden as k', 'k.kunde_id', '=', 'o.kunden_id')
@@ -32,7 +32,9 @@ class WachbuchPdf
             ->first(['o.obj_id', 'o.objektname', 'o.adresse', 'o.plz', 'o.stadt', 'o.ansprechpartner', 'o.kontakt_telefon', 'k.kundenname']);
         abort_unless($o, 404);
 
-        $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)->orderBy('geoeffnet_am')->get();
+        $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)
+            ->when($blattId !== null, fn ($q) => $q->where('id', $blattId))->orderBy('geoeffnet_am')->get();
+        abort_if($blattId !== null && $blaetter->isEmpty(), 404);
         $einsaetze = Qm::t('einsaetze')->whereIn('einsatz_id', $blaetter->pluck('einsatz_id')->filter())->get(['einsatz_id', 'ist_start', 'ist_ende'])->keyBy('einsatz_id');
         $users = Qm::userNames();
         $blattInfos = $blaetter->map(fn ($b) => (object) [
@@ -112,6 +114,7 @@ class WachbuchPdf
             'logo' => $logo,
             'label' => $label,
             'kunde' => $kunde,
+            'nurSchicht' => $blattId !== null,
             'objekt' => $o,
             'datum' => $datum,
             'tagBeginn' => Qm::tagBeginn(),
@@ -122,7 +125,8 @@ class WachbuchPdf
             'erstellt' => Carbon::now('Europe/Berlin')->format('d.m.Y H:i'),
         ])->setPaper('A4', 'portrait');
 
-        $name = preg_replace('/[^A-Za-z0-9_-]+/', '_', $label . '_' . ($o->objektname ?: $objId)) . '_' . $datum . '.pdf';
+        $name = preg_replace('/[^A-Za-z0-9_-]+/', '_', $label . '_' . ($o->objektname ?: $objId)) . '_' . $datum
+            . ($blattId !== null ? '_Schicht_' . $blattId : '') . '.pdf';
         return $pdf->download($name);
     }
 

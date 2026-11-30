@@ -157,11 +157,21 @@ async function qmObjektLaden() {
     const monate = d.monate || [];
     const aktMonat = qmHeute().slice(0, 7);
     if (!monate.some(m => m.monat === aktMonat)) monate.unshift({ monat: aktMonat, tage: 0, eintraege: 0, vorkommnisse: 0 });
-    if (!qm.wb.monat) qm.wb.monat = (qm.wb.tag || aktMonat).slice(0, 7);
+    if (!qm.wb.monat) {
+        const letzterMitDaten = monate.find(m => +m.tage > 0 || +m.eintraege > 0);
+        qm.wb.monat = (qm.wb.tag || letzterMitDaten?.monat || aktMonat).slice(0, 7);
+    }
     box.innerHTML = monate.map(m => `
         <details class="crm-card qm-monat" data-monat="${m.monat}" ${m.monat === qm.wb.monat ? 'open' : ''}>
-            <summary class="crm-card-title">${qmIcon('calendar_month')} ${qmE(qmMonatName(m.monat))}
-                <span class="crm-muted">${m.tage} Tage · ${m.eintraege} Einträge${+m.vorkommnisse ? ' · ' + m.vorkommnisse + ' Vorkommnisse' : ''}</span></summary>
+            <summary class="qm-monat-summary">
+                <span class="qm-monat-icon" aria-hidden="true">${qmIcon('menu_book')}</span>
+                <span class="qm-monat-copy"><strong>${qmE(qmMonatName(m.monat))}</strong>
+                    <span class="qm-monat-meta">${m.tage} ${+m.tage === 1 ? 'Tag' : 'Tage'} · ${m.eintraege} ${+m.eintraege === 1 ? 'Eintrag' : 'Einträge'}${+m.vorkommnisse ? ' · ' + m.vorkommnisse + (+m.vorkommnisse === 1 ? ' Vorkommnis' : ' Vorkommnisse') : ''}</span>
+                </span>
+                <span class="qm-monat-action"><span class="qm-monat-show">Einträge anzeigen</span><span class="qm-monat-hide">Einträge ausblenden</span>
+                    <span class="qm-monat-chevron" aria-hidden="true">${qmIcon('expand_more')}</span>
+                </span>
+            </summary>
             <div class="qm-tage" id="qmTage_${m.monat}"></div>
         </details>`).join('');
     box.querySelectorAll('details.qm-monat').forEach(det => {

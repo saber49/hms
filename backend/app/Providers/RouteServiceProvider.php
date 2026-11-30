@@ -51,6 +51,9 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('qm-terminal', fn (Request $request) => Limit::perMinute(10)->by('qm-terminal:' . $request->ip()));
         RateLimiter::for('qm-pin', fn (Request $request) => Limit::perMinute(10)->by('qm-pin:' . hash('sha256', (string) $request->bearerToken())));
         RateLimiter::for('qm-worker', fn (Request $request) => Limit::perMinute(120)->by('qm-worker:' . hash('sha256', (string) $request->bearerToken())));
+        RateLimiter::for('qm-pdf', fn (Request $request) => Limit::perMinute(10)->by(
+            'qm-pdf:' . $request->attributes->get('tenant_id') . ':' . hash('sha256', (string) $request->bearerToken())
+        ));
 
         // Public CRM webform (A2): hard IP limit — the endpoint is unauthenticated.
         RateLimiter::for('crm-form', function (Request $request) {

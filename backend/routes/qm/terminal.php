@@ -19,15 +19,16 @@ Route::prefix('qm-terminal')->middleware(['qm.terminal', 'tenant.boundary'])->gr
     Route::post('/logout', [TerminalController::class, 'logout']);
     Route::get('/status', [TerminalController::class, 'status']);
     Route::post('/wachperson', [TerminalController::class, 'anmelden'])->middleware('throttle:qm-pin');
-    Route::post('/wachperson/abmelden', [TerminalController::class, 'abmelden']);
     Route::get('/live/config', [\App\Http\Controllers\Api\Qm\Live\LiveController::class, 'config']);
     Route::post('/live/auth', [\App\Http\Controllers\Api\Qm\Live\LiveController::class, 'auth'])->middleware('throttle:qm-worker');
 });
 
 Route::prefix('qm-terminal')->middleware(['qm.terminal:wachperson', 'tenant.boundary'])->group(function () {
+    Route::post('/wachperson/abmelden', [TerminalController::class, 'abmelden']);
     Route::post('/check-in', [TerminalController::class, 'checkIn']);
     Route::post('/check-out', [TerminalController::class, 'checkOut']);
     Route::get('/wachbuch', [WaWachbuchController::class, 'show']);
+    Route::get('/wachbuch/pdf', [WaWachbuchController::class, 'terminalPdf'])->middleware('throttle:qm-pdf');
     Route::post('/wachbuch/eintraege', [WaWachbuchController::class, 'store'])->middleware('throttle:qm-worker');
     Route::post('/wachbuch/eintraege/{id}/fotos', [WaWachbuchController::class, 'foto'])->whereNumber('id')->middleware('throttle:qm-worker');
     Route::get('/wachbuch/fotos/{id}', [WaWachbuchController::class, 'fotoAnzeigen'])->whereNumber('id');

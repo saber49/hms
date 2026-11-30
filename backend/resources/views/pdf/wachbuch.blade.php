@@ -110,6 +110,9 @@
 
 <div class="doc-title">{{ $label }} — {{ $objekt->objektname }}</div>
 <div class="doc-sub">
+    @if($nurSchicht ?? false)
+        Eigene Schicht · Zwischenstand zum Exportzeitpunkt · Kein vollständiger Tagesbericht<br>
+    @endif
     {{ \Carbon\Carbon::parse($datum)->locale('de')->isoFormat('dddd, DD.MM.YYYY') }} · {{ $label }}-Tag {{ $tagBeginn }} – {{ $tagBeginn }} Uhr
     @if($kunde) · <span class="kunde-fassung">Kundenfassung</span>@endif
 </div>

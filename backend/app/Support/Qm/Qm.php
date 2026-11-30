@@ -43,12 +43,25 @@ class Qm
 
     public static function t(string $table)
     {
+        TenantService::assertActive();
         return DB::connection('tenant')->table($table);
+    }
+
+    /** Stable offline namespace, issued only after authentication; never derived from client tenant IDs. */
+    public static function offlineOwner(string $dienstNr, ?string $terminalObj): string
+    {
+        $tenant = TenantService::assertActive();
+        if ($dienstNr === '') throw new \RuntimeException('Missing worker context');
+        $key = config('app.key');
+        if (!is_string($key) || $key === '') throw new \RuntimeException('Missing application key');
+        return hash_hmac('sha256', json_encode(['qm-offline-v1', (int) $tenant->id, $dienstNr, $terminalObj]),
+            $key);
     }
 
     /** Request-scoped memo keyed by tenant DB (never static — Octane). */
     public static function memo(string $key, callable $fn)
     {
+        TenantService::assertActive();
         $bag = request()->attributes;
         $k = 'qm.' . DB::connection('tenant')->getDatabaseName() . '.' . $key;
         if (!$bag->has($k)) $bag->set($k, $fn());

@@ -90,7 +90,7 @@ const API = {
 // so these stay synchronous for the rest of the app.
 function wGetToken() { return window.WStore ? WStore.getToken() : localStorage.getItem('w_token'); }
 function wSetToken(token) { if (window.WStore) WStore.setSession(token, WStore.getUser()); else localStorage.setItem('w_token', token); }
-function wClearToken() { localStorage.removeItem('w_is_admin'); localStorage.removeItem('w_ob_label'); W_OB_LABEL = 'Wachbuch'; if (window.WStore) WStore.clear(); else { localStorage.removeItem('w_token'); localStorage.removeItem('w_user'); } }
+function wClearToken() { window.WQm?.reset(); window.CxQmLive?.stop(); localStorage.removeItem('w_is_admin'); localStorage.removeItem('w_ob_label'); W_OB_LABEL = 'Wachbuch'; if (window.WStore) WStore.clear(); else { localStorage.removeItem('w_token'); localStorage.removeItem('w_user'); } }
 function wAuthHeaders() {
     const h = { 'Accept': 'application/json' };
     const t = wGetToken();
@@ -152,7 +152,7 @@ async function wBootstrap() {
     // backend rollout could never strand a fielded device.
     if (localStorage.getItem('w_must_change_pw') === '1') wForcePasswordChange();
     initNavigation();
-    setTimeout(() => { if (window.WQm) { WQm.konfig(wQmCfg()); WQm.flush(); } }, 4000);
+    setTimeout(async () => { if (window.WQm) { await WQm.konfig(wQmCfg()); WQm.flush(); } }, 4000);
     switchTab('feed');
     window.__wBooted = true;   // boot watchdog in index.php/index.html
     // Voice calls: WS signaling + pending-invite check (no-op without WCall).
@@ -796,7 +796,7 @@ function renderDienst(view, fokusId) {
 }
 async function wUpdateDienstBadge() {
     if (!window.WQm) return;
-    WQm.konfig(wQmCfg());
+    await WQm.konfig(wQmCfg());
     const n = await WQm.offeneDa();
     const tab = document.querySelector('.nav-tab[data-tab="dienst"]');
     if (!tab) return;
@@ -1192,9 +1192,9 @@ async function zeitClockOut() {
     const btn = event && event.target ? event.target.closest('.zeit-btn') : null;
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Standort wird geprüft...'; }
     const loc = await getGeo();
-    const result = await apiPost(API.zeit + '/clock-out', { geo: loc ? loc.geo : null, geo_accuracy: loc ? loc.accuracy : null, uebergabe: localStorage.getItem('cx_qm_uebergabe') || null });
+    const result = await apiPost(API.zeit + '/clock-out', { geo: loc ? loc.geo : null, geo_accuracy: loc ? loc.accuracy : null, uebergabe: window.WQm?.hinweis() || null });
     if (result && result.success) {
-        localStorage.removeItem('cx_qm_uebergabe');
+        window.WQm?.hinweis('');
         clearInterval(zeitTimer);
         showToast('Schicht beendet — ' + result.worked_hours + 'h gearbeitet');
         renderZeit();
@@ -1323,9 +1323,9 @@ async function zeitExtendFinish() {
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Standort wird geprüft...';
     const loc = await getGeo();
-    const result = await apiPost(API.zeit + '/clock-out', { geo: loc ? loc.geo : null, geo_accuracy: loc ? loc.accuracy : null, uebergabe: localStorage.getItem('cx_qm_uebergabe') || null });
+    const result = await apiPost(API.zeit + '/clock-out', { geo: loc ? loc.geo : null, geo_accuracy: loc ? loc.accuracy : null, uebergabe: window.WQm?.hinweis() || null });
     if (result && result.success) {
-        localStorage.removeItem('cx_qm_uebergabe');
+        window.WQm?.hinweis('');
         clearInterval(zeitTimer);
         zeitCloseExtendSheet();
         showToast('Schicht beendet — ' + result.worked_hours + 'h gearbeitet');
