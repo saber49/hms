@@ -800,8 +800,6 @@ function maGroupByObjekt() {
 
 function maBuildObjektBlock(g, blockId) {
     const entries = g.entries;
-    const schichtzeit = entries.reduce((s, e) => s + maSollGrossStd(e), 0);
-    const sollTotal = entries.reduce((s, e) => s + maSollStd(e), 0);
     const istTotal = entries.reduce((s, e) => s + (maIstStd(e) || 0), 0);
     const maIst = entries.reduce((s, e) => s + (maIstStd(e._ma) || 0), 0);
     const abr = entries.reduce((s, e) => s + maKundeAbrStd(e), 0);
@@ -827,8 +825,7 @@ function maBuildObjektBlock(g, blockId) {
             <div class="ma-worker-std-display">
                 <div class="ma-worker-std-label">Kunde</div>
                 <div class="ma-worker-std-value"><span class="ma-worker-std-text">${istTotal.toFixed(2)}</span><span class="ma-worker-std-value-suffix">h</span></div>
-                <div class="ma-worker-std-sub" title="Schichtzeit = geplante Von–Bis-Zeit ohne Pausenabzug · Soll netto = geplante Stunden nach Pause">Schichtzeit ${maFmtHrs(schichtzeit)} h · Soll netto ${maFmtHrs(sollTotal)} h</div>
-                <div class="ma-worker-std-sub" title="MA-Ist = Zeiten der Mitarbeiter · Abr. = Netto-Stunden für den Kunden">MA-Ist ${maFmtHrs(maIst)} h · Abr. ${maFmtHrs(abr)} h</div>
+                <div class="ma-worker-std-sub" title="MA-Ist = erfasste Zeiten der Mitarbeiter (Kosten) · Abr. = Netto-Stunden für den Kunden (Umsatz) · Klammer = Differenz Abr. − MA-Ist">MA-Ist ${maFmtHrs(maIst)} h · Abr. ${maFmtHrs(abr)} h <span style="font-weight:700;color:${(abr - maIst) >= 0 ? '#15803d' : '#dc2626'}">(${(abr - maIst) >= 0 ? '+' : '−'}${maFmtHrs(Math.abs(abr - maIst))})</span></div>
             </div>
             <div class="ma-worker-actions"></div>
         </div>
@@ -846,6 +843,10 @@ function maBuildWorkerBlock(worker, isNu, blockId) {
     const schichtzeit = worker.entries.reduce((s, e) => s + maSollGrossStd(e), 0);
     const sollTotal = worker.entries.reduce((s, e) => s + maSollStd(e), 0);
     const istTotal = worker.entries.reduce((s, e) => s + (maIstStd(e) || 0), 0);
+    // Kunde mode margin pair: employee-recorded hours (cost) vs customer-billed
+    // net hours (revenue). Hoisted so the header template stays readable.
+    const kMaIst = worker.entries.reduce((s, e) => s + (maIstStd(e._ma) || 0), 0);
+    const kAbr = worker.entries.reduce((s, e) => s + maKundeAbrStd(e), 0);
 
     // Abwesenheiten (Anträge & Urlaub) — internal workers only.
     const abwList = (!isNu && (worker.abw || _maAbw[worker.dienst_nr])) || [];
@@ -903,8 +904,7 @@ function maBuildWorkerBlock(worker, isNu, blockId) {
                 <div class="ma-worker-std-label">${kunde ? 'Kunde' : 'Ist'}</div>
                 <div class="ma-worker-std-value"><span class="ma-worker-std-text">${istTotal.toFixed(2)}</span><span class="ma-worker-std-value-suffix">h</span></div>
                 ${kunde
-                    ? `<div class="ma-worker-std-sub" title="Schichtzeit = geplante Von–Bis-Zeit ohne Pausenabzug · Soll netto = geplante Stunden nach Pause">Schichtzeit ${maFmtHrs(schichtzeit)} h · Soll netto ${maFmtHrs(sollTotal)} h</div>
-                       <div class="ma-worker-std-sub" title="MA-Ist = Zeiten des Mitarbeiters · Abr. = Netto-Stunden für den Kunden">MA-Ist ${maFmtHrs(worker.entries.reduce((s, e) => s + (maIstStd(e._ma) || 0), 0))} h · Abr. ${maFmtHrs(worker.entries.reduce((s, e) => s + maKundeAbrStd(e), 0))} h</div>`
+                    ? `<div class="ma-worker-std-sub" title="MA-Ist = erfasste Zeiten des Mitarbeiters (Kosten) · Abr. = Netto-Stunden für den Kunden (Umsatz) · Klammer = Differenz Abr. − MA-Ist">MA-Ist ${maFmtHrs(kMaIst)} h · Abr. ${maFmtHrs(kAbr)} h <span style="font-weight:700;color:${(kAbr - kMaIst) >= 0 ? '#15803d' : '#dc2626'}">(${(kAbr - kMaIst) >= 0 ? '+' : '−'}${maFmtHrs(Math.abs(kAbr - kMaIst))})</span></div>`
                     : `<div class="ma-worker-std-sub" title="Schichtzeit = geplante Von–Bis-Zeit ohne Pausenabzug · Soll netto = geplante Stunden nach Pause">Schichtzeit ${maFmtHrs(schichtzeit)} h · Soll netto ${maFmtHrs(sollTotal)} h</div>
                        <div class="ma-worker-std-sub" title="Abrechnung = Ist + bezahlte Abwesenheiten (Urlaub/Krank/Feiertag), ohne Erfassung Plan-Stunden">Abr. ${maFmtHrs(totalStd + abwStd)} h${abwStd > 0 ? ` · davon Abw. ${maFmtHrs(abwStd)} h` : ''}</div>`}
             </div>
