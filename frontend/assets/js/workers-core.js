@@ -274,7 +274,6 @@ async function renderWorkers() {
 
     const html = `
         ${wkBentoHtml(_wkState.stats)}
-        ${wkWarningBannerHtml(_wkState.stats)}
         ${wkToolbarHtml()}
         <div class="wk-grid" id="wkGrid"></div>
         <div id="wkPager" class="be-pager"></div>
@@ -366,27 +365,6 @@ function wkBentoHtml(s) {
                 <div class="wk-kpi-value">${s.avg_urlaub_usage_pct !== null && s.avg_urlaub_usage_pct !== undefined ? Math.round(s.avg_urlaub_usage_pct) + ' %' : '–'}</div>
                 <div class="wk-kpi-sub">Auslastung dieses Jahr</div>
             </div>
-        </div>
-    `;
-}
-
-function wkWarningBannerHtml(s) {
-    if (!s) return '';
-    const expired = s.docs_expired || 0;
-    const expiring = s.docs_expiring || 0;
-    if (expired === 0 && expiring === 0) return '';
-
-    const cls = expired > 0 ? 'danger' : '';
-    const icon = expired > 0 ? 'warning' : 'hourglass_top';
-    const text = expired > 0
-        ? `<strong>${expired}</strong> Dokument${expired === 1 ? '' : 'e'} abgelaufen${expiring ? ` · <strong>${expiring}</strong> laufen demnächst ab` : ''}`
-        : `<strong>${expiring}</strong> Dokument${expiring === 1 ? '' : 'e'} laufen in den nächsten 60 Tagen ab`;
-
-    return `
-        <div class="wk-warn-banner ${cls}" onclick="wkOpenExpiringDocs()">
-            ${wkIcon(icon)}
-            <div class="wk-warn-banner-text">${text}</div>
-            <md-text-button class="wk-warn-banner-action">Ansehen ${wkIcon('arrow_forward', 'font-size:14px')}</md-text-button>
         </div>
     `;
 }

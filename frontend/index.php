@@ -189,7 +189,7 @@ header('Expires: 0');
     <link rel="stylesheet" href="assets/css/lager.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/subcontractors.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/price_history.css?v=20261117md3l">
-    <link rel="stylesheet" href="assets/css/workers.css?v=20261129applink1">
+    <link rel="stylesheet" href="assets/css/workers.css?v=20261130warnbar1">
     <link rel="stylesheet" href="assets/css/absences.css?v=20261129abtoggle3">
     <link rel="stylesheet" href="assets/css/notifications.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/tasks.css?v=20261129scrim1">

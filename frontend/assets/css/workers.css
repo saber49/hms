@@ -67,16 +67,7 @@
     --wk-danger: var(--md-sys-color-error);   /* red-400 */
     --wk-danger-soft: color-mix(in srgb, var(--md-sys-color-error) 16%, transparent);
 }
-/* Dark mode — hardcoded light hexes in banner + checklist rows */
-[data-theme="dark"] .wk-warn-banner {
-    border-color: color-mix(in srgb, var(--md-ext-color-warning) 35%, transparent);
-    color: var(--md-ext-color-warning-container);
-}
-[data-theme="dark"] .wk-warn-banner.danger {
-    border-color: color-mix(in srgb, var(--md-sys-color-error) 35%, transparent);
-    border-left-color: var(--wk-danger);
-    color: var(--md-sys-color-error-container);
-}
+/* Dark mode — hardcoded light hexes in checklist rows */
 [data-theme="dark"] .wk-cl-item.expiring { background: color-mix(in srgb, var(--md-ext-color-warning) 8%, transparent); }
 [data-theme="dark"] .wk-cl-item.expired { background: color-mix(in srgb, var(--md-sys-color-error) 8%, transparent); }
 [data-theme="dark"] .wk-cl-expiring { border-color: color-mix(in srgb, var(--md-ext-color-warning) 35%, transparent); }
@@ -172,52 +163,6 @@
 .wk-kpi-ok .wk-kpi-icon { background: var(--wk-ok-soft);    color: var(--wk-ok); }
 .wk-kpi-teal .wk-kpi-icon { background: var(--wk-teal-soft);  color: var(--wk-teal); }
 /* ===== 3. Warning Banner ===== */
-.wk-warn-banner {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
-    background: var(--wk-warn-soft);
-    border: 1px solid var(--md-ext-color-warning-container);
-    border-left: 4px solid var(--wk-warn);
-    border-radius: var(--md-sys-shape-corner-medium);
-    margin-bottom: 14px;
-    font-size: var(--md-sys-typescale-body-medium-size);
-    color: var(--md-ext-color-on-warning-container);
-    cursor: pointer;
-    transition: box-shadow .15s ease;
-}
-.wk-warn-banner:hover { box-shadow: 0 4px 12px color-mix(in srgb, var(--md-ext-color-warning) 15%, transparent); }
-.wk-warn-banner.danger {
-    background: var(--wk-danger-soft);
-    border-color: var(--md-sys-color-error-container);
-    border-left-color: var(--wk-danger);
-    color: var(--md-sys-color-on-error-container);
-}
-.wk-warn-banner > i {
-    font-size: 1.2rem;
-    color: var(--wk-warn);
-    flex-shrink: 0;
-}
-.wk-warn-banner.danger > i { color: var(--wk-danger); }
-.wk-warn-banner-text { flex: 1; min-width: 0; }
-.wk-warn-banner-text strong { font-weight: 700; }
-.wk-warn-banner-action {
-    background: var(--white);
-    border: 1px solid var(--wk-border);
-    color: var(--wk-text);
-    padding: 6px 12px;
-    border-radius: var(--md-sys-shape-corner-small);
-    font-size: var(--md-sys-typescale-body-small-size);
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: border-color .15s ease, color .15s ease;
-}
-.wk-warn-banner-action:hover {
-    border-color: var(--wk-accent);
-    color: var(--wk-accent);
-}
 /* ===== 4. Toolbar ===== */
 .wk-toolbar {
     margin-bottom: 12px;
@@ -1554,7 +1499,6 @@ md-outlined-select.wk-extra-filter {
 .wk-toolbar md-chip-set { min-width: 0; flex-wrap: nowrap; }
 /* ---------- Material Symbols in existing wk shells ---------- */
 .wk-kpi-icon .material-symbols-outlined { font-size: 18px; }
-.wk-warn-banner > .material-symbols-outlined { font-size: 20px; flex-shrink: 0; }
 .wk-card-menu .material-symbols-outlined { font-size: 18px; }
 .wk-card-dropdown button .material-symbols-outlined { font-size: 15px; vertical-align: -3px; }
 .wk-card-badge .material-symbols-outlined,

@@ -632,7 +632,7 @@ const PAGE_MODULE_SCRIPTS = {
     // order exactly (same pattern as controlling-*), so cross-references
     // resolve identically to the former single file.
     workers: [
-        'assets/js/workers-core.js?v=20261129applink1',
+        'assets/js/workers-core.js?v=20261130warnbar1',
         'assets/js/workers-profile.js?v=20261129split1',
         'assets/js/workers-docs.js?v=20261129sweep1',
         'assets/js/workers-absences.js?v=20261129sweep1',
