@@ -171,26 +171,19 @@
     border: 1px solid var(--wk-border);
     border-radius: var(--md-sys-shape-corner-medium);
 }
-/* Toolbar layout — 3 named zones, re-arranged per screen. Breakpoints
-   include the sidebar (260px desktop, 200px at 641–1024px, none ≤640px).
-   (No container queries: their layout containment would re-anchor the
-   md-select menus.)
-   ≥1760px  one row      [search][status + selects][actions]
-   916+     two rows     [search            ][actions]
-                         [status][select][select    ]
-   ≤915px   stacked      search / status / 2 selects / actions          */
+/* Toolbar layout — ONE row whenever the content width allows it.
+   flex-wrap is the graceful fallback instead of a forced second row:
+   compressed minimums (search 150px, selects 118px each) keep everything
+   on one line down to roughly a 1350px viewport incl. the 260px sidebar;
+   only genuinely narrow screens wrap, and ≤915px stacks for mobile.   */
 .wk-tb {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-        "search  actions"
-        "filters filters";
-    gap: 10px 12px;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    gap: 10px 12px;
 }
-.wk-tb > .wk-tb-search { grid-area: search; max-width: 520px; }
+.wk-tb > .wk-tb-search { flex: 1 1 180px; min-width: 150px; max-width: 340px; }
 .wk-tb-filters {
-    grid-area: filters;
     display: flex;
     align-items: center;
     gap: 10px 12px;
@@ -198,51 +191,41 @@
 }
 .wk-tb-status { flex: none; }
 .wk-tb-selects {
-    flex: 1 1 auto;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(230px, 260px));
+    display: flex;
     gap: 10px;
     min-width: 0;
 }
+.wk-tb-selects > md-outlined-select.wk-extra-filter { flex: 0 1 190px; min-width: 118px; width: auto; }
 .wk-tb-actions {
-    grid-area: actions;
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
+    margin-inline-start: auto;
+    flex: none;
 }
 .wk-tb-btn { white-space: nowrap; }
-@media (min-width: 1760px) {
-.wk-tb {
-        grid-template-columns: minmax(220px, 340px) minmax(0, 1fr) auto;
-        grid-template-areas: "search filters actions";
-    }
-.wk-tb-selects { grid-template-columns: repeat(2, minmax(230px, 250px)); }
-}
 
 @media (max-width: 915px) {
-.wk-tb > .wk-tb-search { max-width: none; }
-.wk-tb {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-areas:
-            "search"
-            "filters"
-            "actions";
-    }
-.wk-tb-filters { flex-direction: column; align-items: stretch; }
-.wk-tb-status { overflow-x: auto; scrollbar-width: none; }
+.wk-tb { flex-direction: column; align-items: stretch; }
+.wk-tb > .wk-tb-search { max-width: none; width: 100%; flex: none; }
+.wk-tb-filters { flex-direction: column; align-items: stretch; width: 100%; }
+.wk-tb-status { overflow-x: auto; scrollbar-width: none; align-self: flex-start; }
 .wk-tb-status::-webkit-scrollbar { display: none; }
-.wk-tb-selects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wk-tb-selects { width: 100%; }
+.wk-tb-selects > md-outlined-select.wk-extra-filter { flex: 1 1 0; min-width: 0; width: 100%; }
 .wk-tb-actions {
+        margin-inline-start: 0;
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
     }
 .wk-tb-primary { grid-column: 1 / -1; order: -1; }
 .wk-tb-btn { width: 100%; }
 }
 
 @media (max-width: 560px) {
-.wk-tb-selects { grid-template-columns: minmax(0, 1fr); }
+.wk-tb-selects { flex-direction: column; }
 }
 
 .wk-search {
