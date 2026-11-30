@@ -840,8 +840,6 @@ function maBuildWorkerBlock(worker, isNu, blockId) {
         || worker.dienst_nr || worker.personal_nr || ('NU-' + worker.nu_worker_id);
     const initials = wpWorkerInitials(worker.vorname, worker.name);
     const totalStd = maCalcWorkerTotal(worker.entries);
-    const schichtzeit = worker.entries.reduce((s, e) => s + maSollGrossStd(e), 0);
-    const sollTotal = worker.entries.reduce((s, e) => s + maSollStd(e), 0);
     const istTotal = worker.entries.reduce((s, e) => s + (maIstStd(e) || 0), 0);
     // Kunde mode margin pair: employee-recorded hours (cost) vs customer-billed
     // net hours (revenue). Only projected Kunde entries carry _ma — in MA mode
@@ -906,8 +904,7 @@ function maBuildWorkerBlock(worker, isNu, blockId) {
                 <div class="ma-worker-std-value"><span class="ma-worker-std-text">${istTotal.toFixed(2)}</span><span class="ma-worker-std-value-suffix">h</span></div>
                 ${kunde
                     ? `<div class="ma-worker-std-sub" title="MA-Ist = erfasste Zeiten des Mitarbeiters (Kosten) · Abr. = Netto-Stunden für den Kunden (Umsatz) · Klammer = Differenz Abr. − MA-Ist">MA-Ist ${maFmtHrs(kMaIst)} h · Abr. ${maFmtHrs(kAbr)} h <span style="font-weight:700;color:${(kAbr - kMaIst) >= 0 ? '#15803d' : '#dc2626'}">(${(kAbr - kMaIst) >= 0 ? '+' : '−'}${maFmtHrs(Math.abs(kAbr - kMaIst))})</span></div>`
-                    : `<div class="ma-worker-std-sub" title="Schichtzeit = geplante Von–Bis-Zeit ohne Pausenabzug · Soll netto = geplante Stunden nach Pause">Schichtzeit ${maFmtHrs(schichtzeit)} h · Soll netto ${maFmtHrs(sollTotal)} h</div>
-                       <div class="ma-worker-std-sub" title="Abrechnung = Ist + bezahlte Abwesenheiten (Urlaub/Krank/Feiertag), ohne Erfassung Plan-Stunden">Abr. ${maFmtHrs(totalStd + abwStd)} h${abwStd > 0 ? ` · davon Abw. ${maFmtHrs(abwStd)} h` : ''}</div>`}
+                    : `<div class="ma-worker-std-sub" title="Abrechnung = Ist + bezahlte Abwesenheiten (Urlaub/Krank/Feiertag), ohne Erfassung Plan-Stunden">Abr. ${maFmtHrs(totalStd + abwStd)} h${abwStd > 0 ? ` · davon Abw. ${maFmtHrs(abwStd)} h` : ''}</div>`}
             </div>
             <div class="ma-worker-actions">${actions}</div>
         </div>
