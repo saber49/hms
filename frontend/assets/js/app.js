@@ -608,7 +608,7 @@ const PAGE_MODULE_SCRIPTS = {
     interessenten: ['assets/js/crm.js?v=20261129sweep1'],
     customers: ['assets/js/customers.js?v=20261129custdlg1'],
     objects: ['assets/js/objects.js?v=20261129objdlg1'],
-    subcontractors: ['assets/js/subcontractors.js?v=20261129sweep1'],
+    subcontractors: ['assets/js/subcontractors.js?v=20261129applink1'],
     price_history: ['assets/js/price_history.js?v=20261129phdlg1'],
     lager: ['assets/js/lager.js?v=20261129sweep1'],
     orders: ['assets/js/orders.js?v=20261129sweep1'],
@@ -632,7 +632,7 @@ const PAGE_MODULE_SCRIPTS = {
     // order exactly (same pattern as controlling-*), so cross-references
     // resolve identically to the former single file.
     workers: [
-        'assets/js/workers-core.js?v=20261129sweep1',
+        'assets/js/workers-core.js?v=20261129applink1',
         'assets/js/workers-profile.js?v=20261129split1',
         'assets/js/workers-docs.js?v=20261129sweep1',
         'assets/js/workers-absences.js?v=20261129sweep1',
@@ -3397,34 +3397,24 @@ function escapeHtml(text) {
 // ============================================
 // PORTAL LINK GENERATOR
 // ============================================
-function togglePortalLink(type) {
+function togglePortalLink() {
     const slug = (typeof CURRENT_TENANT !== 'undefined' && CURRENT_TENANT.slug) ? CURRENT_TENANT.slug : '';
     if (!slug) { showToast('Kein Firmen-Slug vorhanden', 'error'); return; }
 
-    const base = window.location.origin;
-    const barId = type === 'nu' ? 'nuPortalLinkBar' : 'workerPortalLinkBar';
-    const urlId = type === 'nu' ? 'nuPortalLinkUrl' : 'workerPortalLinkUrl';
-    const link = type === 'nu'
-        ? base + '/' + slug + '/nu_login.php'
-        : base + '/' + slug + '/worker/login.php';
-
-    const bar = document.getElementById(barId);
-    const urlEl = document.getElementById(urlId);
+    const link = window.location.origin + '/' + slug + '/nu_login.php';
+    const bar = document.getElementById('nuPortalLinkBar');
+    const urlEl = document.getElementById('nuPortalLinkUrl');
     if (bar && urlEl) {
         urlEl.textContent = link;
         bar.style.display = bar.style.display === 'none' ? 'block' : 'none';
     }
 }
 
-function copyPortalLink(type) {
+function copyPortalLink() {
     const slug = (typeof CURRENT_TENANT !== 'undefined' && CURRENT_TENANT.slug) ? CURRENT_TENANT.slug : '';
     if (!slug) return;
 
-    const base = window.location.origin;
-    const barId = type === 'nu' ? 'nuPortalLinkBar' : 'workerPortalLinkBar';
-    const link = type === 'nu'
-        ? base + '/' + slug + '/nu_login.php'
-        : base + '/' + slug + '/worker/login.php';
+    const link = window.location.origin + '/' + slug + '/nu_login.php';
 
     navigator.clipboard.writeText(link).then(() => {
         showToast('Link kopiert!', 'success');
@@ -3439,7 +3429,7 @@ function copyPortalLink(type) {
     });
 
     // Hide the bar
-    const bar = document.getElementById(barId);
+    const bar = document.getElementById('nuPortalLinkBar');
     if (bar) bar.style.display = 'none';
 }
 

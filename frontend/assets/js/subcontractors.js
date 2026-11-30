@@ -149,7 +149,7 @@ async function renderSubcontractors() {
                 </md-chip-set>
             </div>
             <div class="data-toolbar-right">
-                <md-outlined-button onclick="togglePortalLink('nu')">
+                <md-outlined-button onclick="togglePortalLink()">
                     <md-icon slot="icon">link</md-icon>Portal-Link
                 </md-outlined-button>
                 <md-filled-button onclick="openSubModal()" style="--md-filled-button-container-color:var(--nu-accent);--md-filled-button-label-text-color:#fff">
@@ -167,7 +167,7 @@ async function renderSubcontractors() {
                         <div id="nuPortalLinkUrl" class="nu-portal-link-url"></div>
                     </div>
                 </div>
-                <md-filled-tonal-button onclick="copyPortalLink('nu')">
+                <md-filled-tonal-button onclick="copyPortalLink()">
                     <md-icon slot="icon">content_copy</md-icon>Kopieren
                 </md-filled-tonal-button>
             </div>

@@ -3,7 +3,7 @@
    Provides:
      - Stats Bento (5 KPIs)
      - Warning banner (expired/expiring docs alert)
-     - Toolbar (search + filter pills + Beschäftigung/Bereich filter + App-Link + CSV)
+     - Toolbar (search + filter pills + Beschäftigung/Bereich filter + CSV)
      - Cards grid with mini-badges (compliance hints)
      - Profile view (sidebar + 5 tabs incl. Compliance)
      - Modal Create/Edit with 5 tabs
@@ -275,14 +275,13 @@ async function renderWorkers() {
     const html = `
         ${wkBentoHtml(_wkState.stats)}
         ${wkWarningBannerHtml(_wkState.stats)}
-        ${wkAppLinkBarHtml()}
         ${wkToolbarHtml()}
         <div class="wk-grid" id="wkGrid"></div>
         <div id="wkPager" class="be-pager"></div>
     `;
     if (soft && document.getElementById('wkGrid')) {
-        // Toolbar keeps its listeners + typed search; the link bar its open state.
-        hmsMorph(content, html, { keep: el => el.id === 'wkGrid' || el.id === 'workerPortalLinkBar' || el.classList.contains('wk-toolbar') });
+        // Toolbar keeps its listeners + typed search.
+        hmsMorph(content, html, { keep: el => el.id === 'wkGrid' || el.classList.contains('wk-toolbar') });
     } else {
         content.innerHTML = html;
         wkBindToolbar();
@@ -392,23 +391,6 @@ function wkWarningBannerHtml(s) {
     `;
 }
 
-function wkAppLinkBarHtml() {
-    return `
-        <div id="workerPortalLinkBar" style="display:none">
-            <div class="wk-app-link-bar">
-                <div class="wk-app-link-info">
-                    ${wkIcon('smartphone', 'color:var(--wk-accent);font-size:1.15rem;flex-shrink:0')}
-                    <div style="min-width:0">
-                        <div class="wk-app-link-label">Mitarbeiter-App Link</div>
-                        <div id="workerPortalLinkUrl" class="wk-app-link-url"></div>
-                    </div>
-                </div>
-                <md-filled-tonal-button onclick="copyPortalLink('worker')"><md-icon slot="icon">content_copy</md-icon>Kopieren</md-filled-tonal-button>
-            </div>
-        </div>
-    `;
-}
-
 function wkToolbarHtml() {
     const f = _wkState;
     const bereiche = [...new Set(_wkState.workers.flatMap(w =>
@@ -445,7 +427,6 @@ function wkToolbarHtml() {
                     </div>
                 </div>
                 <div class="wk-tb-actions">
-                    <md-outlined-button class="wk-tb-btn" onclick="togglePortalLink('worker')" title="Mitarbeiter-App Link"><md-icon slot="icon">smartphone</md-icon>App-Link</md-outlined-button>
                     ${(typeof hasPermission !== 'function' || hasPermission('stammdaten.mitarbeiter.sensitive')) ? `<md-outlined-button class="wk-tb-btn" onclick="wkExportCsv()" title="CSV exportieren"><md-icon slot="icon">download</md-icon>CSV</md-outlined-button>` : ''}
                     <md-filled-button class="wk-tb-btn wk-tb-primary" onclick="openWorkerModal()" style="--md-filled-button-container-color:var(--wk-accent)"><md-icon slot="icon">add</md-icon>Mitarbeiter anlegen</md-filled-button>
                 </div>

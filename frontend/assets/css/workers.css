@@ -405,46 +405,6 @@
     white-space: nowrap;
 }
 .wk-btn-create:hover { background: var(--wk-accent-hover); border-color: var(--wk-accent-hover); }
-/* App-Link bar */
-.wk-app-link-bar {
-    background: var(--wk-bg-soft);
-    border: 1px solid var(--wk-accent-line);
-    border-left: 3px solid var(--wk-accent);
-    border-radius: var(--md-sys-shape-corner-medium);
-    padding: 12px 16px;
-    margin-bottom: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-.wk-app-link-info {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    flex: 1;
-}
-.wk-app-link-info > i {
-    color: var(--wk-accent);
-    font-size: 1.15rem;
-    flex-shrink: 0;
-}
-.wk-app-link-label {
-    font-size: var(--md-sys-typescale-label-small-size);
-    color: var(--wk-text-muted);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-.wk-app-link-url {
-    font-size: var(--md-sys-typescale-body-medium-size);
-    color: var(--wk-text);
-    font-family: ui-monospace, 'SF Mono', monospace;
-    word-break: break-all;
-    margin-top: 2px;
-}
 /* ===== 5. Cards Grid ===== */
 .wk-grid {
     display: grid;
