@@ -184,7 +184,7 @@ header('Expires: 0');
     <link rel="stylesheet" href="assets/css/style.css?v=20261129scrim1">
     <link rel="stylesheet" href="assets/css/customers.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/interessenten.css?v=20261117md3l">
-    <link rel="stylesheet" href="assets/css/qm.css?v=20261130wbcontrast1">
+    <link rel="stylesheet" href="assets/css/qm.css?v=20261130wbcontrast2">
     <link rel="stylesheet" href="assets/css/einstellungen.css?v=20261118qmfix1">
     <link rel="stylesheet" href="assets/css/lager.css?v=20261117md3l">
     <link rel="stylesheet" href="assets/css/subcontractors.css?v=20261117md3l">
