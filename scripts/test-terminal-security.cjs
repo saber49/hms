@@ -65,6 +65,68 @@ test('a hostile worker name cannot execute as JavaScript', () => {
     }
 });
 
+test('one guard with two assignments has one card while same-name guards stay separate', () => {
+    const { context, box } = loadTerminal();
+    vm.runInContext(`
+        T.status = { geplant: [
+            { dienst_nr: 'W1', name: 'Same Name', einsatz_id: 'old', plan_von: '17:00', plan_bis: '05:00', status: 'aktiv' },
+            { dienst_nr: 'W1', name: 'Same Name', einsatz_id: 'next', plan_von: '17:00', plan_bis: '05:00' },
+            { dienst_nr: 'W2', name: 'Same Name', einsatz_id: 'other', plan_von: '08:00', plan_bis: '16:00' }
+        ] };
+        tWerBistDu();
+    `, context);
+    assert.equal([...box.innerHTML.matchAll(/data-t-idx=/g)].length, 2);
+    assert.match(box.innerHTML, /2 Schichten/);
+    assert.equal(vm.runInContext('T.status.geplant.length', context), 3, 'assignments are not removed');
+    assert.equal(vm.runInContext('tGeplantePersonen()[0].einsatz_id', context), 'old');
+});
+
+test('grouped card click keeps the correct guard identity for PIN authentication', () => {
+    const { context, buttons } = loadTerminal();
+    const handlers = [];
+    for (let i = 0; i < 2; i++) buttons.push({
+        dataset: { tIdx: String(i) }, addEventListener: (_, fn) => { handlers[i] = fn; },
+    });
+    vm.runInContext(`
+        tPinDialog = (dn, name) => { window.selected = [dn, name]; };
+        T.status = { geplant: [
+            { dienst_nr: 'W1', name: 'First' }, { dienst_nr: 'W1', name: 'First' },
+            { dienst_nr: 'W2', name: 'Second' }
+        ] };
+        tWerBistDu();
+    `, context);
+    handlers[1]();
+    assert.equal(JSON.stringify(context.window.selected), JSON.stringify(['W2', 'Second']));
+});
+
+test('an active or paused assignment beats a finished shift in the guard view', async () => {
+    for (const status of ['aktiv', 'pause']) {
+        const { context, box } = loadTerminal();
+        context.WQm = { mount: (_, options) => { context.mountedView = options.view; } };
+        vm.runInContext(`
+            T.status = { wachperson: { dienst_nr: 'W1' }, geplant: [
+                { dienst_nr: 'W1', status: 'beendet' }, { dienst_nr: 'W1', status: ${JSON.stringify(status)} }
+            ] };
+        `, context);
+        await context.tDienst();
+        assert.match(box.innerHTML, /Check-out/);
+        assert.equal(context.mountedView, 'wachbuch');
+    }
+});
+
+test('an unstarted assignment remains available after a prior finished shift', async () => {
+    const { context, box } = loadTerminal();
+    context.WQm = { mount() {} };
+    vm.runInContext(`
+        T.status = { wachperson: { dienst_nr: 'W1' }, geplant: [
+            { dienst_nr: 'W1', status: 'beendet' }, { dienst_nr: 'W1', status: null }
+        ] };
+    `, context);
+    await context.tDienst();
+    assert.match(box.innerHTML, /Check-in/);
+    assert.doesNotMatch(box.innerHTML, /Dienst beendet/);
+});
+
 function exportContext(response) {
     const { context } = loadTerminal();
     const links = [], errors = [], timers = [], revoked = [];

@@ -95,13 +95,30 @@ async function tStart() {
     return r.data.wachperson ? tDienst() : tWerBistDu();
 }
 
+function tGeplantePersonen() {
+    const personen = new Map();
+    for (const schicht of T.status?.geplant || []) {
+        const dn = String(schicht.dienst_nr ?? '');
+        if (!dn) continue;
+        if (!personen.has(dn)) personen.set(dn, []);
+        personen.get(dn).push(schicht);
+    }
+    return [...personen.values()].map(schichten => {
+        // Keep all assignments; the active shift takes precedence on the card.
+        const aktuell = schichten.find(p => p.status === 'aktiv' || p.status === 'pause')
+            || schichten.find(p => !p.status) || schichten[0];
+        return { ...aktuell, schichten };
+    });
+}
+
 function tWerBistDu() {
     window.WQm?.reset();
-    const g = T.status.geplant || [];
+    const g = tGeplantePersonen();
     document.getElementById('tMain').innerHTML = `<div class="t-card"><h2>Wer bist du?</h2>
+        <p class="wqm-muted">Wähle deinen Namen und melde dich mit deiner persönlichen PIN an.</p>
         ${T.status.notfallkontakte ? `<details class="wqm-notfall"><summary><i class="fas fa-phone"></i> Notfallkontakte</summary><div>${tEsc(T.status.notfallkontakte).replace(/\n/g, '<br>')}</div></details>` : ''}
         ${g.length ? `<div class="t-people">${g.map((p, i) => `<button class="t-p" data-t-idx="${i}">
-            <i class="fas fa-user"></i><strong>${tEsc(p.name)}</strong><span>${tEsc(p.plan_von)}–${tEsc(p.plan_bis)}${p.status ? ' · ' + (p.status === 'beendet' ? 'beendet' : 'im Dienst') : ''}</span></button>`).join('')}</div>`
+            <i class="fas fa-user"></i><strong>${tEsc(p.name)}</strong><span>${tEsc(p.plan_von)}–${tEsc(p.plan_bis)}${p.status === 'aktiv' ? ' · im Dienst' : p.status === 'pause' ? ' · Pause' : p.status === 'beendet' ? ' · beendet' : ''}${p.schichten.length > 1 ? ' · ' + p.schichten.length + ' Schichten' : ''}</span></button>`).join('')}</div>`
             : '<p class="wqm-muted">Heute ist für dieses Objekt niemand eingeplant.</p>'}</div>`;
     // Names/numbers stay in JS memory and are bound through listeners — never
     // interpolated into handler code (HTML escaping is not JS escaping).
@@ -196,7 +213,7 @@ async function tWachbuchPdf(button) {
     }
 }
 async function tDienst() {
-    const ich = T.status.geplant.find(p => p.dienst_nr === T.status.wachperson.dienst_nr) || {};
+    const ich = tGeplantePersonen().find(p => String(p.dienst_nr) === String(T.status.wachperson.dienst_nr)) || {};
     const imDienst = ich.status === 'aktiv' || ich.status === 'pause';
     const main = document.getElementById('tMain');
     main.innerHTML = `<div class="t-bar">
