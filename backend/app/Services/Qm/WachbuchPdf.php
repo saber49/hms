@@ -39,7 +39,7 @@ class WachbuchPdf
         $users = Qm::userNames();
         $blattInfos = $blaetter->map(fn ($b) => (object) [
             'id' => (int) $b->id,
-            'name' => $b->dienst_nr ? Qm::workerName($b->dienst_nr) : 'Büro',
+            'name' => !empty($b->objektbuch_tag) ? 'Objektwachbuch · Teamleitung' : ($b->dienst_nr ? Qm::workerName($b->dienst_nr) : 'Büro'),
             'plan' => isset($einsaetze[$b->einsatz_id])
                 ? substr((string) $einsaetze[$b->einsatz_id]->ist_start, 0, 5) . '–' . substr((string) $einsaetze[$b->einsatz_id]->ist_ende, 0, 5) : null,
             'geoeffnet_am' => $b->geoeffnet_am, 'geschlossen_am' => $b->geschlossen_am,

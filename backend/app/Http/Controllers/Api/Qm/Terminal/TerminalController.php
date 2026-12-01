@@ -46,7 +46,9 @@ class TerminalController extends Controller
         $s = $request->attributes->get('qm_sitzung');
         $obj = Qm::t('objekte')->where('obj_id', $t->obj_id)->first(['obj_id', 'objektname', 'adresse', 'plz', 'stadt']);
         $dn = $request->attributes->get('worker_dienst_nr');
-        $stempel = Qm::t('zeiterfassung')->whereIn('einsatz_id', TerminalService::heuteGeplant($t->obj_id)->pluck('einsatz_id'))
+        $objektbuch = (bool) $request->attributes->get('qm_objektbuch');
+        $geplant = $objektbuch ? collect() : TerminalService::heuteGeplant($t->obj_id);
+        $stempel = Qm::t('zeiterfassung')->whereIn('einsatz_id', $geplant->pluck('einsatz_id'))
             ->get(['einsatz_id', 'dienst_nr', 'status'])->keyBy(fn ($z) => $z->einsatz_id . '|' . $z->dienst_nr);
         return response()->json([
             'kennung' => $t->kennung,
@@ -55,8 +57,10 @@ class TerminalController extends Controller
             'wachbuch_aktiv' => WachbuchService::aktiv($t->obj_id),
             'notfallkontakte' => WachbuchService::aktiv($t->obj_id) ? trim((string) (Qm::objektEinstellung($t->obj_id)->notfallkontakte ?? '')) : '',
             'sitzung_bis' => $s->laeuft_ab,
-            'wachperson' => $dn ? ['dienst_nr' => $dn, 'name' => Qm::workerName($dn), 'seit' => $s->wachperson_seit] : null,
-            'geplant' => TerminalService::heuteGeplant($t->obj_id)->map(fn ($p) => [
+            'betriebsart' => $t->betriebsart ?? 'schicht',
+            'leitung' => $objektbuch ? ['dienst_nr' => $dn, 'name' => Qm::workerName($dn)] : null,
+            'wachperson' => $dn && !$objektbuch ? ['dienst_nr' => $dn, 'name' => Qm::workerName($dn), 'seit' => $s->wachperson_seit] : null,
+            'geplant' => $geplant->map(fn ($p) => [
                 'dienst_nr' => $p->dienst_nr, 'name' => trim($p->vorname . ' ' . $p->name), 'einsatz_id' => $p->einsatz_id,
                 'plan_von' => substr((string) $p->ist_start, 0, 5), 'plan_bis' => substr((string) $p->ist_ende, 0, 5),
                 'status' => $stempel[$p->einsatz_id . '|' . $p->dienst_nr]->status ?? null,
@@ -67,6 +71,7 @@ class TerminalController extends Controller
     /** POST /api/qm-terminal/wachperson {dienst_nr, pin, neue_pin?} */
     public function anmelden(Request $request)
     {
+        if ($request->attributes->get('qm_objektbuch')) return response()->json(['error' => 'Die Teamleitung wird ausschließlich vom Büro zugewiesen.'], 403);
         $t = $request->attributes->get('qm_terminal');
         $s = $request->attributes->get('qm_sitzung');
         $dn = (string) $request->input('dienst_nr');

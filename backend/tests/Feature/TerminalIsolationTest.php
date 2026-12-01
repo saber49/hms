@@ -6,12 +6,16 @@ use App\Http\Middleware\EnsureTenantBoundary;
 use App\Http\Middleware\QmTerminalAuth;
 use App\Models\Tenant;
 use App\Services\TenantService;
+use App\Services\Qm\TerminalService;
+use App\Http\Controllers\Api\Qm\WorkerApp\WaDienstanweisungController;
 use App\Support\Qm\Qm;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class TerminalIsolationTest extends TestCase
@@ -40,6 +44,8 @@ class TerminalIsolationTest extends TestCase
             $t->string('token');
             $t->text('abilities');
             $t->timestamp('expires_at')->nullable();
+            $t->string('name')->default('');
+            $t->timestamps();
         });
         foreach (['A', 'B'] as $name) {
             $file = tempnam(sys_get_temp_dir(), 'qm-isolation-');
@@ -53,6 +59,14 @@ class TerminalIsolationTest extends TestCase
                 $t->string('obj_id');
                 $t->boolean('aktiv')->default(true);
                 $t->timestamp('gesperrt_seit')->nullable();
+                $t->string('betriebsart')->default('schicht');
+                $t->string('leitung_dienst_nr')->nullable();
+                $t->integer('kontext_version')->default(1);
+                $t->string('kennung')->default('');
+                $t->string('pin_hash')->nullable();
+                $t->integer('fehlversuche')->default(0);
+                $t->timestamp('letzte_anmeldung')->nullable();
+                $t->timestamps();
             });
             $schema->create('qm_terminal_sitzungen', function (Blueprint $t) {
                 $t->id();
@@ -62,6 +76,9 @@ class TerminalIsolationTest extends TestCase
                 $t->timestamp('wachperson_seit')->nullable();
                 $t->timestamp('laeuft_ab');
                 $t->timestamp('ende')->nullable();
+                $t->timestamp('start')->nullable();
+                $t->string('geraet')->nullable();
+                $t->string('ip')->nullable();
             });
             $schema->create('mitarbeiter', function (Blueprint $t) {
                 $t->id();
@@ -99,7 +116,7 @@ class TerminalIsolationTest extends TestCase
         parent::tearDown();
     }
 
-    private function callTerminal(string $token, ?string $worker = 'W1', ?callable $action = null)
+    private function callTerminal(string $token, ?string $worker = 'W1', ?callable $action = null, string $mode = 'wachperson')
     {
         $request = Request::create('/api/qm-terminal/wachbuch', 'GET');
         $request->headers->set('Authorization', 'Bearer ' . $token);
@@ -113,7 +130,129 @@ class TerminalIsolationTest extends TestCase
                     'worker' => $request->attributes->get('worker_dienst_nr'),
                 ]);
             });
-        }, 'wachperson');
+        }, $mode);
+    }
+
+    private function objektbuch(string $name = 'A'): void
+    {
+        TenantService::switchToTenant($this->tenants[$name]);
+        Qm::t('qm_terminals')->update(['betriebsart' => 'objektbuch', 'leitung_dienst_nr' => 'W1', 'kontext_version' => 2]);
+        Qm::t('qm_mitarbeiter_pins')->update(['gesperrt' => true, 'start_pin' => true]);
+        DB::connection('mysql')->table('personal_access_tokens')->where('token', hash('sha256', "token-$name"))
+            ->update(['abilities' => json_encode(['qm-terminal', 'tenant_id' => $this->tenants[$name]->id,
+                'betriebsart' => 'objektbuch', 'kontext_version' => 2])]);
+        TenantService::reset();
+    }
+
+    public function test_objektbuch_auth_uses_only_assigned_active_leader_without_personal_pin_or_schedule(): void
+    {
+        $this->objektbuch();
+        $response = $this->callTerminal('token-A', 'W1', null, 'schreiber');
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(['tenant' => 'A', 'object' => 'O1', 'worker' => 'W1'], $response->getData(true));
+        $this->assertSame(200, $this->callTerminal('token-B')->getStatusCode(), 'Other tenants keep the old guard flow');
+        $this->assertNull(TenantService::current());
+    }
+
+    public function test_objektbuch_credentials_cannot_clock_in_switch_guards_or_forge_a_writer(): void
+    {
+        $this->objektbuch();
+        $this->assertSame(403, $this->callTerminal('token-A')->getStatusCode());
+        $this->assertSame(409, $this->callTerminal('token-A', 'W2', null, 'schreiber')->getStatusCode());
+        $this->assertSame(409, $this->callTerminal('token-A', null, null, 'schreiber')->getStatusCode());
+    }
+
+    public function test_changed_mode_version_and_inactive_leader_invalidate_objektbuch_sessions(): void
+    {
+        $this->objektbuch();
+        TenantService::switchToTenant($this->tenants['A']);
+        Qm::t('qm_terminals')->update(['kontext_version' => 3]);
+        TenantService::reset();
+        $this->assertSame(401, $this->callTerminal('token-A', 'W1', null, 'schreiber')->getStatusCode());
+        $this->objektbuch();
+        TenantService::switchToTenant($this->tenants['A']);
+        Qm::t('mitarbeiter')->update(['aktiv' => false]);
+        TenantService::reset();
+        $this->assertSame(401, $this->callTerminal('token-A', 'W1', null, 'schreiber')->getStatusCode());
+        $this->assertNull(TenantService::current());
+    }
+
+    private function loginEinrichten(): void
+    {
+        $this->objektbuch();
+        TenantService::switchToTenant($this->tenants['A']);
+        (require database_path('migrations/tenant/2026_11_09_100000_qm_01_grundlagen.php'))->up();
+        Qm::t('qm_terminals')->update(['kennung' => 'LEAD-A', 'pin_hash' => Hash::make('345678')]);
+        TenantService::reset();
+    }
+
+    public function test_real_leader_login_issues_scoped_token_and_pin_reset_revokes_it(): void
+    {
+        $this->loginEinrichten();
+        [$login, $error] = TerminalService::login('LEAD-A', '345678', null, null);
+        $this->assertNull($error);
+        $this->assertSame(200, $this->callTerminal($login['token'], 'W1', null, 'schreiber')->getStatusCode());
+        TenantService::switchToTenant($this->tenants['A']);
+        [, $pin] = TerminalService::neuePin('O1', null);
+        TenantService::reset();
+        $this->assertSame(401, $this->callTerminal($login['token'], 'W1', null, 'schreiber')->getStatusCode());
+        [$old, $error] = TerminalService::login('LEAD-A', '345678', null, null);
+        $this->assertNull($old);
+        $this->assertSame(401, $error[1]);
+        [$next, $error] = TerminalService::login('LEAD-A', $pin, null, null);
+        $this->assertNull($error);
+        $this->assertSame(200, $this->callTerminal($next['token'], 'W1', null, 'schreiber')->getStatusCode());
+    }
+
+    public function test_pin_rotated_during_discovery_cannot_issue_a_fresh_valid_session(): void
+    {
+        $this->loginEinrichten();
+        $hasher = Hash::getFacadeRoot();
+        $newHash = $hasher->make('654321');
+        $checks = 0;
+        Hash::shouldReceive('check')->twice()->andReturnUsing(function ($pin, $hash) use ($hasher, $newHash, &$checks) {
+            if (++$checks === 1) {
+                TenantService::switchToTenant($this->tenants['A']);
+                Qm::t('qm_terminals')->update(['pin_hash' => $newHash]);
+            }
+            return $hasher->check($pin, $hash);
+        });
+        [$login, $error] = TerminalService::login('LEAD-A', '345678', null, null);
+        $this->assertNull($login);
+        $this->assertSame(401, $error[1]);
+        TenantService::switchToTenant($this->tenants['A']);
+        $this->assertSame(1, Qm::t('qm_terminal_sitzungen')->count());
+    }
+
+    public function test_leader_can_read_only_assigned_site_instructions_without_a_schedule_and_links_revoke(): void
+    {
+        $this->loginEinrichten();
+        TenantService::switchToTenant($this->tenants['A']);
+        Schema::connection('tenant')->create('objekte', function (Blueprint $t) {
+            $t->string('obj_id');
+            foreach (['objektname', 'adresse', 'plz', 'stadt'] as $field) $t->string($field)->default('');
+        });
+        (require database_path('migrations/tenant/2026_11_09_100200_qm_03_dienstanweisungen.php'))->up();
+        foreach (['O1', 'O2'] as $object) {
+            Qm::t('objekte')->insert(['obj_id' => $object, 'objektname' => $object]);
+            Qm::t('qm_dienstanweisungen')->insert(['obj_id' => $object, 'version' => 1, 'status' => 'freigegeben',
+                'gueltig_ab' => Qm::heute(), 'kurz' => '[]', 'pdf_pfad' => 'da/test.pdf', 'token' => str_repeat($object, 24)]);
+        }
+        TenantService::reset();
+        $controller = new WaDienstanweisungController();
+        $data = $this->callTerminal('token-A', 'W1', fn ($r) => $controller->index($r), 'schreiber')->getData(true);
+        $this->assertSame(['O1'], array_column($data['dienstanweisungen'], 'obj_id'));
+        $link = $this->callTerminal('token-A', 'W1', fn ($r) => $controller->link($r, 1), 'schreiber')->getData(true)['url'];
+        $this->assertStringContainsString('terminal=1', $link);
+        $this->assertStringContainsString('v=2', $link);
+        Storage::fake('local');
+        Storage::disk('local')->put('da/test.pdf', '%PDF-1.7 Test');
+        $request = Request::create($link);
+        app()->instance('request', $request);
+        $this->assertSame(200, $controller->signiert($request, $this->tenants['A']->id, 1, 'W1')->getStatusCode());
+        Qm::t('qm_terminals')->update(['kontext_version' => 3]);
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        $controller->signiert($request, $this->tenants['A']->id, 1, 'W1');
     }
 
     public function test_alternating_tenants_with_colliding_ids_stay_isolated_in_one_process(): void

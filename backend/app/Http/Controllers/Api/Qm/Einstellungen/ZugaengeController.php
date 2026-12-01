@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Qm\Einstellungen;
 use App\Http\Controllers\Api\Qm\Concerns\QmGuards;
 use App\Http\Controllers\Controller;
 use App\Services\Qm\PinService;
+use App\Services\Qm\ObjektbuchService;
 use App\Services\Qm\TerminalService;
 use App\Support\Qm\Qm;
 use App\Support\Qm\QmScope;
@@ -35,8 +36,31 @@ class ZugaengeController extends Controller
                 'id' => (int) $t[$o->obj_id]->id, 'kennung' => $t[$o->obj_id]->kennung, 'aktiv' => (bool) $t[$o->obj_id]->aktiv,
                 'gesperrt_seit' => $t[$o->obj_id]->gesperrt_seit, 'fehlversuche' => (int) $t[$o->obj_id]->fehlversuche,
                 'letzte_anmeldung' => $t[$o->obj_id]->letzte_anmeldung, 'sitzungen' => (int) ($offen[$t[$o->obj_id]->id] ?? 0),
+                'betriebsart' => $t[$o->obj_id]->betriebsart ?? 'schicht',
+                'leitung_dienst_nr' => $t[$o->obj_id]->leitung_dienst_nr ?? null,
+                'kontext_version' => (int) ($t[$o->obj_id]->kontext_version ?? 1),
             ] : null,
-        ])->values()]);
+        ])->values(), 'objektbuch_bereit' => ObjektbuchService::bereit()]);
+    }
+
+    /** POST /api/qm/terminals/{objId}/modus — explicit office-controlled cutover. */
+    public function terminalModus(Request $request, string $objId)
+    {
+        $u = $request->user();
+        if ($e = $this->nichtBereit() ?? $this->objektOderFehler($u, $objId) ?? $this->rechtOderFehler($u, 'terminal_pin')) return $e;
+        abort_unless(ObjektbuchService::bereit(), 409, 'Die Objektbuch-Erweiterung ist noch nicht eingerichtet.');
+        [$d, $err] = Qm::pruefe($request->all(), [
+            'betriebsart' => 'required|in:schicht,objektbuch',
+            'leitung_dienst_nr' => 'nullable|string|max:10|required_if:betriebsart,objektbuch',
+            'kontext_version' => 'required|integer|min:1', 'bestaetigt' => 'required|accepted',
+        ]);
+        if ($err) return Qm::fehler($err);
+        $t = Qm::t('qm_terminals')->where('obj_id', $objId)->first();
+        if (!$t) return response()->json(['error' => 'Bitte zuerst einen Terminal-Zugang anlegen.'], 404);
+        $leitung = $d['betriebsart'] === 'objektbuch' ? $d['leitung_dienst_nr'] : null;
+        if ($leitung && !$this->workerImScope($u, $leitung)) return response()->json(['error' => 'Teamleitung nicht gefunden oder nicht im erlaubten Bereich.'], 404);
+        $pin = ObjektbuchService::modusSetzen($t, $d['betriebsart'], $leitung, (int) $d['kontext_version'], $u);
+        return response()->json(['success' => true, 'kennung' => $t->kennung, 'pin' => $pin]);
     }
 
     /** POST /api/qm/terminals/{objId}/pin — create the terminal or issue a new PIN (shown once). */

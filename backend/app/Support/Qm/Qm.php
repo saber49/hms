@@ -48,14 +48,16 @@ class Qm
     }
 
     /** Stable offline namespace, issued only after authentication; never derived from client tenant IDs. */
-    public static function offlineOwner(string $dienstNr, ?string $terminalObj): string
+    public static function offlineOwner(string $dienstNr, ?string $terminalObj, ?int $terminalVersion = null): string
     {
         $tenant = TenantService::assertActive();
         if ($dienstNr === '') throw new \RuntimeException('Missing worker context');
         $key = config('app.key');
         if (!is_string($key) || $key === '') throw new \RuntimeException('Missing application key');
-        return hash_hmac('sha256', json_encode(['qm-offline-v1', (int) $tenant->id, $dienstNr, $terminalObj]),
-            $key);
+        $scope = $terminalVersion === null
+            ? ['qm-offline-v1', (int) $tenant->id, $dienstNr, $terminalObj]
+            : ['qm-offline-terminal-v2', (int) $tenant->id, $dienstNr, $terminalObj, $terminalVersion];
+        return hash_hmac('sha256', json_encode($scope), $key);
     }
 
     /** Request-scoped memo keyed by tenant DB (never static — Octane). */

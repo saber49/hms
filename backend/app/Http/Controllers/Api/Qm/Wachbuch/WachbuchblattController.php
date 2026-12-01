@@ -92,7 +92,8 @@ class WachbuchblattController extends Controller
         return response()->json([
             'datum' => $datum,
             'blaetter' => $blaetter->map(fn ($b) => [
-                'id' => (int) $b->id, 'dienst_nr' => $b->dienst_nr, 'name' => $b->dienst_nr ? Qm::workerName($b->dienst_nr) : 'Büro',
+                'id' => (int) $b->id, 'dienst_nr' => $b->dienst_nr,
+                'name' => !empty($b->objektbuch_tag) ? 'Objektwachbuch · Teamleitung' : ($b->dienst_nr ? Qm::workerName($b->dienst_nr) : 'Büro'),
                 'plan_von' => isset($einsaetze[$b->einsatz_id]) ? substr((string) $einsaetze[$b->einsatz_id]->ist_start, 0, 5) : null,
                 'plan_bis' => isset($einsaetze[$b->einsatz_id]) ? substr((string) $einsaetze[$b->einsatz_id]->ist_ende, 0, 5) : null,
                 'geoeffnet_am' => $b->geoeffnet_am, 'geschlossen_am' => $b->geschlossen_am,

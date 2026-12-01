@@ -195,3 +195,33 @@ test('switching the guard while a PDF is generated prevents the download', async
     await pending;
     assert.equal(links.length, 0);
 });
+
+test('leader login opens the shared book without a roster or check-in buttons', () => {
+    const { context, box } = loadTerminal();
+    const mounts = [];
+    context.WQm = { mount: (root, options) => mounts.push(options) };
+    context.localStorage = { getItem: () => 'leader-token' };
+    vm.runInContext(`T.status = { betriebsart: 'objektbuch', leitung: { dienst_nr: 'L1', name: "O'Neill" } }; tObjektbuch();`, context);
+    assert.match(box.innerHTML, /Objektwachbuch/);
+    assert.match(box.innerHTML, /O&#39;Neill/);
+    assert.doesNotMatch(box.innerHTML, /tCheckIn|tCheckOut|tWerBistDu|Wachperson wechseln/);
+    assert.equal(mounts.length, 1);
+    assert.equal(mounts[0].headers(false)['X-QM-Wachperson'], 'L1');
+    assert.equal(mounts[0].view, 'wachbuch');
+});
+
+test('leader PDF exports the selected site day and stops on leader reassignment', async () => {
+    const response = () => new Response('%PDF-1.7\nTest', { headers: { 'Content-Type': 'application/pdf' } });
+    const first = exportContext(response());
+    vm.runInContext(`T.status = { betriebsart: 'objektbuch', leitung: { dienst_nr: 'L1' } }`, first.context);
+    await first.context.tWachbuchPdf({ innerHTML: 'PDF', disabled: false }, '2026-11-30');
+    assert.ok(first.context.request.url.endsWith('/wachbuch/pdf?datum=2026-11-30'));
+    assert.equal(first.context.request.options.headers['X-QM-Wachperson'], 'L1');
+    assert.equal(first.links.length, 1);
+    const second = exportContext(response());
+    vm.runInContext(`T.status = { betriebsart: 'objektbuch', leitung: { dienst_nr: 'L1' } }`, second.context);
+    const pending = second.context.tWachbuchPdf({ innerHTML: 'PDF', disabled: false }, '2026-11-30');
+    vm.runInContext(`T.status.leitung.dienst_nr = 'L2'`, second.context);
+    await pending;
+    assert.equal(second.links.length, 0);
+});

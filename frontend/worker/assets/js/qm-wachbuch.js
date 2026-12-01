@@ -67,7 +67,7 @@
                 onAuthLost && onAuthLost();
                 return stale();
             }
-            if (res.ok && path === '/wachbuch' && /^[a-f0-9]{64}$/.test(data.offline_owner || '')) {
+            if (res.ok && path.split('?')[0] === '/wachbuch' && /^[a-f0-9]{64}$/.test(data.offline_owner || '')) {
                 const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([ctx.options.base, data.offline_owner])));
                 if (!current(ctx)) return stale();
                 const owner = [...new Uint8Array(hash)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -301,11 +301,11 @@
         root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>';
         flush();
         if (state.view === 'dienstanweisungen') return renderDa();
-        const r = await req('GET', '/wachbuch');
+        const r = await req('GET', '/wachbuch' + (state.tag ? '?datum=' + encodeURIComponent(state.tag) : ''));
         if (!current(ctx) || turn !== mountTurn || r.stale) return;
         if (r.status === 0 && state.data) return render(true);
         state.data = r.ok ? r.data : null;
-        render(r.status === 0);
+        return render(r.status === 0);
     }
 
     function tabs() {
@@ -319,35 +319,38 @@
     async function render(offline = false) {
         const ctx = session;
         if (!current(ctx)) return;
+        const turn = mountTurn;
         const d = state.data;
         const pending = await qCount(ctx);
-        if (!current(ctx)) return;
+        if (!current(ctx) || turn !== mountTurn || d !== state.data || state.view !== 'wachbuch') return;
         releasePhotos();
         if (cfg.label == null && d?.label) cfg.label = d.label;
         if (!d) { state.root.innerHTML = tabs() + `<div class="wqm-empty"><i class="fas fa-wifi"></i><p>Keine Verbindung. Einträge werden gespeichert, sobald das Netz zurück ist.</p></div>`; return; }
         if (!d.aktiv) {
-            state.root.innerHTML = tabs() + `<div class="wqm-empty"><i class="fas fa-book"></i><p>Kein laufender Dienst an einem Objekt mit ${esc(d.label || 'Wachbuch')}.</p>
-                <p class="wqm-muted">${esc(cfg.hinweisOhneDienst || 'Nach dem Check-in kannst du hier dein ' + (d.label || 'Wachbuch') + ' führen.')}</p></div>`;
+            state.root.innerHTML = tabs() + `<div class="wqm-empty"><i class="fas fa-book"></i><p>${esc(d.hinweis || 'Kein laufender Dienst an einem Objekt mit ' + (d.label || 'Wachbuch') + '.')}</p>
+                ${d.hinweis ? '' : `<p class="wqm-muted">${esc(cfg.hinweisOhneDienst || 'Nach dem Check-in kannst du hier dein ' + (d.label || 'Wachbuch') + ' führen.')}</p>`}</div>`;
             return;
         }
         const s = d.schicht;
+        const schreibbar = d.schreibbar !== false;
         const offeneHinweise = (d.hinweise || []).filter(h => !h.umgesetzt_am);
         const struck = new Set(d.eintraege.filter(e => e.berichtigt_durch).map(e => e.id));
         state.root.innerHTML = tabs() + `
             <div class="wqm-head">
-                <div><strong>${esc(s.objektname)}</strong><div class="wqm-muted">Plan ${esc(s.plan_von)}–${esc(s.plan_bis)} · ${s.status === 'pause' ? 'Pause' : 'im Dienst'}</div></div>
+                <div><strong>${esc(s.objektname)}</strong><div class="wqm-muted">${d.objektbuch ? 'Gemeinsames Objektwachbuch · ' + esc(d.objektbuch_datum) + (schreibbar ? '' : ' · Nur lesen') : 'Plan ' + esc(s.plan_von) + '–' + esc(s.plan_bis) + ' · ' + (s.status === 'pause' ? 'Pause' : 'im Dienst')}</div></div>
+                ${d.objektbuch ? `<label class="wqm-label">Buchtag<input type="date" class="wqm-input" value="${esc(d.objektbuch_datum)}" max="${esc(d.objektbuch_heute)}" onchange="WQm.tag(this.value)"></label>` : ''}
                 ${pending || offline ? `<span class="wqm-pending"><i class="fas fa-cloud-arrow-up"></i> ${pending} wartet auf Netz</span>` : ''}
-                ${cfg.wachbuchPdf ? `<button type="button" class="wqm-export" id="wqmExport" ${pending || offline ? 'disabled' : ''}><i class="fas fa-file-pdf"></i> ${pending ? 'PDF nach Synchronisierung' : (offline ? 'PDF nur online verfügbar' : 'Schicht als PDF')}</button>` : ''}
+                ${cfg.wachbuchPdf ? `<button type="button" class="wqm-export" id="wqmExport" ${pending || offline ? 'disabled' : ''}><i class="fas fa-file-pdf"></i> ${pending ? 'PDF nach Synchronisierung' : (offline ? 'PDF nur online verfügbar' : d.objektbuch ? 'Tagesbuch als PDF' : 'Schicht als PDF')}</button>` : ''}
             </div>
             ${d.notfallkontakte ? `<details class="wqm-notfall"><summary><i class="fas fa-phone"></i> Notfallkontakte</summary><div>${esc(d.notfallkontakte).replace(/\n/g, '<br>')}</div></details>` : ''}
             ${offeneHinweise.map(h => `<div class="wqm-hinweis"><i class="fas fa-bullhorn"></i><div><strong>Hinweis vom Kunden · ${zeit(h.zeit)}</strong><div>${esc(h.text)}</div></div>
-                <button onclick="WQm.umgesetzt(${h.id})">Umgesetzt</button></div>`).join('')}
+                ${schreibbar ? `<button onclick="WQm.umgesetzt(${h.id})">Umgesetzt</button>` : ''}</div>`).join('')}
             ${(d.offene_besucher || []).length ? `<div class="wqm-hinweis"><i class="fas fa-id-badge"></i><div><strong>Offene Besucheranmeldungen</strong>
                 ${(d.offene_besucher || []).map(v => `<div>${esc(v.name)} · ${esc(v.ziel)} · ${zeit(v.zeit)}
-                    <button onclick="WQm.neu('besucher',null,${v.id})">Abmelden</button></div>`).join('')}</div></div>` : ''}
+                    ${schreibbar ? `<button onclick="WQm.neu('besucher',null,${v.id})">Abmelden</button>` : ''}</div>`).join('')}</div></div>` : ''}
             ${d.uebergabe_checkliste && (d.offene_uebergaben || []).length ? `<div class="wqm-hinweis"><i class="fas fa-right-left"></i>
                 <div><strong>Übergabe zur Übernahme</strong> · ${esc(d.offene_uebergaben.map(h => h.von).join(', '))}</div></div>` : ''}
-            <div class="wqm-grid">${ARTEN_BUTTONS.map(([a, l, i]) => `<button class="wqm-art wqm-art-${a}" onclick="WQm.neu('${a}')"><i class="fas ${i}"></i><span>${l}</span></button>`).join('')}</div>
+            ${schreibbar ? `<div class="wqm-grid">${ARTEN_BUTTONS.map(([a, l, i]) => `<button class="wqm-art wqm-art-${a}" onclick="WQm.neu('${a}')"><i class="fas ${i}"></i><span>${l}</span></button>`).join('')}</div>` : '<p class="wqm-muted">Historische Einträge und Signaturen bleiben unverändert. Neue Einträge bitte am aktuellen Buchtag erfassen.</p>'}
             ${cfg.uebergabe ? `<label class="wqm-label">Hinweis an die Folgeschicht (wird beim Check-out übergeben)</label>
                 <textarea class="wqm-input" rows="2" maxlength="2000" oninput="WQm.hinweis(this.value)">${esc(localStorage.getItem('cx_qm_uebergabe:' + ctx.owner) || '')}</textarea>` : ''}
             <div class="wqm-list">${d.eintraege.slice().reverse().map(e => `
@@ -357,12 +360,13 @@
                         <div class="wqm-e-head"><i class="fas ${ICON[e.art] || 'fa-pen'}"></i> <strong>${esc(e.art_label)}</strong>${e.ort ? ' · ' + esc(e.ort) : ''}
                             ${e.nachgereicht ? '<span class="wqm-chip">nachgereicht</span>' : ''}${e.ref_id ? '<span class="wqm-chip">Berichtigung</span>' : ''}</div>
                         ${e.text ? `<div class="wqm-e-text">${esc(e.text)}</div>` : ''}
+                        ${d.objektbuch && e.erfasst_von ? `<small class="wqm-muted">Erfasst von ${esc(e.erfasst_von)}</small>` : ''}
                         ${e.fotos.length ? `<div class="wqm-e-fotos">${e.fotos.map(f => `<img data-wqm-foto="${f.id}" alt="">`).join('')}</div>` : ''}
                     </div>
-                    ${!e.auto && e.art !== 'berichtigung' && !struck.has(e.id) && e.dienst_nr ? `<button class="wqm-e-fix" title="Berichtigen" onclick="WQm.neu('berichtigung', ${e.id})"><i class="fas fa-eraser"></i></button>` : ''}
+                    ${schreibbar && !e.auto && e.art !== 'berichtigung' && !struck.has(e.id) && (e.dienst_nr || d.objektbuch) ? `<button class="wqm-e-fix" title="Berichtigen" onclick="WQm.neu('berichtigung', ${e.id})"><i class="fas fa-eraser"></i></button>` : ''}
                 </div>`).join('')}</div>`;
         const exportBtn = state.root.querySelector('#wqmExport');
-        if (exportBtn) exportBtn.addEventListener('click', () => cfg.wachbuchPdf(exportBtn));
+        if (exportBtn) exportBtn.addEventListener('click', () => cfg.wachbuchPdf(exportBtn, d.objektbuch_datum));
         state.root.querySelectorAll('img[data-wqm-foto]').forEach(async img => {
             try {
                 const res = await fetch(ctx.options.base + '/wachbuch/fotos/' + img.dataset.wqmFoto, { headers: ctx.headers, cache: 'no-store' });
@@ -384,7 +388,7 @@
     function janein(id, label) { return `<label class="wqm-check"><input type="checkbox" id="${id}"> ${label}</label>`; }
 
     function neu(art, refId = null, besucherId = null) {
-        if (!current(session) || !state.data?.aktiv) return;
+        if (!current(session) || !state.data?.aktiv || state.data.schreibbar === false) return;
         const d = state.data;
         const fotoPflicht = d?.fotopflicht && art === 'vorkommnis';
         const ref = refId ? d.eintraege.find(e => e.id === refId) : null;
@@ -431,6 +435,7 @@
     function wert(id) { const el = document.getElementById(id); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : undefined; }
 
     async function speichern(art, refId, fotoNoetig, besucherId = null) {
+        if (state.data?.schreibbar === false) return;
         const ctx = session;
         if (!current(ctx)) return;
         const err = m => { document.getElementById('wq_err').textContent = m; };
@@ -466,6 +471,7 @@
             art: refId ? 'berichtigung' : (art === 'foto' ? 'foto' : art), text, ort: wert('wq_ort'), ref_id: refId,
             details: details[art] || {}, client_uuid: uuid(), erfasst_am: new Date().toISOString(),
             einsatz_id: state.data?.schicht?.einsatz_id,
+            objektbuch_datum: state.data?.objektbuch ? state.data.objektbuch_datum : undefined,
         };
         const btn = document.getElementById('wq_save'); btn.disabled = true;
         const meta = file ? await gps() : null;
@@ -540,6 +546,7 @@
     }
 
     async function umgesetzt(id) {
+        if (state.data?.schreibbar === false) return;
         const ctx = session;
         const r = await req('POST', '/wachbuch/hinweise/' + id + '/umgesetzt');
         if (!current(ctx) || r.stale) return;
@@ -604,13 +611,20 @@
             return localStorage.getItem(key) || null;
         },
         konfig,
+        tag(value) {
+            if (!current(session) || !state.data?.objektbuch || document.getElementById('wqmSheet')) return;
+            if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+            state.tag = value || null;
+            return mount(state.root, cfg);
+        },
         /** Live update (Reverb): re-fetch the open view without spinner; never while a form is open. */
         async refresh() {
             const ctx = session;
             if (!cfg || !state.root || !document.body.contains(state.root) || document.getElementById('wqmSheet')) return;
             if (state.view === 'dienstanweisungen') return renderDa();
-            const r = await req('GET', '/wachbuch');
-            if (current(ctx) && r.ok && state.view === 'wachbuch') { state.data = r.data; render(); }
+            const turn = ++mountTurn;
+            const r = await req('GET', '/wachbuch' + (state.tag ? '?datum=' + encodeURIComponent(state.tag) : ''));
+            if (current(ctx) && turn === mountTurn && r.ok && state.view === 'wachbuch') { state.data = r.data; return render(); }
         },
         zeige(v, fokusId) { state.view = v; return v === 'dienstanweisungen' ? (state.root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>', renderDa(fokusId)) : mount(state.root, cfg); },
         offeneDa: async () => { const r = await ladeDa(); return r.ok ? state.das.filter(d => !d.bestaetigt_am).length : 0; },

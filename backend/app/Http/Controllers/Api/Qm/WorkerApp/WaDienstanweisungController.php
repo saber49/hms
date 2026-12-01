@@ -19,7 +19,7 @@ class WaDienstanweisungController extends Controller
     public function index(Request $request)
     {
         if (!Qm::ready()) return response()->json(['dienstanweisungen' => [], 'offen' => 0]);
-        $list = collect(DienstanweisungService::fuerMitarbeiter((string) $request->attributes->get('worker_dienst_nr')));
+        $list = collect($this->erlaubte($request));
         if ($obj = $request->attributes->get('qm_terminal_obj')) $list = $list->where('obj_id', $obj)->values();
         return response()->json(['dienstanweisungen' => $list, 'offen' => $list->whereNull('bestaetigt_am')->count()]);
     }
@@ -40,7 +40,11 @@ class WaDienstanweisungController extends Controller
     public function link(Request $request, int $id)
     {
         $da = $this->laden($request, $id);
-        $url = \Illuminate\Support\Facades\URL::temporarySignedRoute('qm.da.pdf', now()->addMinutes(10), [
+        $context = $request->attributes->get('qm_objektbuch') ? [
+            'terminal' => (int) $request->attributes->get('qm_terminal')->id,
+            'v' => (int) $request->attributes->get('qm_terminal')->kontext_version,
+        ] : [];
+        $url = \Illuminate\Support\Facades\URL::temporarySignedRoute('qm.da.pdf', now()->addMinutes(10), $context + [
             't' => (int) $request->attributes->get('tenant_id'), 'da' => (int) $da->id,
             'dn' => (string) $request->attributes->get('worker_dienst_nr'),
             'q' => $request->attributes->get('qm_terminal_obj') ? 'terminal' : 'app',
@@ -56,6 +60,13 @@ class WaDienstanweisungController extends Controller
         \App\Services\TenantService::switchToTenant($tenant);
         $row = Qm::ready() ? Qm::t('qm_dienstanweisungen')->find($da) : null;
         if (!$row || $row->status !== 'freigegeben') abort(404);
+        if ($request->has('terminal')) {
+            $terminal = Qm::t('qm_terminals')->where('id', $request->query('terminal'))->first();
+            abort_unless($terminal && $terminal->aktiv && !$terminal->gesperrt_seit && $terminal->betriebsart === 'objektbuch'
+                && (int) $terminal->kontext_version === (int) $request->query('v')
+                && (string) $terminal->leitung_dienst_nr === $dn && (string) $terminal->obj_id === (string) $row->obj_id
+                && Qm::t('mitarbeiter')->where('dienst_nr', $dn)->where('aktiv', 1)->exists(), 404);
+        }
         DienstanweisungService::geoeffnet($row, $dn);
         return DienstanweisungService::pdfResponse($row);
     }
@@ -92,9 +103,15 @@ class WaDienstanweisungController extends Controller
     /** Only current versions of objects the worker works at (and, on a terminal, only that Objekt). */
     private function laden(Request $request, int $id): object
     {
-        $erlaubt = collect(DienstanweisungService::fuerMitarbeiter((string) $request->attributes->get('worker_dienst_nr')));
+        $erlaubt = collect($this->erlaubte($request));
         if ($obj = $request->attributes->get('qm_terminal_obj')) $erlaubt = $erlaubt->where('obj_id', $obj);
         if (!Qm::ready() || !$erlaubt->contains('id', $id)) abort(404);
         return Qm::t('qm_dienstanweisungen')->find($id);
+    }
+
+    private function erlaubte(Request $request): array
+    {
+        return DienstanweisungService::fuerMitarbeiter((string) $request->attributes->get('worker_dienst_nr'),
+            $request->attributes->get('qm_objektbuch') ? (string) $request->attributes->get('qm_terminal_obj') : null);
     }
 }

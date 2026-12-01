@@ -148,24 +148,44 @@ class TerminalService
 
         [$tenant, $t] = $treffer;
         TenantService::switchToTenant($tenant);
-        $plain = bin2hex(random_bytes(32));
-        $sitzungStd = Qm::intSetting('terminal_sitzung_std', 12);
-        $sitzungStd = in_array($sitzungStd, [8, 12, 24], true) ? $sitzungStd : 12;
-        $sid = Qm::t('qm_terminal_sitzungen')->insertGetId([
-            'terminal_id' => $t->id, 'token_hash' => hash('sha256', $plain), 'start' => now(),
-            'laeuft_ab' => now()->addHours($sitzungStd),
-            'geraet' => $geraet ? mb_substr($geraet, 0, 255) : null, 'ip' => $ip,
-        ]);
-        DB::connection('mysql')->table('personal_access_tokens')->insert([
-            'tokenable_type' => self::TOKEN_TYPE, 'tokenable_id' => $sid, 'name' => 'qm-terminal',
-            'token' => hash('sha256', $plain), 'abilities' => json_encode(['qm-terminal', 'tenant_id' => $tenant->id]),
-            'expires_at' => now()->addHours($sitzungStd),
-            'created_at' => now(), 'updated_at' => now(),
-        ]);
-        Qm::t('qm_terminals')->where('id', $t->id)->update(['fehlversuche' => 0, 'letzte_anmeldung' => now()]);
-        Qm::log('terminal', $t->id, 'anmeldung', null, ['geraet' => $geraet, 'ip' => $ip]);
-        TenantService::reset(); Qm::forget();
-        return [['token' => $plain, 'tenant_slug' => $tenant->slug], null];
+        try {
+            return DB::connection('tenant')->transaction(function () use ($tenant, $t, $pin, $geraet, $ip) {
+                // Discovery may overlap a PIN reset or leader reassignment.
+                // Re-check under the same row lock used by office changes.
+                $t = Qm::t('qm_terminals')->where('id', $t->id)->lockForUpdate()->first();
+                if (!$t || !$t->aktiv || $t->gesperrt_seit || !Hash::check($pin, $t->pin_hash)) {
+                    return [null, ['Objekt-Kennung oder PIN nicht mehr gültig. Bitte erneut anmelden.', 401]];
+                }
+                if (!in_array($t->betriebsart ?? 'schicht', ['schicht', 'objektbuch'], true)) {
+                    return [null, ['Ungültige Terminal-Betriebsart. Bitte das Büro kontaktieren.', 403]];
+                }
+                if (($t->betriebsart ?? 'schicht') === 'objektbuch'
+                    && !Qm::t('mitarbeiter')->where('dienst_nr', $t->leitung_dienst_nr)->where('aktiv', 1)->exists()) {
+                    return [null, ['Keine aktive Teamleitung zugewiesen. Bitte das Büro kontaktieren.', 403]];
+                }
+                $plain = bin2hex(random_bytes(32));
+                $sitzungStd = Qm::intSetting('terminal_sitzung_std', 12);
+                $sitzungStd = in_array($sitzungStd, [8, 12, 24], true) ? $sitzungStd : 12;
+                $sid = Qm::t('qm_terminal_sitzungen')->insertGetId([
+                    'terminal_id' => $t->id, 'token_hash' => hash('sha256', $plain), 'start' => now(),
+                    'laeuft_ab' => now()->addHours($sitzungStd),
+                    'geraet' => $geraet ? mb_substr($geraet, 0, 255) : null, 'ip' => $ip,
+                ]);
+                DB::connection('mysql')->table('personal_access_tokens')->insert([
+                    'tokenable_type' => self::TOKEN_TYPE, 'tokenable_id' => $sid, 'name' => 'qm-terminal',
+                    'token' => hash('sha256', $plain), 'abilities' => json_encode(['qm-terminal', 'tenant_id' => $tenant->id,
+                        'betriebsart' => $t->betriebsart ?? 'schicht', 'kontext_version' => (int) ($t->kontext_version ?? 1)]),
+                    'expires_at' => now()->addHours($sitzungStd),
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+                Qm::t('qm_terminals')->where('id', $t->id)->update(['fehlversuche' => 0, 'letzte_anmeldung' => now()]);
+                Qm::log('terminal', $t->id, 'anmeldung', null, ['geraet' => $geraet, 'ip' => $ip]);
+                return [['token' => $plain, 'tenant_slug' => $tenant->slug], null];
+            });
+        } finally {
+            TenantService::reset();
+            Qm::forget();
+        }
     }
 
     private static function fehlversuch(object $t): void

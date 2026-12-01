@@ -10,7 +10,7 @@ const QM_FRAGEN = [
     ['Wachbuch', [
         ['modul_wachbuch', 'Soll das digitale Wachbuch genutzt werden?', 'Nein = es entstehen keine neuen Einträge mehr (App, Terminal, Büro, Kundenportal) und Kunden sehen es nicht. Vorhandene Blätter bleiben im Büro lesbar. Je Objekt wird es zusätzlich unter „Objekte & Dienstanweisungen" aktiviert.', { 0: 'Nein', 1: 'Ja' }],
         ['tag_beginn', 'Wann beginnt der Wachbuch-Tag?', 'Büro-Einträge und Kundenhinweise vor dieser Uhrzeit zählen noch zum Vortag; der Tagesbericht wird zu dieser Uhrzeit versendet.', { '00:00': '00:00 Uhr', '05:00': '05:00 Uhr', '06:00': '06:00 Uhr', '07:00': '07:00 Uhr' }],
-        ['terminal_sitzung_std', 'Wie lange bleibt ein Objekt-Terminal angemeldet?', 'Danach muss das Gerät an der Pforte neu mit Kennung und Terminal-PIN angemeldet werden — die PIN kennt nur das Büro. Maximal 24 Stunden; gilt ab der nächsten Anmeldung.', { 8: '8 Stunden', 12: '12 Stunden', 24: '24 Stunden' }],
+        ['terminal_sitzung_std', 'Wie lange bleibt ein Objekt-Terminal angemeldet?', 'Danach ist eine neue Anmeldung mit den vom Büro ausgegebenen Zugangsdaten nötig. Im Objektbuch-Modus erhält nur die zugewiesene Teamleitung diese PIN. Maximal 24 Stunden; gilt ab der nächsten Anmeldung.', { 8: '8 Stunden', 12: '12 Stunden', 24: '24 Stunden' }],
         ['terminal_max_fehl', 'Nach wie vielen falschen Terminal-PINs wird gesperrt?', 'Die Objektleitung bekommt eine Meldung und kann den Zugang wieder freigeben.', { 3: '3 Versuchen', 5: '5 Versuchen', 10: '10 Versuchen' }],
         ['pin_max_fehl', 'Nach wie vielen falschen Mitarbeiter-PINs wird gesperrt?', 'Gilt für die persönliche 4-stellige PIN der Wachperson.', { 3: '3 Versuchen', 5: '5 Versuchen' }],
     ]],
@@ -143,21 +143,70 @@ async function qmStTerminals() {
     const box = document.getElementById('qmStBody');
     const r = await qmGet(QM_API + '/terminals');
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, 'qmStTerminals()'); return; }
+    qm.cache.terminals = r.data.terminals || [];
     box.innerHTML = `
         <div class="crm-banner">${qmIcon('lightbulb')} <strong>Kurz erklärt:</strong> Ein Gerät an der Pforte (Tablet, PC, Objekt-Handy) meldet sich unter
             <a href="${qmE(r.data.adresse)}" target="_blank" rel="noopener">${qmE(r.data.adresse)}</a> mit Objekt-Kennung und 6-stelliger PIN an und sieht nur das ${qmE(qmLabel())} dieses Objekts.
-            Danach meldet sich jede Wachperson mit ihrer persönlichen PIN an.</div>
+            Im Modus „Objektwachbuch" schreibt die zugewiesene Teamleitung direkt in ein gemeinsames Buch — ohne Zeiterfassung.
+            Im bisherigen Schichtmodus meldet sich jede Wachperson zusätzlich mit ihrer persönlichen PIN an.</div>
         <div class="data-table-card"><div class="table-container"><table class="crm-table qm-table">
             <thead><tr><th>Objekt</th><th>Kennung</th><th>Status</th><th>Zuletzt genutzt</th><th class="crm-num">Offene Sitzungen</th><th></th></tr></thead>
             <tbody>${(r.data.terminals || []).map(o => { const t = o.terminal; return `<tr>
                 <td><strong>${qmE(o.objektname)}</strong><div class="crm-sub">${qmE(o.kundenname || '')}${o.wachbuch_aktiv ? '' : ' · ' + qmE(qmLabel()) + ' nicht aktiv'}</div></td>
-                <td>${t ? `<code>${qmE(t.kennung)}</code>` : '–'}</td>
+                <td>${t ? `<code>${qmE(t.kennung)}</code><div class="crm-sub">${t.betriebsart === 'objektbuch' ? 'Objektwachbuch · Teamleitung ' + qmE(t.leitung_dienst_nr) : 'Persönliche Schichtbücher'}</div>` : '–'}</td>
                 <td>${!t ? qmBadge('kein Zugang') : (t.gesperrt_seit ? qmBadge('gesperrt seit ' + qmDT(t.gesperrt_seit), 'err') : (t.aktiv ? qmBadge('aktiv', 'ok') : qmBadge('deaktiviert')))}</td>
                 <td>${t?.letzte_anmeldung ? qmE(qmDT(t.letzte_anmeldung)) : '–'}</td><td class="crm-num">${t ? t.sitzungen : ''}</td>
                 <td class="crm-actions">
                     <md-outlined-button onclick="qmTerminalPin('${qmE(o.obj_id)}', ${t ? 1 : 0})"><md-icon slot="icon">key</md-icon>${t ? 'Neue PIN' : 'Zugang anlegen'}</md-outlined-button>
+                    ${t && r.data.objektbuch_bereit ? `<md-outlined-button onclick="qmTerminalModusDialog('${qmE(o.obj_id)}')"><md-icon slot="icon">menu_book</md-icon>Betriebsart & Teamleitung</md-outlined-button>` : ''}
                     ${t ? `<md-text-button onclick="qmTerminalAktiv('${qmE(o.obj_id)}', ${t.aktiv && !t.gesperrt_seit ? 0 : 1})">${t.aktiv && !t.gesperrt_seit ? 'Sperren' : 'Entsperren'}</md-text-button>` : ''}
                 </td></tr>`; }).join('') || `<tr><td colspan="6" class="crm-muted">Keine Objekte</td></tr>`}</tbody></table></div></div>`;
+}
+async function qmTerminalModusDialog(objId) {
+    const objekt = (qm.cache.terminals || []).find(o => o.obj_id === objId);
+    if (!objekt?.terminal) return;
+    const r = await qmGet(QM_API + '/pins');
+    if (qmFehler(r)) return;
+    const t = objekt.terminal;
+    qm.cache.terminalModus = { objId, version: t.kontext_version };
+    openModal('Terminal · ' + objekt.objektname, `
+        <div class="crm-form crm-form-grid">
+            <md-outlined-select class="crm-fld crm-span2" label="Betriebsart" id="qt_modus">
+                <md-select-option value="objektbuch" ${t.betriebsart === 'objektbuch' ? 'selected' : ''}><div slot="headline">Ein Objektwachbuch · Teamleitung</div></md-select-option>
+                <md-select-option value="schicht" ${t.betriebsart !== 'objektbuch' ? 'selected' : ''}><div slot="headline">Persönliche Schichtbücher (bisheriger Modus)</div></md-select-option>
+            </md-outlined-select>
+            <md-outlined-select class="crm-fld crm-span2" label="Verantwortliche Teamleitung (für Objektwachbuch)" id="qt_leitung">
+                <md-select-option value=""><div slot="headline">Bitte ausdrücklich zuweisen</div></md-select-option>
+                ${(r.data.mitarbeiter || []).map(m => `<md-select-option value="${qmE(m.dienst_nr)}" ${m.dienst_nr === t.leitung_dienst_nr ? 'selected' : ''}><div slot="headline">${qmE(m.name)} · ${qmE(m.dienst_nr)}</div></md-select-option>`).join('')}
+            </md-outlined-select>
+            <div class="crm-banner crm-span2">Die Teamleitung erhält Schreib- und Leserecht für das gesamte Wachbuch dieses Objekts.
+                Kein Check-in/Check-out am Terminal; die Arbeitszeiterfassung in der App bleibt unverändert.
+                Neue persönliche Schichtbücher werden hier nicht mehr angelegt. Alte Einträge und Signaturen bleiben erhalten.</div>
+            <label class="crm-switch-row crm-span2"><md-checkbox id="qt_bestaetigt"></md-checkbox>
+                Offene Offline-Einträge geprüft. Neue PIN ausgeben; alle bisherigen Terminal-Sitzungen beenden.
+                Die PIN nur der benannten Teamleitung geben.</label>
+        </div>`, `<md-filled-button id="qtSave" onclick="qmTerminalModusSpeichern()"><md-icon slot="icon">save</md-icon>Speichern & neue PIN</md-filled-button>`, 'modal-lg');
+}
+async function qmTerminalModusSpeichern() {
+    const setup = qm.cache.terminalModus;
+    if (!setup) return;
+    const body = { betriebsart: qmV('qt_modus'), leitung_dienst_nr: qmV('qt_leitung') || null,
+        kontext_version: setup.version, bestaetigt: !!document.getElementById('qt_bestaetigt')?.checked };
+    if (!body.bestaetigt) return showToast('Bitte die Hinweise prüfen und bestätigen.', 'error');
+    if (body.betriebsart === 'objektbuch' && !body.leitung_dienst_nr) return showToast('Bitte eine Teamleitung zuweisen.', 'error');
+    const button = document.getElementById('qtSave');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    const r = await qmReq('POST', QM_API + '/terminals/' + encodeURIComponent(setup.objId) + '/modus', body);
+    button.disabled = false;
+    if (qmFehler(r)) return;
+    closeModal();
+    if (r.data.pin) qmGeheim(body.betriebsart === 'objektbuch' ? 'Terminal-Zugang der Teamleitung' : 'Terminal-Zugang',
+        [['Objekt-Kennung', r.data.kennung], ['Neue PIN', r.data.pin]],
+        body.betriebsart === 'objektbuch' ? 'Nur jetzt sichtbar. Ausschließlich an die zugewiesene Teamleitung weitergeben. Bisherige Sitzungen sind beendet.'
+            : 'Nur jetzt sichtbar. Die bisherige PIN und alle bisherigen Sitzungen sind ungültig.');
+    else showToast('Einstellungen unverändert.');
+    qmStTerminals();
 }
 async function qmTerminalPin(objId, vorhanden) {
     if (vorhanden && !(await mdConfirm('Neue PIN erzeugen? Die alte PIN gilt sofort nicht mehr und laufende Sitzungen werden beendet.', { title: 'Neue Terminal-PIN', confirmLabel: 'Neue PIN' }))) return;

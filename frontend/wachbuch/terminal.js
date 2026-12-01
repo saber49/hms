@@ -1,7 +1,8 @@
 /* ============================================
    Objekt-Terminal (QM module, spec §5)
    1. Objekt login: Kennung + 6-digit PIN (12 h session, only this Objekt)
-   2. "Wer bist du?": only workers planned here today + personal 4-digit PIN
+   2. Objektbuch mode: assigned team leader writes directly, no attendance.
+   Legacy shift mode: only workers planned here today + personal 4-digit PIN
       (start PIN → own PIN on first use)
    3. Dienstanweisung gate → Check-in → Wachbuch (shared WQm module) → Check-out
    ============================================ */
@@ -10,9 +11,10 @@ const T = { status: null, epoch: 0, startTurn: 0 };
 
 const tEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const tToken = () => localStorage.getItem('qmt_token');
+const tAutor = () => T.status?.leitung?.dienst_nr ?? T.status?.wachperson?.dienst_nr;
 function tHeaders(json) {
     const h = { Accept: 'application/json', Authorization: 'Bearer ' + tToken() };
-    if (T.status?.wachperson) h['X-QM-Wachperson'] = String(T.status.wachperson.dienst_nr);
+    if (tAutor() != null) h['X-QM-Wachperson'] = String(tAutor());
     if (json) h['Content-Type'] = 'application/json';
     return h;
 }
@@ -49,7 +51,7 @@ function tLogin(msg = '') {
     document.getElementById('tMain').innerHTML = `
         <form class="t-card t-login" onsubmit="tLoginSenden(event)">
             <h1><i class="fas fa-book"></i> Wachbuch</h1>
-            <p class="wqm-muted">Anmeldung des Geräts am Objekt</p>
+            <p class="wqm-muted">Objekt-Zugang · Zugangsdaten erhalten Sie vom Büro.</p>
             <label class="wqm-label">Objekt-Kennung</label><input id="tKennung" class="wqm-input" autocomplete="username" autocapitalize="characters" placeholder="z. B. HMS-LAGER-01" required>
             <label class="wqm-label">PIN (6 Ziffern)</label><input id="tPin" class="wqm-input" type="password" inputmode="numeric" maxlength="6" pattern="\\d{6}" autocomplete="current-password" required>
             <div class="wqm-err">${tEsc(msg)}</div>
@@ -84,15 +86,25 @@ async function tStart() {
     if (r.stale || turn !== T.startTurn) return;
     if (!r.ok) return r.status === 0 ? (document.getElementById('tMain').innerHTML = '<div class="wqm-empty"><i class="fas fa-wifi"></i><p>Keine Verbindung</p><button class="wqm-secondary" onclick="tStart()">Erneut versuchen</button></div>') : null;
     T.status = r.data;
-    if (window.CxQmLive && !T.live) { T.live = true; CxQmLive.start({ base: T_API, headers: tHeaders, onChange: () => { if (document.getElementById('wqmSheet')) return; if (T.status?.wachperson && window.WQm) WQm.refresh(); } }); }
+    if (window.CxQmLive && !T.live) { T.live = true; CxQmLive.start({ base: T_API, headers: tHeaders, onChange: () => { if (document.getElementById('wqmSheet')) return; if (tAutor() != null && window.WQm) WQm.refresh(); } }); }
     const o = r.data.objekt || {};
     document.getElementById('tObjekt').textContent = o.objektname || r.data.kennung;
     document.getElementById('tSub').textContent = [o.adresse, [o.plz, o.stadt].filter(Boolean).join(' ')].filter(Boolean).join(', ');
     document.getElementById('tTopActions').innerHTML = r.data.wachperson
         ? `<span class="t-person"><i class="fas fa-user-shield"></i> ${tEsc(r.data.wachperson.name)}</span><button class="t-btn" onclick="tWechseln()"><i class="fas fa-user-group"></i> Wachperson wechseln</button>`
         : `<button class="t-btn" onclick="tLogout()"><i class="fas fa-power-off"></i> Gerät abmelden</button>`;
+    if (r.data.leitung) {
+        document.getElementById('tTopActions').insertAdjacentHTML('afterbegin', `<span class="t-person"><i class="fas fa-user-shield"></i> Teamleitung: ${tEsc(r.data.leitung.name)}</span>`);
+    }
     if (!r.data.wachbuch_aktiv) { document.getElementById('tMain').innerHTML = '<div class="wqm-empty"><i class="fas fa-book"></i><p>Für dieses Objekt ist das Wachbuch nicht aktiv.</p></div>'; return; }
-    return r.data.wachperson ? tDienst() : tWerBistDu();
+    return r.data.betriebsart === 'objektbuch' ? tObjektbuch() : (r.data.wachperson ? tDienst() : tWerBistDu());
+}
+
+function tObjektbuch() {
+    document.getElementById('tMain').innerHTML = `<div class="t-card"><h2>Objektwachbuch</h2>
+        <p class="wqm-muted">Ein gemeinsames Buch für dieses Objekt · Verantwortlich: ${tEsc(T.status.leitung.name)}.
+        Diese Anmeldung erfasst keine Arbeitszeit.</p><div id="tWqm"></div></div>`;
+    return WQm.mount(document.getElementById('tWqm'), tWqmCfg('wachbuch'));
 }
 
 function tGeplantePersonen() {
@@ -167,22 +179,23 @@ function tWqmCfg(view) {
     return {
         base: T_API, label: T.status.label, view, uebergabe: false, headers: tHeaders,
         onAuthLost: () => tStart(), hinweisOhneDienst: 'Bitte zuerst einchecken.',
-        nachBestaetigung: () => tDienst(),
+        nachBestaetigung: () => T.status?.betriebsart === 'objektbuch' ? tObjektbuch() : tDienst(),
         wachbuchPdf: tWachbuchPdf,
     };
 }
-async function tWachbuchPdf(button) {
+async function tWachbuchPdf(button, datum) {
     if (button.disabled || T.pdfBusy) return;
     const original = button.innerHTML;
-    const token = tToken(), dienstNr = T.status?.wachperson?.dienst_nr, epoch = T.epoch;
+    const token = tToken(), dienstNr = tAutor(), epoch = T.epoch;
     button.disabled = true;
     T.pdfBusy = true;
     button.textContent = 'PDF wird erstellt...';
     try {
-        const res = await fetch(T_API + '/wachbuch/pdf', {
+        const query = T.status?.betriebsart === 'objektbuch' && datum ? '?datum=' + encodeURIComponent(datum) : '';
+        const res = await fetch(T_API + '/wachbuch/pdf' + query, {
             headers: { ...tHeaders(false), Accept: 'application/pdf, application/json' }, cache: 'no-store',
         });
-        if (token !== tToken() || epoch !== T.epoch || dienstNr !== T.status?.wachperson?.dienst_nr) return;
+        if (token !== tToken() || epoch !== T.epoch || dienstNr !== tAutor()) return;
         if (res.status === 401) { localStorage.removeItem('qmt_token'); tLogin('Sitzung abgelaufen. Bitte erneut anmelden.'); return; }
         if (!res.ok) {
             const data = await res.json().catch(() => ({}));
@@ -194,7 +207,7 @@ async function tWachbuchPdf(button) {
             throw new Error('Der Server hat keine gültige PDF-Datei geliefert.');
         }
         // A download on a shared device must not outlive a change of identity.
-        if (token !== tToken() || epoch !== T.epoch || dienstNr !== T.status?.wachperson?.dienst_nr) return;
+        if (token !== tToken() || epoch !== T.epoch || dienstNr !== tAutor()) return;
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;

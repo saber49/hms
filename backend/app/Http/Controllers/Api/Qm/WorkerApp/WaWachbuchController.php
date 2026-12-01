@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Qm\WorkerApp;
 use App\Http\Controllers\Api\Qm\Wachbuch\WachbuchblattController;
 use App\Http\Controllers\Controller;
 use App\Services\Qm\FotoService;
+use App\Services\Qm\ObjektbuchService;
 use App\Services\Qm\WachbuchPdf;
 use App\Services\Qm\WachbuchService;
 use App\Support\Qm\Qm;
@@ -28,14 +29,30 @@ class WaWachbuchController extends Controller
     public function show(Request $request)
     {
         $dn = (string) $request->attributes->get('worker_dienst_nr');
-        $scope = ['offline_owner' => Qm::offlineOwner($dn, $request->attributes->get('qm_terminal_obj'))];
+        $objektbuch = (bool) $request->attributes->get('qm_objektbuch');
+        $terminalVersion = $request->attributes->get('qm_terminal')->kontext_version ?? 1;
+        $scope = ['offline_owner' => Qm::offlineOwner($dn, $request->attributes->get('qm_terminal_obj'),
+            $request->attributes->get('qm_terminal_obj') && (int) $terminalVersion > 1 ? (int) $terminalVersion : null)];
         if (!Qm::ready()) return response()->json($scope + ['aktiv' => false]);
-        $schicht = $this->laufendeSchicht($dn, $request->attributes->get('qm_terminal_obj'));
+        $datum = $objektbuch ? ObjektbuchService::datum($request->query('datum')) : null;
+        $schicht = $objektbuch
+            ? Qm::t('objekte')->where('obj_id', $request->attributes->get('qm_terminal_obj'))->first()
+            : $this->laufendeSchicht($dn, $request->attributes->get('qm_terminal_obj'));
         $label = \App\Support\TenantProfile::objektbuchLabel(\App\Services\TenantService::current());
+        if ($schicht && !$objektbuch && ObjektbuchService::aktiv((string) $schicht->obj_id)) {
+            return response()->json($scope + ['aktiv' => false, 'label' => $label,
+                'hinweis' => 'Das Objektwachbuch wird von der Teamleitung über den Terminal-Zugang geführt. Die Zeiterfassung bleibt unverändert.']);
+        }
+        if ($objektbuch && $schicht && !WachbuchService::aktiv((string) $schicht->obj_id)) $schicht = null;
         if (!$schicht) {
             return response()->json($scope + ['aktiv' => false, 'label' => $label, 'arten' => WachbuchService::ARTEN, 'freigabe_durch' => WachbuchService::FREIGABE_DURCH]);
         }
-        $blatt = WachbuchService::blattFuerSchicht($schicht->einsatz_id, $dn);
+        $blatt = $objektbuch
+            ? ($datum === Qm::wachbuchTag() ? ObjektbuchService::blatt((string) $schicht->obj_id, $datum)
+                : Qm::t('qm_wb_blaetter')->where('obj_id', $schicht->obj_id)->where('objektbuch_tag', $datum)->first())
+            : WachbuchService::blattFuerSchicht($schicht->einsatz_id, $dn);
+        if (!$objektbuch && !$blatt) return response()->json($scope + ['aktiv' => false, 'label' => $label]);
+        $blattIds = $objektbuch ? Qm::t('qm_wb_blaetter')->where('obj_id', $schicht->obj_id)->where('datum', $datum)->pluck('id')->all() : [(int) $blatt->id];
         $cfg = Qm::objektEinstellung($schicht->obj_id);
         $visits = Qm::t('qm_wb_eintraege')->where('obj_id', $schicht->obj_id)->where('art', 'besucher')
             ->where('zeit', '>=', now()->subDays(2))->orderBy('id')->get(['id', 'details', 'zeit']);
@@ -61,12 +78,15 @@ class WaWachbuchController extends Controller
             ->map(fn ($h) => WachbuchService::format($h) + ['umgesetzt_am' => $h->bearbeitet_am])->values();
         return response()->json($scope + [
             'aktiv' => true, 'label' => $label,
+            'objektbuch' => $objektbuch, 'objektbuch_datum' => $datum, 'objektbuch_heute' => $objektbuch ? Qm::wachbuchTag() : null,
+            'schreibbar' => !$objektbuch || ($datum === Qm::wachbuchTag() && !$blatt?->gegengezeichnet_am),
             'schicht' => [
-                'einsatz_id' => $schicht->einsatz_id, 'obj_id' => $schicht->obj_id, 'objektname' => $schicht->objektname,
-                'plan_von' => substr((string) $schicht->ist_start, 0, 5), 'plan_bis' => substr((string) $schicht->ist_ende, 0, 5),
-                'status' => $schicht->status,
+                'einsatz_id' => $objektbuch ? null : $schicht->einsatz_id, 'obj_id' => $schicht->obj_id, 'objektname' => $schicht->objektname,
+                'plan_von' => $objektbuch ? Qm::tagBeginn() : substr((string) $schicht->ist_start, 0, 5),
+                'plan_bis' => $objektbuch ? Qm::tagBeginn() : substr((string) $schicht->ist_ende, 0, 5),
+                'status' => $objektbuch ? 'objektbuch' : $schicht->status,
             ],
-            'blatt_id' => (int) $blatt->id,
+            'blatt_id' => $blatt ? (int) $blatt->id : null,
             'fotopflicht' => (bool) $cfg->fotopflicht, 'gps_grenze_m' => (int) ($cfg->gps_grenze_m ?? 150),
             'notfallkontakte' => trim((string) ($cfg->notfallkontakte ?? '')) ?: null,
             'bericht_pflicht' => (bool) $cfg->bericht_pflicht,
@@ -77,7 +97,7 @@ class WaWachbuchController extends Controller
             'offene_besucher' => $open, 'offene_uebergaben' => $handover,
             'schluesselregister' => Qm::t('qm_wb_schluessel')->where('obj_id', $schicht->obj_id)
                 ->where('aktiv', 1)->orderBy('kennung')->get(['kennung', 'bezeichnung', 'bestand_geprueft_am']),
-            'eintraege' => WachbuchService::eintraege([(int) $blatt->id]),
+            'eintraege' => WachbuchService::eintraege($blattIds),
             'hinweise' => $hinweise,
             'arten' => WachbuchService::ARTEN, 'freigabe_durch' => WachbuchService::FREIGABE_DURCH,
         ]);
@@ -90,6 +110,12 @@ class WaWachbuchController extends Controller
         $objId = (string) $request->attributes->get('qm_terminal_obj');
         abort_if($dn === '' || $objId === '', 403);
         abort_unless(Qm::ready(), 404);
+        if ($request->attributes->get('qm_objektbuch')) {
+            abort_unless(WachbuchService::aktiv($objId), 409);
+            $datum = ObjektbuchService::datum($request->query('datum'));
+            return WachbuchPdf::download($objId, $datum, false)
+                ->header('Cache-Control', 'private, no-store, max-age=0')->header('X-Content-Type-Options', 'nosniff');
+        }
         $schicht = $this->laufendeSchicht($dn, $objId);
         if (!$schicht) return response()->json(['error' => 'Kein laufender Dienst zum Exportieren.'], 409);
 
@@ -115,11 +141,12 @@ class WaWachbuchController extends Controller
         }
         [$d, $err] = WachbuchService::pruefeEintrag($input);
         if ($err) return Qm::fehler($err);
-        $blatt = $this->zielBlatt($dn, $request->input('einsatz_id'), $request->attributes->get('qm_terminal_obj'));
+        $blatt = $request->attributes->get('qm_objektbuch') ? ObjektbuchService::ziel($request)
+            : $this->zielBlatt($dn, $request->input('einsatz_id'), $request->attributes->get('qm_terminal_obj'));
         if (!$blatt) return response()->json(['error' => 'Kein laufender Dienst — das Wachbuch kann nur während der eigenen Schicht geführt werden.', 'locked' => true], 409);
         if ($blatt->gegengezeichnet_am) return response()->json(['error' => 'Das Blatt ist gegengezeichnet und eingefroren.', 'locked' => true], 409);
         if (!WachbuchService::berichtigungOk($blatt, $d['ref_id'] ?? null)) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
-        if (!empty($d['ref_id']) && (int) Qm::t('qm_wb_eintraege')->where('id', $d['ref_id'])->value('blatt_id') !== (int) $blatt->id) {
+        if (!$request->attributes->get('qm_objektbuch') && !empty($d['ref_id']) && (int) Qm::t('qm_wb_eintraege')->where('id', $d['ref_id'])->value('blatt_id') !== (int) $blatt->id) {
             return response()->json(['error' => 'Berichtigen geht nur für Einträge der eigenen Schicht.'], 403);
         }
 
@@ -148,7 +175,8 @@ class WaWachbuchController extends Controller
 
         $quelle = $request->attributes->get('qm_terminal_obj') ? 'terminal' : 'app';
         try {
-            [$row, $fotoRow] = DB::connection('tenant')->transaction(function () use ($blatt, $d, $quelle, $dn, $foto, $fotoDaten) {
+            [$row, $fotoRow] = DB::connection('tenant')->transaction(function () use ($request, $blatt, $d, $quelle, $dn, $foto, $fotoDaten) {
+                ObjektbuchService::sperreKontext($request);
                 $row = WachbuchService::append($blatt, $d, [
                     'quelle' => $quelle,
                     'dienst_nr' => $dn, 'erfasst_von' => Qm::workerName($dn),
@@ -172,13 +200,17 @@ class WaWachbuchController extends Controller
         $dn = (string) $request->attributes->get('worker_dienst_nr');
         $e = Qm::t('qm_wb_eintraege')->find($id);
         $blatt = $e ? Qm::t('qm_wb_blaetter')->find($e->blatt_id) : null;
-        if (!$e || !$blatt || $blatt->dienst_nr !== $dn) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
+        $objektbuch = (bool) $request->attributes->get('qm_objektbuch');
+        if (!$e || !$blatt || ($objektbuch
+            ? ((string) $blatt->obj_id !== (string) $request->attributes->get('qm_terminal_obj') || empty($blatt->objektbuch_tag) || $e->dienst_nr !== $dn)
+            : $blatt->dienst_nr !== $dn)) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
         if (!WachbuchService::aktiv((string) $blatt->obj_id)) return response()->json(['error' => 'Für dieses Objekt ist das Wachbuch nicht aktiv.', 'locked' => true], 409);
         if ($blatt->gegengezeichnet_am) return response()->json(['error' => 'Das Blatt ist gegengezeichnet und eingefroren.', 'locked' => true], 409);
         // Same window as entries: the running shift, or a sheet closed within
         // the offline catch-up allowance. Photos are evidence too — adding one
         // to a long-closed sheet would alter a possibly countersigned day.
-        $ziel = $this->zielBlatt($dn, $blatt->einsatz_id, $request->attributes->get('qm_terminal_obj'));
+        $ziel = $objektbuch ? ObjektbuchService::ziel($request, substr((string) $blatt->datum, 0, 10))
+            : $this->zielBlatt($dn, $blatt->einsatz_id, $request->attributes->get('qm_terminal_obj'));
         if (!$ziel || (int) $ziel->id !== (int) $blatt->id) {
             return response()->json(['error' => 'Fotos können nur während der eigenen Schicht oder bis zwölf Stunden nach Dienstende ergänzt werden.', 'locked' => true], 409);
         }
@@ -188,7 +220,13 @@ class WaWachbuchController extends Controller
             'genauigkeit_m' => 'nullable|numeric|min:0|max:100000', 'erfasst_am' => 'nullable|date',
         ]);
         if ($err) return Qm::fehler($err);
-        $f = FotoService::speichern($e, $request->file('foto'), $d + ['quelle' => $request->attributes->get('qm_terminal_obj') ? 'terminal' : 'app'], Qm::workerName($dn));
+        $f = DB::connection('tenant')->transaction(function () use ($request, $e, $d, $dn) {
+            ObjektbuchService::sperreKontext($request);
+            $blatt = Qm::t('qm_wb_blaetter')->where('id', $e->blatt_id)->lockForUpdate()->first();
+            abort_if(!$blatt || $blatt->gegengezeichnet_am, 409, 'Das Blatt ist eingefroren.');
+            abort_if(Qm::t('qm_wb_fotos')->where('eintrag_id', $e->id)->count() >= 6, 422, 'Maximal 6 Fotos je Eintrag.');
+            return FotoService::speichern($e, $request->file('foto'), $d + ['quelle' => $request->attributes->get('qm_terminal_obj') ? 'terminal' : 'app'], Qm::workerName($dn));
+        });
         return response()->json(['success' => true, 'foto' => ['id' => (int) $f->id, 'aufgenommen_am' => $f->aufgenommen_am]]);
     }
 
@@ -197,7 +235,7 @@ class WaWachbuchController extends Controller
     {
         $f = Qm::t('qm_wb_fotos as f')->join('qm_wb_eintraege as w', 'w.id', '=', 'f.eintrag_id')
             ->join('qm_wb_blaetter as b', 'b.id', '=', 'w.blatt_id')->where('f.id', $id)->first(['f.pfad', 'b.dienst_nr', 'b.obj_id']);
-        if (!$f || $f->dienst_nr !== (string) $request->attributes->get('worker_dienst_nr')) abort(404);
+        if (!$f || (!$request->attributes->get('qm_objektbuch') && $f->dienst_nr !== (string) $request->attributes->get('worker_dienst_nr'))) abort(404);
         // A terminal session is bound to its Objekt — even the guard's own
         // photos from other sites stay in the app, not on the shared device.
         $terminalObj = $request->attributes->get('qm_terminal_obj');
@@ -209,8 +247,27 @@ class WaWachbuchController extends Controller
     public function umgesetzt(Request $request, int $id)
     {
         $dn = (string) $request->attributes->get('worker_dienst_nr');
+        if ($request->attributes->get('qm_objektbuch')) {
+            return DB::connection('tenant')->transaction(function () use ($request, $id, $dn) {
+                ObjektbuchService::sperreKontext($request);
+                $blatt = ObjektbuchService::ziel($request, Qm::wachbuchTag());
+                abort_if($blatt->gegengezeichnet_am, 409, 'Das Tagesblatt ist eingefroren.');
+                $h = Qm::t('qm_wb_eintraege')->where('id', $id)->where('obj_id', $blatt->obj_id)->where('art', 'hinweis')
+                    ->where('quelle', 'kunde')->lockForUpdate()->first();
+                if (!$h) abort(404);
+                if (!$h->bearbeitet_am) {
+                    WachbuchService::append($blatt, ['art' => 'notiz', 'text' => 'Kundenhinweis umgesetzt: ' . mb_substr((string) $h->text, 0, 300)],
+                        ['quelle' => 'terminal', 'dienst_nr' => $dn, 'erfasst_von' => Qm::workerName($dn)]);
+                    Qm::t('qm_wb_eintraege')->where('id', $id)->update(['status' => 'erledigt', 'bearbeitet_am' => now()]);
+                }
+                return response()->json(['success' => true]);
+            });
+        }
         $h = Qm::t('qm_wb_eintraege')->where('id', $id)->where('art', 'hinweis')->first();
         $schicht = $this->laufendeSchicht($dn, $request->attributes->get('qm_terminal_obj'));
+        if ($schicht && ObjektbuchService::aktiv((string) $schicht->obj_id)) {
+            return response()->json(['error' => 'Hinweise werden hier ausschließlich von der Teamleitung bestätigt.'], 403);
+        }
         if (!$h || !$schicht || $h->obj_id !== $schicht->obj_id) return response()->json(['error' => 'Hinweis nicht gefunden'], 404);
         if (!$h->bearbeitet_am) {
             Qm::t('qm_wb_eintraege')->where('id', $id)->update(['status' => 'erledigt', 'bearbeitet_am' => now()]);
@@ -237,12 +294,12 @@ class WaWachbuchController extends Controller
     /** Sheet an entry goes to: the running shift, or (offline catch-up) a recently closed own sheet. */
     private function zielBlatt(string $dn, $einsatzId, ?string $nurObjekt): ?object
     {
-        if ($s = $this->laufendeSchicht($dn, $nurObjekt)) {
+        if (($s = $this->laufendeSchicht($dn, $nurObjekt)) && !ObjektbuchService::aktiv((string) $s->obj_id)) {
             if (!$einsatzId || (string) $einsatzId === (string) $s->einsatz_id) return WachbuchService::blattFuerSchicht($s->einsatz_id, $dn);
         }
         if (!$einsatzId) return null;
         $b = Qm::t('qm_wb_blaetter')->where('einsatz_id', (string) $einsatzId)->where('dienst_nr', $dn)->first();
-        if (!$b || ($nurObjekt && $b->obj_id !== $nurObjekt) || !WachbuchService::aktiv((string) $b->obj_id)) return null;
+        if (!$b || ($nurObjekt && $b->obj_id !== $nurObjekt) || !WachbuchService::aktiv((string) $b->obj_id) || ObjektbuchService::aktiv((string) $b->obj_id)) return null;
         return $b->geschlossen_am && now()->subHours(self::NACHREICHEN_STD)->lte($b->geschlossen_am) ? $b : null;
     }
 }

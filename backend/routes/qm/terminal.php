@@ -27,6 +27,9 @@ Route::prefix('qm-terminal')->middleware(['qm.terminal:wachperson', 'tenant.boun
     Route::post('/wachperson/abmelden', [TerminalController::class, 'abmelden']);
     Route::post('/check-in', [TerminalController::class, 'checkIn']);
     Route::post('/check-out', [TerminalController::class, 'checkOut']);
+});
+
+Route::prefix('qm-terminal')->middleware(['qm.terminal:schreiber', 'tenant.boundary'])->group(function () {
     Route::get('/wachbuch', [WaWachbuchController::class, 'show']);
     Route::get('/wachbuch/pdf', [WaWachbuchController::class, 'terminalPdf'])->middleware('throttle:qm-pdf');
     Route::post('/wachbuch/eintraege', [WaWachbuchController::class, 'store'])->middleware('throttle:qm-worker');

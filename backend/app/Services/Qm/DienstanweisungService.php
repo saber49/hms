@@ -183,10 +183,10 @@ class DienstanweisungService
     }
 
     /** Current DAs of every Objekt the worker works at, with his confirmation state. */
-    public static function fuerMitarbeiter(string $dienstNr): array
+    public static function fuerMitarbeiter(string $dienstNr, ?string $zugewiesenesObjekt = null): array
     {
         $heute = Qm::heute();
-        $objIds = Qm::t('einsatz_mitarbeiter as em')->join('einsaetze as e', 'e.einsatz_id', '=', 'em.einsatz_id')
+        $objIds = $zugewiesenesObjekt !== null ? [$zugewiesenesObjekt] : Qm::t('einsatz_mitarbeiter as em')->join('einsaetze as e', 'e.einsatz_id', '=', 'em.einsatz_id')
             ->where('em.dienst_nr', $dienstNr)
             ->whereBetween('e.datum', [Carbon::parse($heute)->subDays(90)->toDateString(), Carbon::parse($heute)->addDays(30)->toDateString()])
             ->distinct()->pluck('e.obj_id')->filter()->all();

@@ -44,6 +44,7 @@ class WachbuchService
     {
         $e = Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->first(['einsatz_id', 'obj_id', 'datum']);
         if (!$e || !$e->obj_id) return null;
+        if (ObjektbuchService::aktiv((string) $e->obj_id)) return null;
         $b = Qm::t('qm_wb_blaetter')->where('einsatz_id', $einsatzId)->where('dienst_nr', $dienstNr)->first();
         if ($b) return $b;
         try {
@@ -61,6 +62,9 @@ class WachbuchService
     /** Office sheet of an Objekt and day (entries written without a shift). */
     public static function bueroBlatt(string $objId, string $datum): object
     {
+        if ($datum === Qm::wachbuchTag() && ObjektbuchService::aktiv($objId)) {
+            return ObjektbuchService::blatt($objId, $datum);
+        }
         $b = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)
             ->whereNull('einsatz_id')->whereNull('dienst_nr')->orderByDesc('id')->first();
         if ($b && !$b->gegengezeichnet_am) return $b;
@@ -90,6 +94,10 @@ class WachbuchService
                 if ((int) $dup->blatt_id !== (int) $blatt->id || $dup->obj_id !== $blatt->obj_id) {
                     throw new \DomainException('Diese Offline-ID gehört zu einem anderen Wachbuchblatt.');
                 }
+                if (in_array($ctx['quelle'] ?? 'app', ['app', 'terminal'], true)
+                    && $dup->dienst_nr !== ($ctx['dienst_nr'] ?? null)) {
+                    throw new \DomainException('Diese Offline-ID gehört zu einem anderen Verfasser.');
+                }
                 return $dup;
             }
         }
@@ -97,10 +105,27 @@ class WachbuchService
         $id = DB::connection('tenant')->transaction(function () use ($blatt, $e, $ctx) {
             $b = Qm::t('qm_wb_blaetter')->where('id', $blatt->id)->lockForUpdate()->first();
             if (!$b || $b->obj_id !== $blatt->obj_id) throw new \DomainException('Wachbuchblatt nicht gefunden.');
+            // Two retries may both miss the fast lookup before acquiring
+            // this sheet lock. Re-check before assigning the next number.
+            if (!empty($e['client_uuid'])) {
+                $dup = Qm::t('qm_wb_eintraege')->where('client_uuid', $e['client_uuid'])->first();
+                if ($dup) {
+                    if ((int) $dup->blatt_id !== (int) $b->id || $dup->obj_id !== $b->obj_id
+                        || (in_array($ctx['quelle'] ?? 'app', ['app', 'terminal'], true) && $dup->dienst_nr !== ($ctx['dienst_nr'] ?? null))) {
+                        throw new \DomainException('Diese Offline-ID gehört zu einem anderen Kontext.');
+                    }
+                    return $dup->id;
+                }
+            }
             // A countersignature freezes the sheet. Later office entries,
             // corrections, offline catch-ups and status edits must create a
             // NEW sheet/record elsewhere — never change what was signed.
             if ($b->gegengezeichnet_am) throw new \DomainException('Das Blatt ist bereits gegengezeichnet und darf nicht mehr geändert werden.');
+            if (empty($ctx['auto']) && in_array($ctx['quelle'] ?? 'app', ['app', 'terminal'], true)
+                && ObjektbuchService::aktiv((string) $b->obj_id)
+                && (($ctx['quelle'] ?? 'app') === 'app' || empty($b->objektbuch_tag))) {
+                throw new \DomainException('Dieses Objektwachbuch wird ausschließlich über den Zugang der Teamleitung geführt.');
+            }
             if (empty($ctx['auto'])) {
                 [$e, $error] = self::pruefeObjektEintrag($b, $e, true);
                 if ($error) throw new \DomainException(collect($error)->flatten()->first());
@@ -110,7 +135,8 @@ class WachbuchService
             $now = Carbon::now()->startOfSecond();
             $erfasst = !empty($e['erfasst_am']) ? Carbon::parse($e['erfasst_am']) : null;
             // Device time more than 2 minutes in the past = recorded offline.
-            $nachgereicht = $erfasst && $erfasst->lt($now->copy()->subMinutes(2));
+            $nachgereicht = ($erfasst && $erfasst->lt($now->copy()->subMinutes(2)))
+                || (!empty($b->objektbuch_tag) && substr((string) $b->objektbuch_tag, 0, 10) < Qm::wachbuchTag());
             $row = [
                 'blatt_id'     => $b->id,
                 'obj_id'       => $b->obj_id,
