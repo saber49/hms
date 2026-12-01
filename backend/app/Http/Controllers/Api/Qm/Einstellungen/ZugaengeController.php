@@ -39,6 +39,7 @@ class ZugaengeController extends Controller
                 'betriebsart' => $t[$o->obj_id]->betriebsart ?? 'schicht',
                 'leitung_dienst_nr' => $t[$o->obj_id]->leitung_dienst_nr ?? null,
                 'kontext_version' => (int) ($t[$o->obj_id]->kontext_version ?? 1),
+                'leitungen' => ObjektbuchService::bereit() ? ObjektbuchService::zugaenge((int) $t[$o->obj_id]->id)->values() : [],
             ] : null,
         ])->values(), 'objektbuch_bereit' => ObjektbuchService::bereit()]);
     }
@@ -51,16 +52,43 @@ class ZugaengeController extends Controller
         abort_unless(ObjektbuchService::bereit(), 409, 'Die Objektbuch-Erweiterung ist noch nicht eingerichtet.');
         [$d, $err] = Qm::pruefe($request->all(), [
             'betriebsart' => 'required|in:schicht,objektbuch',
-            'leitung_dienst_nr' => 'nullable|string|max:10|required_if:betriebsart,objektbuch',
+            'leitung_dienst_nr' => 'nullable|string|max:10',
             'kontext_version' => 'required|integer|min:1', 'bestaetigt' => 'required|accepted',
         ]);
         if ($err) return Qm::fehler($err);
         $t = Qm::t('qm_terminals')->where('obj_id', $objId)->first();
         if (!$t) return response()->json(['error' => 'Bitte zuerst einen Terminal-Zugang anlegen.'], 404);
-        $leitung = $d['betriebsart'] === 'objektbuch' ? $d['leitung_dienst_nr'] : null;
+        $leitung = $d['betriebsart'] === 'objektbuch' ? ($d['leitung_dienst_nr'] ?? null) : null;
         if ($leitung && !$this->workerImScope($u, $leitung)) return response()->json(['error' => 'Teamleitung nicht gefunden oder nicht im erlaubten Bereich.'], 404);
         $pin = ObjektbuchService::modusSetzen($t, $d['betriebsart'], $leitung, (int) $d['kontext_version'], $u);
         return response()->json(['success' => true, 'kennung' => $t->kennung, 'pin' => $pin]);
+    }
+
+    /** POST /api/qm/terminals/{objId}/leitung {dienst_nr} — add a leader or reissue his PIN (shown once). */
+    public function leitungPin(Request $request, string $objId)
+    {
+        $u = $request->user();
+        if ($e = $this->nichtBereit() ?? $this->objektOderFehler($u, $objId) ?? $this->rechtOderFehler($u, 'terminal_pin')) return $e;
+        abort_unless(ObjektbuchService::bereit(), 409, 'Die Objektbuch-Erweiterung ist noch nicht eingerichtet.');
+        [$d, $err] = Qm::pruefe($request->all(), ['dienst_nr' => 'required|string|max:10']);
+        if ($err) return Qm::fehler($err);
+        $t = Qm::t('qm_terminals')->where('obj_id', $objId)->first();
+        if (!$t) return response()->json(['error' => 'Bitte zuerst einen Terminal-Zugang anlegen.'], 404);
+        if (!$this->workerImScope($u, $d['dienst_nr'])) return response()->json(['error' => 'Teamleitung nicht gefunden oder nicht im erlaubten Bereich.'], 404);
+        $pin = ObjektbuchService::leitungZugang($t, $d['dienst_nr'], $u);
+        return response()->json(['success' => true, 'kennung' => $t->kennung, 'pin' => $pin, 'dienst_nr' => $d['dienst_nr']]);
+    }
+
+    /** POST /api/qm/terminals/{objId}/leitung/{dienstNr}/entfernen — revoke ONE leader; book and other leaders stay. */
+    public function leitungEntfernen(Request $request, string $objId, string $dienstNr)
+    {
+        $u = $request->user();
+        if ($e = $this->nichtBereit() ?? $this->objektOderFehler($u, $objId) ?? $this->rechtOderFehler($u, 'terminal_pin')) return $e;
+        abort_unless(ObjektbuchService::bereit(), 409, 'Die Objektbuch-Erweiterung ist noch nicht eingerichtet.');
+        $t = Qm::t('qm_terminals')->where('obj_id', $objId)->first();
+        if (!$t) return response()->json(['error' => 'Bitte zuerst einen Terminal-Zugang anlegen.'], 404);
+        ObjektbuchService::leitungEntfernen($t, $dienstNr, $u);
+        return response()->json(['success' => true]);
     }
 
     /** POST /api/qm/terminals/{objId}/pin — create the terminal or issue a new PIN (shown once). */

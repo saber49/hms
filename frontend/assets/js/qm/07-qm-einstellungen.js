@@ -153,11 +153,11 @@ async function qmStTerminals() {
             <thead><tr><th>Objekt</th><th>Kennung</th><th>Status</th><th>Zuletzt genutzt</th><th class="crm-num">Offene Sitzungen</th><th></th></tr></thead>
             <tbody>${(r.data.terminals || []).map(o => { const t = o.terminal; return `<tr>
                 <td><strong>${qmE(o.objektname)}</strong><div class="crm-sub">${qmE(o.kundenname || '')}${o.wachbuch_aktiv ? '' : ' · ' + qmE(qmLabel()) + ' nicht aktiv'}</div></td>
-                <td>${t ? `<code>${qmE(t.kennung)}</code><div class="crm-sub">${t.betriebsart === 'objektbuch' ? 'Objektwachbuch · Teamleitung ' + qmE(t.leitung_dienst_nr) : 'Persönliche Schichtbücher'}</div>` : '–'}</td>
+                <td>${t ? `<code>${qmE(t.kennung)}</code><div class="crm-sub">${t.betriebsart === 'objektbuch' ? 'Objektwachbuch · ' + ((t.leitungen || []).filter(l => l.aktiv).length) + ' Teamleitung(en)' : 'Persönliche Schichtbücher'}</div>` : '–'}</td>
                 <td>${!t ? qmBadge('kein Zugang') : (t.gesperrt_seit ? qmBadge('gesperrt seit ' + qmDT(t.gesperrt_seit), 'err') : (t.aktiv ? qmBadge('aktiv', 'ok') : qmBadge('deaktiviert')))}</td>
                 <td>${t?.letzte_anmeldung ? qmE(qmDT(t.letzte_anmeldung)) : '–'}</td><td class="crm-num">${t ? t.sitzungen : ''}</td>
                 <td class="crm-actions">
-                    <md-outlined-button onclick="qmTerminalPin('${qmE(o.obj_id)}', ${t ? 1 : 0})"><md-icon slot="icon">key</md-icon>${t ? 'Neue PIN' : 'Zugang anlegen'}</md-outlined-button>
+                    ${!t || t.betriebsart !== 'objektbuch' ? `<md-outlined-button onclick="qmTerminalPin('${qmE(o.obj_id)}', ${t ? 1 : 0})"><md-icon slot="icon">key</md-icon>${t ? 'Neue PIN' : 'Zugang anlegen'}</md-outlined-button>` : ''}
                     ${t && r.data.objektbuch_bereit ? `<md-outlined-button onclick="qmTerminalModusDialog('${qmE(o.obj_id)}')"><md-icon slot="icon">menu_book</md-icon>Betriebsart & Teamleitung</md-outlined-button>` : ''}
                     ${t ? `<md-text-button onclick="qmTerminalAktiv('${qmE(o.obj_id)}', ${t.aktiv && !t.gesperrt_seit ? 0 : 1})">${t.aktiv && !t.gesperrt_seit ? 'Sperren' : 'Entsperren'}</md-text-button>` : ''}
                 </td></tr>`; }).join('') || `<tr><td colspan="6" class="crm-muted">Keine Objekte</td></tr>`}</tbody></table></div></div>`;
@@ -167,33 +167,82 @@ async function qmTerminalModusDialog(objId) {
     if (!objekt?.terminal) return;
     const r = await qmGet(QM_API + '/pins');
     if (qmFehler(r)) return;
+    qm.cache.terminalModus = { objId, version: objekt.terminal.kontext_version, mitarbeiter: r.data.mitarbeiter || [] };
+    openModal('Terminal · ' + objekt.objektname, '<div id="qtBody"></div>',
+        `<md-filled-button id="qtSave" onclick="qmTerminalModusSpeichern()"><md-icon slot="icon">save</md-icon>Betriebsart speichern</md-filled-button>`, 'modal-lg');
+    qmTerminalModusRender();
+}
+function qmTerminalModusRender() {
+    const setup = qm.cache.terminalModus;
+    const objekt = (qm.cache.terminals || []).find(o => o.obj_id === setup?.objId);
+    const box = document.getElementById('qtBody');
+    if (!setup || !objekt?.terminal || !box) return;
     const t = objekt.terminal;
-    qm.cache.terminalModus = { objId, version: t.kontext_version };
-    openModal('Terminal · ' + objekt.objektname, `
-        <div class="crm-form crm-form-grid">
-            <md-outlined-select class="crm-fld crm-span2" label="Betriebsart" id="qt_modus">
-                <md-select-option value="objektbuch" ${t.betriebsart === 'objektbuch' ? 'selected' : ''}><div slot="headline">Ein Objektwachbuch · Teamleitung</div></md-select-option>
-                <md-select-option value="schicht" ${t.betriebsart !== 'objektbuch' ? 'selected' : ''}><div slot="headline">Persönliche Schichtbücher (bisheriger Modus)</div></md-select-option>
-            </md-outlined-select>
-            <md-outlined-select class="crm-fld crm-span2" label="Verantwortliche Teamleitung (für Objektwachbuch)" id="qt_leitung">
-                <md-select-option value=""><div slot="headline">Bitte ausdrücklich zuweisen</div></md-select-option>
-                ${(r.data.mitarbeiter || []).map(m => `<md-select-option value="${qmE(m.dienst_nr)}" ${m.dienst_nr === t.leitung_dienst_nr ? 'selected' : ''}><div slot="headline">${qmE(m.name)} · ${qmE(m.dienst_nr)}</div></md-select-option>`).join('')}
-            </md-outlined-select>
-            <div class="crm-banner crm-span2">Die Teamleitung erhält Schreib- und Leserecht für das gesamte Wachbuch dieses Objekts.
-                Kein Check-in/Check-out am Terminal; die Arbeitszeiterfassung in der App bleibt unverändert.
-                Neue persönliche Schichtbücher werden hier nicht mehr angelegt. Alte Einträge und Signaturen bleiben erhalten.</div>
-            <label class="crm-switch-row crm-span2"><md-checkbox id="qt_bestaetigt"></md-checkbox>
-                Offene Offline-Einträge geprüft. Neue PIN ausgeben; alle bisherigen Terminal-Sitzungen beenden.
-                Die PIN nur der benannten Teamleitung geben.</label>
-        </div>`, `<md-filled-button id="qtSave" onclick="qmTerminalModusSpeichern()"><md-icon slot="icon">save</md-icon>Speichern & neue PIN</md-filled-button>`, 'modal-lg');
+    const leitungen = t.leitungen || [];
+    const aktive = leitungen.filter(l => l.aktiv && l.worker_aktiv);
+    box.innerHTML = `<div class="crm-form crm-form-grid">
+        <md-outlined-select class="crm-fld crm-span2" label="Betriebsart" id="qt_modus">
+            <md-select-option value="objektbuch" ${t.betriebsart === 'objektbuch' ? 'selected' : ''}><div slot="headline">Ein Objektwachbuch · Teamleitungen</div></md-select-option>
+            <md-select-option value="schicht" ${t.betriebsart !== 'objektbuch' ? 'selected' : ''}><div slot="headline">Persönliche Schichtbücher (bisheriger Modus)</div></md-select-option>
+        </md-outlined-select>
+        <div class="crm-banner crm-span2">Im Objektwachbuch schreiben die zugewiesenen Teamleitungen in ein gemeinsames Buch — jede mit ihrem eigenen Zugang, ohne Zeiterfassung.
+            Das Entfernen einer Teamleitung beendet nur ihren Zugang; Buch und andere Teamleitungen bleiben unverändert.
+            Neue persönliche Schichtbücher entstehen hier nicht. Alte Einträge und Signaturen bleiben erhalten.</div>
+        <div class="crm-span2"><strong>Teamleitungen dieses Objekts</strong>
+            ${leitungen.length ? `<div class="table-container"><table class="crm-table qm-table"><tbody>${leitungen.map(l => `<tr>
+                <td><strong>${qmE(l.name)}</strong><div class="crm-sub">${qmE(l.dienst_nr)}</div></td>
+                <td>${!l.aktiv ? qmBadge('Zugang entzogen', 'err') : (!l.worker_aktiv ? qmBadge('Mitarbeiter inaktiv', 'warn') : qmBadge('aktiv', 'ok'))}</td>
+                <td class="crm-actions"><md-outlined-button onclick="qmLeitungPin('${qmE(setup.objId)}','${qmE(l.dienst_nr)}')"><md-icon slot="icon">key</md-icon>Neue PIN</md-outlined-button>
+                    ${l.aktiv ? `<md-text-button onclick="qmLeitungEntfernen('${qmE(setup.objId)}','${qmE(l.dienst_nr)}','${qmE(l.name)}')">Entfernen</md-text-button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+                : '<div class="crm-muted" style="margin:8px 0">Noch keine Teamleitung zugewiesen.</div>'}
+            <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:10px">
+                <md-outlined-select class="crm-fld" label="Teamleitung hinzufügen" id="qt_neu" style="min-width:260px">
+                    <md-select-option value=""><div slot="headline">Bitte ausdrücklich auswählen</div></md-select-option>
+                    ${setup.mitarbeiter.map(m => `<md-select-option value="${qmE(m.dienst_nr)}"><div slot="headline">${qmE(m.name)} · ${qmE(m.dienst_nr)}</div></md-select-option>`).join('')}
+                </md-outlined-select>
+                <md-outlined-button onclick="qmLeitungPin('${qmE(setup.objId)}')"><md-icon slot="icon">person_add</md-icon>Hinzufügen & PIN erzeugen</md-outlined-button>
+            </div>
+        </div>
+        <label class="crm-switch-row crm-span2"><md-checkbox id="qt_bestaetigt"></md-checkbox>
+            Offene Offline-Einträge geprüft. Beim Wechsel der Betriebsart enden alle Terminal-Sitzungen und die Zugänge müssen sich neu anmelden.</label>
+    </div>`;
+}
+async function qmTerminalleitungenNeuLaden(objId) {
+    const r = await qmGet(QM_API + '/terminals');
+    if (r.ok) {
+        qm.cache.terminals = r.data.terminals || [];
+        const setup = qm.cache.terminalModus;
+        const objekt = qm.cache.terminals.find(o => o.obj_id === objId);
+        if (setup && objekt?.terminal) setup.version = objekt.terminal.kontext_version;
+    }
+    qmTerminalModusRender();
+}
+async function qmLeitungPin(objId, dn) {
+    const dienstNr = dn || qmV('qt_neu');
+    if (!dienstNr) return showToast('Bitte zuerst eine Teamleitung auswählen.', 'error');
+    const r = await qmReq('POST', QM_API + '/terminals/' + encodeURIComponent(objId) + '/leitung', { dienst_nr: dienstNr });
+    if (qmFehler(r)) return;
+    const name = ((qm.cache.terminalModus?.mitarbeiter || []).find(m => m.dienst_nr === dienstNr)?.name) || dienstNr;
+    qmGeheim('Terminal-Zugang für ' + name, [['Objekt-Kennung', r.data.kennung], ['Persönliche PIN', r.data.pin]],
+        'Nur jetzt sichtbar. Ausschließlich an diese Teamleitung weitergeben — jede Teamleitung hat ihren eigenen Zugang. Ihre bisherigen Sitzungen sind beendet.');
+    qmTerminalleitungenNeuLaden(objId);
+}
+async function qmLeitungEntfernen(objId, dn, name) {
+    if (!(await mdConfirm('Zugang von ' + name + ' entziehen? Nur seine Sitzungen enden; das gemeinsame Buch und die anderen Teamleitungen bleiben unverändert. Seine bisherigen Einträge bleiben erhalten.',
+        { title: 'Teamleitung entfernen', confirmLabel: 'Entfernen' }))) return;
+    const r = await qmReq('POST', QM_API + '/terminals/' + encodeURIComponent(objId) + '/leitung/' + encodeURIComponent(dn) + '/entfernen');
+    if (qmFehler(r)) return;
+    showToast('Zugang entzogen');
+    qmTerminalleitungenNeuLaden(objId);
 }
 async function qmTerminalModusSpeichern() {
     const setup = qm.cache.terminalModus;
     if (!setup) return;
-    const body = { betriebsart: qmV('qt_modus'), leitung_dienst_nr: qmV('qt_leitung') || null,
-        kontext_version: setup.version, bestaetigt: !!document.getElementById('qt_bestaetigt')?.checked };
+    const objekt = (qm.cache.terminals || []).find(o => o.obj_id === setup.objId);
+    const aktive = (objekt?.terminal?.leitungen || []).filter(l => l.aktiv && l.worker_aktiv);
+    const body = { betriebsart: qmV('qt_modus'), kontext_version: setup.version, bestaetigt: !!document.getElementById('qt_bestaetigt')?.checked };
     if (!body.bestaetigt) return showToast('Bitte die Hinweise prüfen und bestätigen.', 'error');
-    if (body.betriebsart === 'objektbuch' && !body.leitung_dienst_nr) return showToast('Bitte eine Teamleitung zuweisen.', 'error');
+    if (body.betriebsart === 'objektbuch' && !aktive.length) return showToast('Bitte zuerst mindestens eine Teamleitung mit eigenem Zugang hinzufügen.', 'error');
     const button = document.getElementById('qtSave');
     if (!button || button.disabled) return;
     button.disabled = true;
@@ -201,11 +250,9 @@ async function qmTerminalModusSpeichern() {
     button.disabled = false;
     if (qmFehler(r)) return;
     closeModal();
-    if (r.data.pin) qmGeheim(body.betriebsart === 'objektbuch' ? 'Terminal-Zugang der Teamleitung' : 'Terminal-Zugang',
-        [['Objekt-Kennung', r.data.kennung], ['Neue PIN', r.data.pin]],
-        body.betriebsart === 'objektbuch' ? 'Nur jetzt sichtbar. Ausschließlich an die zugewiesene Teamleitung weitergeben. Bisherige Sitzungen sind beendet.'
-            : 'Nur jetzt sichtbar. Die bisherige PIN und alle bisherigen Sitzungen sind ungültig.');
-    else showToast('Einstellungen unverändert.');
+    if (r.data.pin) qmGeheim('Terminal-Zugang', [['Objekt-Kennung', r.data.kennung], ['Neue PIN', r.data.pin]],
+        'Nur jetzt sichtbar. Die bisherige PIN und alle bisherigen Sitzungen sind ungültig.');
+    else showToast('Betriebsart gespeichert. Alle Sitzungen wurden beendet.');
     qmStTerminals();
 }
 async function qmTerminalPin(objId, vorhanden) {

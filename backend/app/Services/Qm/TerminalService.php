@@ -131,7 +131,12 @@ class TerminalService
         $falsch = [];
         foreach ($kandidaten as [$tenant, $t]) {
             if (!$t->aktiv || $t->gesperrt_seit) { $gesperrt = true; continue; }
-            if (Hash::check($pin, $t->pin_hash)) { $treffer = [$tenant, $t]; break; }
+            // Leader credentials live in the candidate's OWN tenant database —
+            // after the discovery loop the connection still points at the last
+            // tenant scanned, so rebind explicitly before reading them.
+            TenantService::switchToTenant($tenant);
+            Qm::forget();
+            if (self::pinTreffer($t, $pin)[0]) { $treffer = [$tenant, $t]; break; }
             $falsch[] = [$tenant, $t];
         }
         if (!$treffer && count($kandidaten) === 1 && $falsch) {
@@ -153,22 +158,26 @@ class TerminalService
                 // Discovery may overlap a PIN reset or leader reassignment.
                 // Re-check under the same row lock used by office changes.
                 $t = Qm::t('qm_terminals')->where('id', $t->id)->lockForUpdate()->first();
-                if (!$t || !$t->aktiv || $t->gesperrt_seit || !Hash::check($pin, $t->pin_hash)) {
+                if (!$t || !$t->aktiv || $t->gesperrt_seit) {
                     return [null, ['Objekt-Kennung oder PIN nicht mehr gültig. Bitte erneut anmelden.', 401]];
                 }
                 if (!in_array($t->betriebsart ?? 'schicht', ['schicht', 'objektbuch'], true)) {
                     return [null, ['Ungültige Terminal-Betriebsart. Bitte das Büro kontaktieren.', 403]];
                 }
-                if (($t->betriebsart ?? 'schicht') === 'objektbuch'
-                    && !Qm::t('mitarbeiter')->where('dienst_nr', $t->leitung_dienst_nr)->where('aktiv', 1)->exists()) {
-                    return [null, ['Keine aktive Teamleitung zugewiesen. Bitte das Büro kontaktieren.', 403]];
+                [$passt, $leitungDn] = self::pinTreffer($t, $pin);
+                if (!$passt) {
+                    return [null, ['Objekt-Kennung oder PIN nicht mehr gültig. Bitte erneut anmelden.', 401]];
+                }
+                if ($leitungDn !== null
+                    && !Qm::t('mitarbeiter')->where('dienst_nr', $leitungDn)->where('aktiv', 1)->exists()) {
+                    return [null, ['Diese Teamleitung ist nicht mehr aktiv. Bitte das Büro kontaktieren.', 403]];
                 }
                 $plain = bin2hex(random_bytes(32));
                 $sitzungStd = Qm::intSetting('terminal_sitzung_std', 12);
                 $sitzungStd = in_array($sitzungStd, [8, 12, 24], true) ? $sitzungStd : 12;
                 $sid = Qm::t('qm_terminal_sitzungen')->insertGetId([
                     'terminal_id' => $t->id, 'token_hash' => hash('sha256', $plain), 'start' => now(),
-                    'laeuft_ab' => now()->addHours($sitzungStd),
+                    'laeuft_ab' => now()->addHours($sitzungStd), 'dienst_nr' => $leitungDn,
                     'geraet' => $geraet ? mb_substr($geraet, 0, 255) : null, 'ip' => $ip,
                 ]);
                 DB::connection('mysql')->table('personal_access_tokens')->insert([
@@ -179,13 +188,33 @@ class TerminalService
                     'created_at' => now(), 'updated_at' => now(),
                 ]);
                 Qm::t('qm_terminals')->where('id', $t->id)->update(['fehlversuche' => 0, 'letzte_anmeldung' => now()]);
-                Qm::log('terminal', $t->id, 'anmeldung', null, ['geraet' => $geraet, 'ip' => $ip]);
+                Qm::log('terminal', $t->id, 'anmeldung', null, ['geraet' => $geraet, 'ip' => $ip, 'dienst_nr' => $leitungDn]);
                 return [['token' => $plain, 'tenant_slug' => $tenant->slug], null];
             });
         } finally {
             TenantService::reset();
             Qm::forget();
         }
+    }
+
+    /**
+     * Does the PIN open this terminal, and for whom? Objektbuch terminals
+     * accept ONLY personal leader credentials (qm_terminal_zugaenge) — the
+     * legacy terminal PIN never writes under an unknown identity. Shift
+     * terminals use their own shared PIN as before.
+     *
+     * @return array{0: bool, 1: ?string} [matched, leader dienst_nr or null]
+     */
+    private static function pinTreffer(object $t, string $pin): array
+    {
+        if (($t->betriebsart ?? 'schicht') === 'objektbuch') {
+            if (!Schema::connection('tenant')->hasTable('qm_terminal_zugaenge')) return [false, null];
+            foreach (Qm::t('qm_terminal_zugaenge')->where('terminal_id', $t->id)->where('aktiv', 1)->get() as $z) {
+                if ($z->pin_hash && Hash::check($pin, $z->pin_hash)) return [true, (string) $z->dienst_nr];
+            }
+            return [false, null];
+        }
+        return [$t->pin_hash && Hash::check($pin, $t->pin_hash), null];
     }
 
     private static function fehlversuch(object $t): void

@@ -38,6 +38,14 @@ class ObjektbuchTerminalTest extends TestCase
         $tenant->id = 1;
         TenantService::switchToTenant($tenant);
         BereichScope::invalidateStaticCache();
+        Schema::connection('mysql')->create('personal_access_tokens', function (Blueprint $t) {
+            $t->id();
+            $t->string('tokenable_type');
+            $t->integer('tokenable_id');
+            $t->string('token')->default('');
+            $t->text('abilities')->nullable();
+            $t->timestamp('expires_at')->nullable();
+        });
         Schema::connection('mysql')->create('central_users', function (Blueprint $t) {
             $t->id();
             $t->integer('tenant_id');
@@ -85,6 +93,7 @@ class ObjektbuchTerminalTest extends TestCase
             '2026_11_09_100000_qm_01_grundlagen.php', '2026_11_09_100100_qm_02_wachbuch.php',
             '2026_11_09_100200_qm_03_dienstanweisungen.php', '2026_11_09_100300_qm_04_terminal_pin.php',
             '2026_11_23_100000_qm_08_tagesberichte.php', '2026_12_01_010000_qm_objektbuch_terminal.php',
+            '2026_12_02_010000_qm_terminal_leitungen.php',
         ] as $file) (require database_path('migrations/tenant/' . $file))->up();
         Qm::t('kunden')->insert(['kunde_id' => 'K1', 'kundenname' => 'Kunde']);
         foreach (['OA', 'OB'] as $obj) {
@@ -94,6 +103,7 @@ class ObjektbuchTerminalTest extends TestCase
         foreach (['W1', 'W2'] as $worker) Qm::t('mitarbeiter')->insert(['dienst_nr' => $worker, 'vorname' => 'Leitung', 'name' => $worker]);
         Qm::t('qm_terminals')->insert(['obj_id' => 'OA', 'kennung' => 'OA-TEST', 'pin_hash' => Hash::make('123456'),
             'betriebsart' => 'objektbuch', 'leitung_dienst_nr' => 'W1', 'kontext_version' => 2, 'objektbuch_ab' => now()]);
+        Qm::t('qm_terminal_zugaenge')->insert(['terminal_id' => 1, 'dienst_nr' => 'W1', 'pin_hash' => Hash::make('123456'), 'aktiv' => 1]);
         $this->neueSitzung();
         Qm::forget();
     }
@@ -105,9 +115,10 @@ class ObjektbuchTerminalTest extends TestCase
         parent::tearDown();
     }
 
-    private function neueSitzung(): void
+    private function neueSitzung(string $dienstNr = 'W1'): void
     {
-        Qm::t('qm_terminal_sitzungen')->insert(['terminal_id' => 1, 'token_hash' => hash('sha256', uniqid('', true)), 'laeuft_ab' => now()->addHours(12)]);
+        Qm::t('qm_terminal_sitzungen')->insert(['terminal_id' => 1, 'token_hash' => hash('sha256', uniqid('', true)),
+            'dienst_nr' => $dienstNr, 'laeuft_ab' => now()->addHours(12)]);
     }
 
     private function request(array $body = [], bool $terminal = true, string $method = 'POST', string $worker = 'W1'): Request
@@ -215,29 +226,70 @@ class ObjektbuchTerminalTest extends TestCase
         $this->assertSame($snapshot, (array) Qm::t('qm_wb_blaetter')->find($legacy));
     }
 
-    public function test_mode_and_leader_change_rotate_pin_end_sessions_and_partition_offline_evidence(): void
+    public function test_leader_rotation_revocation_and_mode_flip_partition_access_and_offline_evidence(): void
     {
         $controller = new WaWachbuchController();
         $oldRequest = $this->request($this->note());
         $oldOwner = Qm::offlineOwner('W1', 'OA', 2);
         $blatt = ObjektbuchService::blatt('OA', Qm::wachbuchTag());
-        $pin = ObjektbuchService::modusSetzen(Qm::t('qm_terminals')->first(), 'objektbuch', 'W2', 2, null);
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $pin);
         $terminal = Qm::t('qm_terminals')->first();
-        $this->assertTrue(Hash::check($pin, $terminal->pin_hash));
-        $this->assertSame(3, $terminal->kontext_version);
-        $this->assertNotNull(Qm::t('qm_terminal_sitzungen')->first()->ende);
+
+        // Adding a second leader issues only HIS pin and ends nobody's session.
+        $pin2 = ObjektbuchService::leitungZugang($terminal, 'W2', null);
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $pin2);
+        $this->assertTrue(Hash::check($pin2, Qm::t('qm_terminal_zugaenge')->where('dienst_nr', 'W2')->first()->pin_hash));
+        $this->assertSame(2, (int) Qm::t('qm_terminals')->first()->kontext_version);
+        $this->assertNull(Qm::t('qm_terminal_sitzungen')->first()->ende);
+
+        // Both leaders write into the SAME canonical book, each under his own name.
+        $this->assertSame(200, $controller->store($this->request($this->note('Von W1')))->getStatusCode());
+        $this->neueSitzung('W2');
+        $this->assertSame(200, $controller->store($this->request($this->note('Von W2'), true, 'POST', 'W2'))->getStatusCode());
+        $eintraege = Qm::t('qm_wb_eintraege')->orderBy('id')->get();
+        $this->assertSame([$blatt->id, $blatt->id], $eintraege->pluck('blatt_id')->all());
+        $this->assertSame(['W1', 'W2'], $eintraege->pluck('dienst_nr')->all());
+
+        // Revoking W1 is surgical: his session dies, W2 keeps writing.
+        ObjektbuchService::leitungEntfernen(Qm::t('qm_terminals')->first(), 'W1', null);
         $this->expectHttp(409, fn () => $controller->store($oldRequest));
-        $this->assertSame(0, Qm::t('qm_wb_eintraege')->count());
-        $this->neueSitzung();
-        $this->assertSame(200, $controller->store($this->request($this->note('Neue Leitung'), true, 'POST', 'W2'))->getStatusCode());
-        $this->assertSame($blatt->id, Qm::t('qm_wb_eintraege')->first()->blatt_id);
-        $this->assertNotSame($oldOwner, Qm::offlineOwner('W2', 'OA', 3));
-        $this->assertNotSame($oldOwner, Qm::offlineOwner('W1', 'OA', 3));
+        $this->assertSame(2, Qm::t('qm_wb_eintraege')->count());
+        $this->assertSame(200, $controller->store($this->request($this->note('W2 weiter'), true, 'POST', 'W2'))->getStatusCode());
+
+        // Offline partitions were always per writer — no queue crosses leaders.
+        $this->assertNotSame($oldOwner, Qm::offlineOwner('W2', 'OA', 2));
         $this->assertNotSame($oldOwner, Qm::offlineOwner('W1', 'OA'));
         $this->assertNotSame($oldOwner, Qm::offlineOwner('W1', null));
-        $this->expectHttp(409, fn () => ObjektbuchService::modusSetzen($terminal, 'schicht', null, 2, null));
-        $this->assertStringNotContainsString($pin, (string) Qm::t('qm_verlauf')->first()->neu);
+
+        // Flipping to shift mode ends EVERY session and rotates the terminal pin.
+        $pinSchicht = ObjektbuchService::modusSetzen(Qm::t('qm_terminals')->first(), 'schicht', null, 2, null);
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $pinSchicht);
+        $terminal = Qm::t('qm_terminals')->first();
+        $this->assertTrue(Hash::check($pinSchicht, $terminal->pin_hash));
+        $this->assertSame(3, (int) $terminal->kontext_version);
+        $this->assertSame(0, Qm::t('qm_terminal_sitzungen')->whereNull('ende')->count());
+
+        // Back to objektbuch: the existing leader credentials are still valid.
+        $pinBack = ObjektbuchService::modusSetzen($terminal, 'objektbuch', null, 3, null);
+        $this->assertNull($pinBack);
+        $this->assertSame(4, (int) Qm::t('qm_terminals')->first()->kontext_version);
+        $this->expectHttp(409, fn () => ObjektbuchService::modusSetzen(Qm::t('qm_terminals')->first(), 'schicht', null, 2, null));
+        $this->assertStringNotContainsString($pinSchicht, (string) Qm::t('qm_verlauf')->orderByDesc('id')->first()->neu);
+    }
+
+    public function test_migration_backfills_single_leader_credential_and_open_sessions(): void
+    {
+        // Simulate the pre-migration state: single-leader fields, no zugang rows.
+        Qm::t('qm_terminal_zugaenge')->delete();
+        Qm::t('qm_terminal_sitzungen')->update(['dienst_nr' => null]);
+        $pinHash = Qm::t('qm_terminals')->first()->pin_hash;
+        (require database_path('migrations/tenant/2026_12_02_010000_qm_terminal_leitungen.php'))->up();
+        $zugang = Qm::t('qm_terminal_zugaenge')->where('terminal_id', 1)->where('dienst_nr', 'W1')->first();
+        $this->assertNotNull($zugang);
+        $this->assertTrue((bool) $zugang->aktiv);
+        // The copied hash means an already issued PIN keeps working.
+        $this->assertTrue(Hash::check('123456', $zugang->pin_hash));
+        $this->assertSame($pinHash, $zugang->pin_hash);
+        $this->assertSame('W1', Qm::t('qm_terminal_sitzungen')->first()->dienst_nr);
     }
 
     public function test_missing_book_day_and_legacy_shift_queue_are_never_silently_reassigned(): void
@@ -255,8 +307,9 @@ class ObjektbuchTerminalTest extends TestCase
         $first = $controller->store($this->request($body))->getData(true)['eintrag'];
         $retry = $controller->store($this->request($body))->getData(true)['eintrag'];
         $this->assertSame($first['id'], $retry['id']);
-        ObjektbuchService::modusSetzen(Qm::t('qm_terminals')->first(), 'objektbuch', 'W2', 2, null);
-        $this->neueSitzung();
+        ObjektbuchService::leitungZugang(Qm::t('qm_terminals')->first(), 'W2', null);
+        ObjektbuchService::leitungEntfernen(Qm::t('qm_terminals')->first(), 'W1', null);
+        $this->neueSitzung('W2');
         $this->assertSame(409, $controller->store($this->request($body, true, 'POST', 'W2'))->getStatusCode());
         $this->assertSame(1, Qm::t('qm_wb_eintraege')->count());
         $this->assertSame('W1', Qm::t('qm_wb_eintraege')->first()->dienst_nr);
@@ -326,21 +379,60 @@ class ObjektbuchTerminalTest extends TestCase
     {
         $u = new CentralUser(['tenant_id' => 1, 'name' => 'Büro', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
         $u->id = 1;
-        $request = $this->request(['betriebsart' => 'objektbuch', 'leitung_dienst_nr' => 'W2', 'kontext_version' => 2]);
-        $request->setUserResolver(fn () => $u);
         $controller = new ZugaengeController();
+
+        // Confirmation is mandatory — silently flipping a site's operating mode is impossible.
+        $request = $this->request(['betriebsart' => 'schicht', 'kontext_version' => 2]);
+        $request->setUserResolver(fn () => $u);
         $this->assertSame(422, $controller->terminalModus($request, 'OA')->getStatusCode());
+        $this->assertSame('objektbuch', Qm::t('qm_terminals')->first()->betriebsart);
+
+        // Confirmed flip to shift mode: fresh terminal PIN shown once, version rises.
         $request->merge(['bestaetigt' => true]);
         $response = $controller->terminalModus($request, 'OA');
         $this->assertSame(200, $response->getStatusCode());
         $this->assertMatchesRegularExpression('/^\d{6}$/', $response->getData(true)['pin']);
-        $this->assertSame('W2', Qm::t('qm_terminals')->first()->leitung_dienst_nr);
+        $this->assertSame(3, (int) Qm::t('qm_terminals')->first()->kontext_version);
+
+        // An out-of-scope Objektleiter cannot touch another object's terminal at all.
         $restricted = new CentralUser(['tenant_id' => 1, 'name' => 'Objektleitung', 'role' => 'office', 'aktiv' => true,
             'permissions' => ['qm.objektleitung'], 'zugriff_modus' => 'auswahl', 'allowed_bereiche' => []]);
         $restricted->id = 2;
         $request->setUserResolver(fn () => $restricted);
         BereichScope::invalidateStaticCache();
         $this->assertSame(404, $controller->terminalModus($request, 'OB')->getStatusCode());
-        $this->assertSame(3, Qm::t('qm_terminals')->first()->kontext_version);
+        $this->assertSame(404, $controller->leitungPin($this->request(['dienst_nr' => 'W1']), 'OB')->getStatusCode());
     }
+
+    public function test_office_manages_multiple_leaders_per_site_with_scope_and_audit(): void
+    {
+        $u = new CentralUser(['tenant_id' => 1, 'name' => 'Büro', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $u->id = 1;
+        $controller = new ZugaengeController();
+        $request = $this->request(['dienst_nr' => 'W2']);
+        $request->setUserResolver(fn () => $u);
+
+        // Add the night-shift leader: personal PIN once, listed with names.
+        $response = $controller->leitungPin($request, 'OA');
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $response->getData(true)['pin']);
+        $listRequest = $this->request([], true, 'GET');
+        $listRequest->setUserResolver(fn () => $u);
+        $list = $controller->terminals($listRequest)->getData(true)['terminals'];
+        $leitungen = collect($list)->firstWhere('obj_id', 'OA')['terminal']['leitungen'];
+        $this->assertSame(['W1', 'W2'], collect($leitungen)->pluck('dienst_nr')->sort()->values()->all());
+        $this->assertSame('Leitung W2', collect($leitungen)->firstWhere('dienst_nr', 'W2')['name']);
+
+        // Unknown or out-of-scope workers cannot become leaders.
+        $this->assertSame(404, $controller->leitungPin($this->request(['dienst_nr' => 'NOPE']), 'OA')->getStatusCode());
+
+        // Revoking the night leader leaves the day leader active and is audited.
+        $req = $this->request([]);
+        $req->setUserResolver(fn () => $u);
+        $this->assertSame(200, $controller->leitungEntfernen($req, 'OA', 'W2')->getStatusCode());
+        $this->assertSame(0, (int) Qm::t('qm_terminal_zugaenge')->where('dienst_nr', 'W2')->first()->aktiv);
+        $this->assertSame(1, (int) Qm::t('qm_terminal_zugaenge')->where('dienst_nr', 'W1')->first()->aktiv);
+        $this->assertSame('leitung_entfernt', Qm::t('qm_verlauf')->orderByDesc('id')->first()->aktion);
+    }
+
 }

@@ -91,6 +91,15 @@ class TerminalIsolationTest extends TestCase
                 $t->boolean('gesperrt')->default(false);
                 $t->boolean('start_pin')->default(false);
             });
+            $schema->create('qm_terminal_zugaenge', function (Blueprint $t) {
+                $t->id();
+                $t->integer('terminal_id');
+                $t->string('dienst_nr');
+                $t->string('pin_hash')->nullable();
+                $t->boolean('aktiv')->default(true);
+                $t->integer('created_by')->nullable();
+                $t->timestamps();
+            });
             // Deliberately collide every local ID, Objekt and worker number.
             Qm::t('qm_terminals')->insert(['id' => 1, 'obj_id' => 'O1']);
             Qm::t('qm_terminal_sitzungen')->insert([
@@ -137,6 +146,8 @@ class TerminalIsolationTest extends TestCase
     {
         TenantService::switchToTenant($this->tenants[$name]);
         Qm::t('qm_terminals')->update(['betriebsart' => 'objektbuch', 'leitung_dienst_nr' => 'W1', 'kontext_version' => 2]);
+        Qm::t('qm_terminal_zugaenge')->updateOrInsert(['terminal_id' => 1, 'dienst_nr' => 'W1'],
+            ['pin_hash' => Hash::make('345678'), 'aktiv' => 1, 'created_at' => now(), 'updated_at' => now()]);
         Qm::t('qm_mitarbeiter_pins')->update(['gesperrt' => true, 'start_pin' => true]);
         DB::connection('mysql')->table('personal_access_tokens')->where('token', hash('sha256', "token-$name"))
             ->update(['abilities' => json_encode(['qm-terminal', 'tenant_id' => $this->tenants[$name]->id,
@@ -182,18 +193,19 @@ class TerminalIsolationTest extends TestCase
         $this->objektbuch();
         TenantService::switchToTenant($this->tenants['A']);
         (require database_path('migrations/tenant/2026_11_09_100000_qm_01_grundlagen.php'))->up();
-        Qm::t('qm_terminals')->update(['kennung' => 'LEAD-A', 'pin_hash' => Hash::make('345678')]);
+        Qm::t('qm_terminals')->update(['kennung' => 'LEAD-A', 'pin_hash' => Hash::make('999999')]);
         TenantService::reset();
     }
 
-    public function test_real_leader_login_issues_scoped_token_and_pin_reset_revokes_it(): void
+    public function test_real_leader_login_issues_scoped_token_and_leader_pin_rotation_revokes_it(): void
     {
         $this->loginEinrichten();
         [$login, $error] = TerminalService::login('LEAD-A', '345678', null, null);
         $this->assertNull($error);
         $this->assertSame(200, $this->callTerminal($login['token'], 'W1', null, 'schreiber')->getStatusCode());
         TenantService::switchToTenant($this->tenants['A']);
-        [, $pin] = TerminalService::neuePin('O1', null);
+        $terminal = Qm::t('qm_terminals')->first();
+        $pin = \App\Services\Qm\ObjektbuchService::leitungZugang($terminal, 'W1', null);
         TenantService::reset();
         $this->assertSame(401, $this->callTerminal($login['token'], 'W1', null, 'schreiber')->getStatusCode());
         [$old, $error] = TerminalService::login('LEAD-A', '345678', null, null);
@@ -202,6 +214,33 @@ class TerminalIsolationTest extends TestCase
         [$next, $error] = TerminalService::login('LEAD-A', $pin, null, null);
         $this->assertNull($error);
         $this->assertSame(200, $this->callTerminal($next['token'], 'W1', null, 'schreiber')->getStatusCode());
+    }
+
+    public function test_two_leaders_have_independent_credentials_and_revocation_is_surgical(): void
+    {
+        $this->loginEinrichten();
+        TenantService::switchToTenant($this->tenants['A']);
+        Qm::t('mitarbeiter')->insert(['dienst_nr' => 'W2']);
+        $terminal = Qm::t('qm_terminals')->first();
+        $pin2 = \App\Services\Qm\ObjektbuchService::leitungZugang($terminal, 'W2', null);
+        TenantService::reset();
+        // Both leaders log in with their own PINs; each session carries its own writer.
+        [$login1] = TerminalService::login('LEAD-A', '345678', null, null);
+        [$login2] = TerminalService::login('LEAD-A', $pin2, null, null);
+        $this->assertSame('W1', $this->callTerminal($login1['token'], 'W1', null, 'schreiber')->getData(true)['worker']);
+        $this->assertSame('W2', $this->callTerminal($login2['token'], 'W2', null, 'schreiber')->getData(true)['worker']);
+        // Leader tokens are not interchangeable.
+        $this->assertSame(409, $this->callTerminal($login1['token'], 'W2', null, 'schreiber')->getStatusCode());
+        // Revoking W1 ends only his session — W2 keeps writing in the same book.
+        TenantService::switchToTenant($this->tenants['A']);
+        \App\Services\Qm\ObjektbuchService::leitungEntfernen(Qm::t('qm_terminals')->first(), 'W1', null);
+        TenantService::reset();
+        $this->assertSame(401, $this->callTerminal($login1['token'], 'W1', null, 'schreiber')->getStatusCode());
+        $this->assertSame(200, $this->callTerminal($login2['token'], 'W2', null, 'schreiber')->getStatusCode());
+        // The legacy terminal PIN never grants objektbuch access.
+        [$none, $error] = TerminalService::login('LEAD-A', '999999', null, null);
+        $this->assertNull($none);
+        $this->assertSame(401, $error[1]);
     }
 
     public function test_pin_rotated_during_discovery_cannot_issue_a_fresh_valid_session(): void
@@ -213,7 +252,7 @@ class TerminalIsolationTest extends TestCase
         Hash::shouldReceive('check')->twice()->andReturnUsing(function ($pin, $hash) use ($hasher, $newHash, &$checks) {
             if (++$checks === 1) {
                 TenantService::switchToTenant($this->tenants['A']);
-                Qm::t('qm_terminals')->update(['pin_hash' => $newHash]);
+                Qm::t('qm_terminal_zugaenge')->update(['pin_hash' => $newHash]);
             }
             return $hasher->check($pin, $hash);
         });

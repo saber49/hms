@@ -8,12 +8,14 @@ Create a terminal access first if none exists, explicitly select the responsible
 active employee, review pending offline evidence, and confirm the cutover.
 No leader is inferred from a name, schedule or the office user's identity.
 
-The office receives a new six-digit terminal PIN exactly once. Give the Kennung
-and PIN only to the named leader. One login opens the common Objekt log directly:
-no employee roster, personal PIN, clock-in or clock-out. A leadership handover
-requires the office to change the assignment; the replacement continues the same
-book. Credential possession authorizes that assigned identity: sharing one PIN
-between different people cannot establish who physically typed an entry.
+The office assigns ONE OR MORE team leaders per site (e.g. day and night shift).
+Each leader receives the Objekt-Kennung plus his OWN six-digit PIN exactly once.
+One login opens the common Objekt log directly: no employee roster, personal
+worker PIN, clock-in or clock-out. All leaders write into the SAME book — every
+entry keeps its actual writer. Revoking one leader ends only his sessions; the
+book and the other leaders are untouched. Rotating a leader's PIN never affects
+the others. Credential possession authorizes that assigned identity: a PIN must
+never be shared between two people.
 
 Existing access stays in **Persoenliche Schichtbuecher** until explicitly changed.
 Deploying the feature does not assign a leader, rotate any real site's PIN or
@@ -22,7 +24,10 @@ silently convert any customer to the new operating model.
 ## Data and Attendance
 
 - `qm_terminals.betriebsart`: `schicht` (default) or `objektbuch`.
-- `leitung_dienst_nr`: the office-assigned writer; active employee required.
+- `qm_terminal_zugaenge`: per-leader credentials (terminal_id + dienst_nr,
+  own pin_hash, aktiv). Several leaders share one book; the legacy
+  `leitung_dienst_nr` field is migrated here (hash copied — issued PINs keep
+  working) and is no longer authoritative.
 - `kontext_version`: increments on mode/leader changes, with an audit entry,
   PIN rotation and atomic termination of the terminal's existing sessions.
 - `objektbuch_ab`: first activation time, retained through later handovers.

@@ -64,7 +64,8 @@ class WaDienstanweisungController extends Controller
             $terminal = Qm::t('qm_terminals')->where('id', $request->query('terminal'))->first();
             abort_unless($terminal && $terminal->aktiv && !$terminal->gesperrt_seit && $terminal->betriebsart === 'objektbuch'
                 && (int) $terminal->kontext_version === (int) $request->query('v')
-                && (string) $terminal->leitung_dienst_nr === $dn && (string) $terminal->obj_id === (string) $row->obj_id
+                && (string) $terminal->obj_id === (string) $row->obj_id
+                && Qm::t('qm_terminal_zugaenge')->where('terminal_id', $terminal->id)->where('dienst_nr', $dn)->where('aktiv', 1)->exists()
                 && Qm::t('mitarbeiter')->where('dienst_nr', $dn)->where('aktiv', 1)->exists(), 404);
         }
         DienstanweisungService::geoeffnet($row, $dn);

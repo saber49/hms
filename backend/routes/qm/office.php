@@ -83,6 +83,8 @@ Route::prefix('qm')->middleware('permission:qm.view')->group(function () {
     Route::post('/terminals/{objId}/pin', [ZugaengeController::class, 'terminalPin']);
     Route::post('/terminals/{objId}/aktiv', [ZugaengeController::class, 'terminalAktiv']);
     Route::post('/terminals/{objId}/modus', [ZugaengeController::class, 'terminalModus']);
+    Route::post('/terminals/{objId}/leitung', [ZugaengeController::class, 'leitungPin']);
+    Route::post('/terminals/{objId}/leitung/{dienstNr}/entfernen', [ZugaengeController::class, 'leitungEntfernen']);
     Route::post('/pins/{dienstNr}/{aktion}', [ZugaengeController::class, 'pinAktion'])->whereIn('aktion', ['neu', 'sperren', 'entsperren']);
     Route::post('/kundenzugaenge', [ZugangController::class, 'store']);
     Route::put('/kundenzugaenge/{id}', [ZugangController::class, 'update'])->whereNumber('id');

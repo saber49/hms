@@ -75,8 +75,15 @@ class QmTerminalAuth
         $request->attributes->set('qm_terminal_obj', (string) $t->obj_id);
 
         if (($t->betriebsart ?? 'schicht') === 'objektbuch') {
-            $w = $db->table('mitarbeiter')->where('dienst_nr', $t->leitung_dienst_nr)->where('aktiv', 1)->first();
-            if (!$w) return response()->json(['error' => 'Keine aktive Teamleitung zugewiesen.', 'abgemeldet' => true], 401);
+            // The writer is whoever's personal leader credential opened THIS
+            // session — several leaders share the one book, never one identity.
+            if (!$s->dienst_nr) {
+                return response()->json(['error' => 'Teamleitung wurde gewechselt. Bitte neu anmelden.', 'abgemeldet' => true], 401);
+            }
+            $zugang = $db->table('qm_terminal_zugaenge')->where('terminal_id', $t->id)
+                ->where('dienst_nr', $s->dienst_nr)->where('aktiv', 1)->first();
+            $w = $zugang ? $db->table('mitarbeiter')->where('dienst_nr', $s->dienst_nr)->where('aktiv', 1)->first() : null;
+            if (!$w) return response()->json(['error' => 'Dieser Teamleitungs-Zugang wurde entzogen. Bitte das Büro kontaktieren.', 'abgemeldet' => true], 401);
             $request->attributes->add(['qm_objektbuch' => true, 'worker_id' => $w->id,
                 'worker_dienst_nr' => $w->dienst_nr, 'worker' => $w]);
             if ($mode === 'wachperson') {
