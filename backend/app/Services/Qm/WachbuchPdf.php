@@ -122,6 +122,8 @@ class WachbuchPdf
             'eintraege' => $eintraege,
             'fotos' => $fotos,
             'fotosNichtGezeigt' => max(0, $gesamtFotos - $eingebettet),
+            'objektbuch' => $blaetter->contains(fn ($b) => !empty($b->objektbuch_tag)),
+            'schreiber' => $eintraege->pluck('erfasst_von')->filter()->unique()->values(),
             'erstellt' => Carbon::now('Europe/Berlin')->format('d.m.Y H:i'),
         ])->setPaper('A4', 'portrait');
 

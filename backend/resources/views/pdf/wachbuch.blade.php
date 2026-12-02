@@ -63,6 +63,7 @@
     .uebergabe { font-size: 8.5px; color: #374151; background: #fff; padding: 4px 6px; border-radius: 3px; margin-top: 4px; border: 1px solid #e2e8f0; }
 
     table.e { width: 100%; border-collapse: collapse; font-size: {{ $tableFontSize }}; }
+    table.e tr { page-break-inside: avoid; }
     table.e td { border-bottom: 1px solid #e2e8f0; padding: 5px 6px; vertical-align: top; }
     table.e tr.stripe td { background: #f8fafc; }
     td.zeit { width: 56px; white-space: nowrap; font-weight: bold; color: {{ $primary }}; }
@@ -77,6 +78,15 @@
     .fotos img { max-width: 165px; max-height: 120px; margin: 5px 6px 0 0; border: 1px solid #e2e8f0; }
     .fotos .cap { font-size: 6.8px; color: #94a3b8; }
     .leer { color: #64748b; padding: 10px 0; }
+
+    .sign { margin-top: 20px; page-break-inside: avoid; }
+    .sign-end { font-size: 9px; font-weight: bold; color: {{ $primary }}; border-top: 2px solid {{ $primary }}; padding-top: 6px; margin-bottom: 14px; }
+    .sign-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .sign-cell { vertical-align: bottom; padding: 0 26px 0 0; }
+    .sign-role { font-size: 8px; color: #64748b; margin-bottom: 2px; }
+    .sign-names { font-size: 9px; font-weight: bold; min-height: 12px; margin-bottom: 22px; }
+    .sign-line { border-bottom: 1px solid #1e293b; margin-bottom: 3px; }
+    .sign-cap { font-size: 7px; color: #94a3b8; }
 
     /* Leave enough room for the fixed legal footer on every printed page. */
     .footer-doc { position: fixed; left: 40px; right: 40px; bottom: 88px; font-size: 7px; color: #94a3b8; text-align: center; }
@@ -186,6 +196,26 @@
 
 @if($fotosNichtGezeigt > 0)
     <div class="leer">+ {{ $fotosNichtGezeigt }} weitere Foto(s) — vollständig im System{{ $kunde ? '/Kundenportal' : '' }} einsehbar.</div>
+@endif
+
+@if(!$kunde)
+<div class="sign">
+    <div class="sign-end">Ende der Aufzeichnungen · {{ \Carbon\Carbon::parse($datum)->format('d.m.Y') }} · {{ $eintraege->count() }} {{ $eintraege->count() === 1 ? 'Eintrag' : 'Einträge' }}</div>
+    <table class="sign-table" cellspacing="0" cellpadding="0"><tr>
+        <td class="sign-cell">
+            <div class="sign-role">{{ !empty($objektbuch) ? 'Teamleitung(en) — Schreibende' : 'Wachperson / Schichtführung' }}</div>
+            <div class="sign-names">{{ ($schreiber ?? collect())->take(3)->implode(' · ') }}</div>
+            <div class="sign-line"></div>
+            <div class="sign-cap">Unterschrift · Datum</div>
+        </td>
+        <td class="sign-cell">
+            <div class="sign-role">Objektleitung / Prüfung</div>
+            <div class="sign-names">&nbsp;</div>
+            <div class="sign-line"></div>
+            <div class="sign-cap">Unterschrift · Datum</div>
+        </td>
+    </tr></table>
+</div>
 @endif
 </div>
 
