@@ -113,7 +113,7 @@ class WaWachbuchController extends Controller
         if ($request->attributes->get('qm_objektbuch')) {
             abort_unless(WachbuchService::aktiv($objId), 409);
             $datum = ObjektbuchService::datum($request->query('datum'));
-            return WachbuchPdf::download($objId, $datum, false)
+            return WachbuchPdf::download($objId, $datum, false, null, true)
                 ->header('Cache-Control', 'private, no-store, max-age=0')->header('X-Content-Type-Options', 'nosniff');
         }
         $schicht = $this->laufendeSchicht($dn, $objId);

@@ -362,12 +362,28 @@ class ObjektbuchTerminalTest extends TestCase
         $controller->store($this->request($this->note('Nur OA')));
         $foreign = WachbuchService::bueroBlatt('OB', Qm::wachbuchTag());
         WachbuchService::append($foreign, ['art' => 'notiz', 'text' => 'OB SECRET'], ['quelle' => 'buero']);
+        // Pre-cutover personal/office sheets of the SAME object and day must not leak
+        // into the shared-book PDF, and their writers are not signing Teamleitungen.
+        $legacyId = Qm::t('qm_wb_blaetter')->insertGetId([
+            'obj_id' => 'OA', 'datum' => Qm::wachbuchTag(), 'dienst_nr' => 'W001', 'einsatz_id' => 991,
+            'geoeffnet_am' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $legacy = Qm::t('qm_wb_blaetter')->find($legacyId);
+        // Written before the cutover, i.e. inserted directly — the append path
+        // itself now rightly refuses personal-sheet writes on an Objektbuch object.
+        Qm::t('qm_wb_eintraege')->insert([
+            'blatt_id' => $legacyId, 'obj_id' => 'OA', 'nr' => 1, 'art' => 'notiz', 'zeit' => now(),
+            'erfasst_am' => now(), 'text' => 'LEGACY SHIFT', 'quelle' => 'terminal', 'dienst_nr' => 'W001',
+            'erfasst_von' => 'Yosef Hussein', 'hash' => 'pre-cutover',
+        ]);
         $renderer = Pdf::getFacadeRoot();
         Pdf::shouldReceive('loadView')->once()->withArgs(function ($view, $data) {
             $this->assertSame('OA', $data['objekt']->obj_id);
             $this->assertSame(['Nur OA'], $data['eintraege']->pluck('text')->all());
             $this->assertFalse($data['nurSchicht']);
+            $this->assertSame(1, $data['blaetter']->count());
             $this->assertSame('Objektwachbuch · Teamleitung', $data['blaetter']->first()->name);
+            $this->assertFalse($data['schreiber']->contains('Yosef Hussein'));
             return true;
         })->andReturnUsing(fn ($view, $data) => $renderer->loadView($view, $data));
         $response = $controller->terminalPdf($this->request(['obj_id' => 'OB', 'blatt_id' => $foreign->id], true, 'GET'));
