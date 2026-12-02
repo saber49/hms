@@ -144,3 +144,38 @@ production ausgerollt. Staging bestand den transaktionalen Zwei-Mandanten-Roundt
 Umgebungen waren Octane und Queue aktiv, die relevanten deployed Dateihashes stimmten mit
 dem Repository überein, die öffentliche Seite antwortete mit HTTP 200 und der geschützte
 Terminal-PDF-Endpunkt ohne Anmeldung weiterhin korrekt mit HTTP 401.
+
+## Einheitliches Tagesbericht-Layout im Büro-Export (Stand 2026-12-02)
+
+Der Büro-Endpunkt `GET /api/qm/wachbuch/objekte/{objId}/tag/{datum}/pdf` — also der
+PDF-Download aus der Büro-Tages-/Monatsansicht — verwendet jetzt ebenfalls immer
+`WachbuchTagesberichtPdf` und nicht mehr bedingt das alte `pdf.wachbuch`-Layout.
+Die Entscheidung hängt nicht von `bericht_pflicht` ab, damit PDF-Layout und gesetzlicher
+Freigabeprozess nicht vermischt werden. Ist eine freigegebene Version vorhanden, bleibt
+deren Snapshot unverändert Grundlage des PDFs; ohne Freigabe wird bewusst ein interner
+ENTWURF ohne endgültige Prüfsumme erzeugt.
+
+Das Template folgt dem kompakten Ziel-Layout: schmaler Kopfbereich, Meta-Tabelle,
+KPI-Raster, faktenbasierte Zusammenfassung, klare Anwesenheits-, Besucher-, Lieferungs-,
+Schlüssel- und Chronologie-Tabellen, kompakter Fußbereich und Seitenzahlen. Die
+Zusammenfassung wird nur aus den im Entwurf bzw. eingefrorenen Snapshot vorhandenen
+Fakten gebildet. Für Kunden bleibt die bestehende Whitelist erhalten; interne
+Prüfprotokolle und ausweisbezogene Details werden nicht in die Kundenfassung übernommen.
+Objektart/Leistung wird zusätzlich in interne und freigegebene Berichtsdaten aufgenommen.
+Übergaben werden oben kurz zusammengefasst, bleiben aber vollständig im chronologischen
+Wachbuch erhalten.
+
+Verifikation 2026-12-02: vollständige Backend-Suite grün (74 Tests / 347 Assertions).
+Ein dichter Render-Test mit 72 Einträgen und 24 Fotos erzeugte zehn A4-Seiten ohne
+Footer-Überlappung; die visuelle Prüfung zeigte Anwesenheit bereits auf Seite eins,
+wiederholte Tabellenköpfe und ein korrektes ENTWURF-Footer. Zusätzlich wurde ein reales
+Production-PDF für `O098` serverseitig gerendert (zwei Seiten, ca. 482 KB) und visuell
+geprüft: Objekt, Leistung `Objektschutz/Werkschutz`, Meta-Daten, KPIs, Zusammenfassung,
+Anwesenheit und leere Kategorien erscheinen im Ziel-Layout.
+
+Deployment 2026-12-02: Commit `b4025f1` wurde auf staging und production ausgerollt.
+Staging bestand erneut den Zwei-Mandanten-Roundtrip (105 Assertions) und die
+authentifizierten HTTP-Prüfungen (10 Checks). In production waren Octane und Queue aktiv,
+die deployed SHA-256-Hashes der vier geänderten Laufzeitdateien stimmten mit dem Repository
+überein, die öffentliche Seite antwortete mit HTTP 200 und der geschützte
+Terminal-PDF-Endpunkt ohne Anmeldung mit HTTP 401.
