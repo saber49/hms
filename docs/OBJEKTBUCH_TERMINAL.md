@@ -101,3 +101,21 @@ clients too, without replacing their attendance APIs.
 Terminal discovery still searches tenant databases. This feature is not a
 centralized lookup index or a load-test result; those remain separate prerequisites
 for claiming capacity for hundreds of simultaneous subscribing companies.
+
+## Offen: Tagesbericht-Layout für den Terminal-Export (Stand 2026-12-02)
+
+Der Kunde wünscht das Tagesbericht-Layout (KPI-Kacheln «Auf einen Blick», kategorisierte
+Tabellen Besucher/Lieferungen/Schlüssel/Hinweise, Anwesenheit aus Zeiterfassung,
+Bericht-Nr., Prüfsumme, Seitenzahlen) statt des einfachen `pdf.wachbuch`-Layouts.
+Basis existiert bereits: `WachbuchTagesbericht` + `WachbuchTagesberichtPdf` +
+`pdf/wachbuch-tagesbericht.blade.php` (Büro + Kundenportal, mit Freigabe-Workflow).
+`WachbuchTagesbericht::entwurf` sammelt bereits objektweit alle Blätter (inkl.
+Objektbuch) und Anwesenheit aus `zeiterfassung` — grundsätzlich objektbuch-tauglich.
+
+Noch zu tun:
+1. `WaWachbuchController::terminalPdf` im Objektbuch-Zweig auf den Tagesbericht umstellen
+   (ENTWURF-Status; Freigabe bleibt Bürosache).
+2. Objektbuch-Anpassungen: «Schichtblatt offen»-Warnungen gelten nicht im Leitung-Modus;
+   Blätter vor der Umstellung sauber behandeln (Büro-Export bleibt bewusst vollständig —
+   so mit dem Betreiber abgestimmt).
+3. Performance-/Render-Test mit dichtem Tag + Fotos, visueller PDF-Abgleich, dann Deploy.
