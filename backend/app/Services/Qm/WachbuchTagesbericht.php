@@ -42,8 +42,9 @@ class WachbuchTagesbericht
         $valid = $entries->reject(fn ($e) => in_array($e['id'], $replaced, true))->values();
         $issues = [];
         if ($cfg->bericht_pflicht && $blaetter->isEmpty()) $issues[] = 'Keine Wachbuchblätter für diesen Tag vorhanden.';
+        $leitungsModus = ObjektbuchService::bereit() && ObjektbuchService::aktiv($objId);
         foreach ($blaetter as $b) {
-            if ($b->einsatz_id && !$b->geschlossen_am) $issues[] = 'Schichtblatt #' . $b->id . ' ist noch offen.';
+            if (!$leitungsModus && $b->einsatz_id && !$b->geschlossen_am) $issues[] = 'Schichtblatt #' . $b->id . ' ist noch offen.';
             if (WachbuchService::pruefeKette((int) $b->id, $b) !== null) $issues[] = 'Prüfkette von Blatt #' . $b->id . ' ist verletzt.';
         }
         if ($entries->where('art', 'berichtigung')->isNotEmpty()) {

@@ -8,6 +8,7 @@ use App\Services\Qm\FotoService;
 use App\Services\Qm\ObjektbuchService;
 use App\Services\Qm\WachbuchPdf;
 use App\Services\Qm\WachbuchService;
+use App\Services\Qm\WachbuchTagesberichtPdf;
 use App\Support\Qm\Qm;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -113,7 +114,7 @@ class WaWachbuchController extends Controller
         if ($request->attributes->get('qm_objektbuch')) {
             abort_unless(WachbuchService::aktiv($objId), 409);
             $datum = ObjektbuchService::datum($request->query('datum'));
-            return WachbuchPdf::download($objId, $datum, false, null, true)
+            return WachbuchTagesberichtPdf::download($objId, $datum, false)
                 ->header('Cache-Control', 'private, no-store, max-age=0')->header('X-Content-Type-Options', 'nosniff');
         }
         $schicht = $this->laufendeSchicht($dn, $objId);

@@ -24,7 +24,7 @@ class WachbuchPdf
     /** Cap embedded photos so a photo-heavy day cannot blow up Dompdf. */
     public const MAX_FOTOS = 20;
 
-    public static function download(string $objId, string $datum, bool $kunde, ?int $blattId = null, bool $nurObjektbuch = false)
+    public static function download(string $objId, string $datum, bool $kunde, ?int $blattId = null)
     {
         $tenant = TenantService::assertActive();
         $o = Qm::t('objekte as o')->leftJoin('kunden as k', 'k.kunde_id', '=', 'o.kunden_id')
@@ -34,7 +34,6 @@ class WachbuchPdf
 
         $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)
             ->when($blattId !== null, fn ($q) => $q->where('id', $blattId))->orderBy('geoeffnet_am')->get();
-        if ($nurObjektbuch) $blaetter = $blaetter->filter(fn ($b) => !empty($b->objektbuch_tag))->values();
         abort_if($blattId !== null && $blaetter->isEmpty(), 404);
         $einsaetze = Qm::t('einsaetze')->whereIn('einsatz_id', $blaetter->pluck('einsatz_id')->filter())->get(['einsatz_id', 'ist_start', 'ist_ende'])->keyBy('einsatz_id');
         $users = Qm::userNames();

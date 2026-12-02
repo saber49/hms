@@ -315,7 +315,7 @@ class QmAuthorizationTest extends TestCase
         $this->assertSame('Eigene Reklamation', $data['quelle']['text'] ?? null);
     }
 
-    private function blatt(string $obj, string $geschlossenVorStunden = null): int
+    private function blatt(string $obj, ?string $geschlossenVorStunden = null): int
     {
         return (int) DB::connection('tenant')->table('qm_wb_blaetter')->insertGetId([
             'obj_id' => $obj, 'dienst_nr' => 'W1', 'einsatz_id' => 'E-' . $obj . bin2hex(random_bytes(2)),

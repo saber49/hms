@@ -35,7 +35,7 @@
     .firma { color: {{ $primary }}; font-size: 15px; font-weight: bold; }
     .muted { color: #64748b; font-size: 8px; }
     h1 { color: {{ $primary }}; font-size: 19px; margin: 5px 0; }
-    h2 { color: {{ $primary }}; font-size: 12px; margin: 20px 0 7px; border-bottom: 1px solid #d7e1e8; padding-bottom: 4px; }
+    h2 { color: {{ $primary }}; font-size: 12px; margin: 20px 0 7px; border-bottom: 1px solid #d7e1e8; padding-bottom: 4px; page-break-after: avoid; }
     .pill { display: inline-block; background: #e8eef2; color: {{ $primary }}; padding: 3px 8px; border-radius: 3px; font-weight: bold; }
     .pill.warn { background: #fff1dc; color: #86500a; }
     .meta { width: 100%; border-collapse: collapse; margin: 9px 0 14px; }
@@ -45,10 +45,13 @@
     .tiles td { border-top: 2px solid {{ $accent }}; background: #f3f6f7; width: 33%; padding: 7px; vertical-align: top; }
     .tiles strong { display: block; color: {{ $primary }}; font-size: 11px; }
     table.list { width: 100%; border-collapse: collapse; margin: 4px 0 12px; }
+    .list thead { display: table-header-group; }
+    .list tr { page-break-inside: avoid; }
     .list th { background: {{ $primary }}; color: #fff; font-weight: bold; padding: 5px; text-align: left; }
     .list td { border-bottom: 1px solid #e3e9ed; padding: 5px; vertical-align: top; }
     @if($striped).list tr:nth-child(even) td { background: #f7f9fa; }@endif
     .warning { padding: 7px 9px; background: #fff6e8; border-left: 3px solid #d69542; margin: 6px 0; }
+    .keep { page-break-inside: avoid; }
     .ok { color: #186a4a; font-weight: bold; }
     .bad { color: #a6402c; font-weight: bold; }
     .photos img { max-width: 150px; max-height: 100px; margin: 3px; }
@@ -106,6 +109,7 @@
 @endif
 
 @if(!$kunde)
+<div class="{{ count($daten['anwesenheit']) <= 6 ? 'keep' : '' }}">
 <h2>Anwesenheit · Plan und Ist</h2>
 <table class="list">
     <thead><tr><th>Wachperson</th><th>Plan</th><th>Check-in</th><th>Check-out</th><th>Dauer</th><th>Abweichung</th><th>Dienstanweisung</th></tr></thead>
@@ -121,8 +125,10 @@
     @endforelse
     </tbody>
 </table>
+</div>
 @endif
 
+<div class="{{ count($daten['besucher']) <= 6 ? 'keep' : '' }}">
 <h2>Besucher · {{ count($daten['besucher']) }} Anmeldungen</h2>
 @if(!empty($daten['besuchszeit_ende']))
     <p class="small">Besuchszeit endet um {{ $daten['besuchszeit_ende'] }} Uhr. Aussagen beruhen ausschließlich auf erfassten Einträgen.</p>
@@ -140,7 +146,9 @@
     @endforelse
     </tbody>
 </table>
+</div>
 
+<div class="{{ count($daten['lieferungen']) <= 6 ? 'keep' : '' }}">
 <h2>Lieferungen und Fremdfirmen</h2>
 <table class="list">
     <thead><tr><th>Zeit</th><th>Firma</th><th>Zweck</th>@if(!$kunde)<th>Freigabe erfasst</th>@endif</tr></thead>
@@ -153,7 +161,9 @@
     @endforelse
     </tbody>
 </table>
+</div>
 
+<div class="{{ count($daten['schluessel']) <= 6 ? 'keep' : '' }}">
 <h2>Schlüssel · {{ $daten['schluessel_gesamt'] }} registriert</h2>
 <table class="list">
     <thead><tr><th>Kennung</th><th>Bezeichnung</th><th>Bestandsprüfung</th><th>Stand zum Tagesende</th></tr></thead>
@@ -167,6 +177,7 @@
     @endforelse
     </tbody>
 </table>
+</div>
 
 <h2>Vorkommnisse</h2>
 @forelse($daten['vorkommnisse'] as $e)

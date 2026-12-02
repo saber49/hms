@@ -102,20 +102,38 @@ Terminal discovery still searches tenant databases. This feature is not a
 centralized lookup index or a load-test result; those remain separate prerequisites
 for claiming capacity for hundreds of simultaneous subscribing companies.
 
-## Offen: Tagesbericht-Layout für den Terminal-Export (Stand 2026-12-02)
+## Tagesbericht-Layout für den Terminal-Export (Stand 2026-12-02)
 
-Der Kunde wünscht das Tagesbericht-Layout (KPI-Kacheln «Auf einen Blick», kategorisierte
-Tabellen Besucher/Lieferungen/Schlüssel/Hinweise, Anwesenheit aus Zeiterfassung,
-Bericht-Nr., Prüfsumme, Seitenzahlen) statt des einfachen `pdf.wachbuch`-Layouts.
-Basis existiert bereits: `WachbuchTagesbericht` + `WachbuchTagesberichtPdf` +
-`pdf/wachbuch-tagesbericht.blade.php` (Büro + Kundenportal, mit Freigabe-Workflow).
-`WachbuchTagesbericht::entwurf` sammelt bereits objektweit alle Blätter (inkl.
-Objektbuch) und Anwesenheit aus `zeiterfassung` — grundsätzlich objektbuch-tauglich.
+Der Objektbuch-Terminal-Export verwendet jetzt das vollständige Tagesbericht-Layout
+(`WachbuchTagesberichtPdf` / `pdf.wachbuch-tagesbericht`) statt des einfachen
+`pdf.wachbuch`-Layouts. Er wird ohne freigegebene Version erzeugt und ist deshalb immer
+ein interner **ENTWURF** mit Berichtsnummer, KPI-Kacheln, kategorisierten Tabellen,
+Anwesenheit aus der Zeiterfassung, chronologischem Wachbuch, Prüfprotokoll und
+Seitenzahlen. Die verbindliche Freigabe, unveränderliche Version und finale Prüfsumme
+bleiben ausdrücklich dem Büro-Workflow vorbehalten; ein Entwurf zeigt bewusst keine
+endgültige Prüfsumme, weil nachgereichte oder berichtigte Einträge ihn noch verändern
+können. Die Antwort bleibt privat und `no-store`.
 
-Noch zu tun:
-1. `WaWachbuchController::terminalPdf` im Objektbuch-Zweig auf den Tagesbericht umstellen
-   (ENTWURF-Status; Freigabe bleibt Bürosache).
-2. Objektbuch-Anpassungen: «Schichtblatt offen»-Warnungen gelten nicht im Leitung-Modus;
-   Blätter vor der Umstellung sauber behandeln (Büro-Export bleibt bewusst vollständig —
-   so mit dem Betreiber abgestimmt).
-3. Performance-/Render-Test mit dichtem Tag + Fotos, visueller PDF-Abgleich, dann Deploy.
+Der Bericht ist bewusst ein vollständiger Objekt-Tag, kein persönliches Schichtblatt:
+das gemeinsame Objektbuch und bestehende Schichtblätter aus der Zeit vor der
+Umstellung erscheinen chronologisch mit ihrem ursprünglichen Ersteller. Client-gesendete
+Objekt-, Wachpersonen- oder Blatt-IDs können den serverseitig gebundenen Terminal-Scope
+nicht erweitern; fremde Objekte werden nicht ausgegeben. Im aktiven Leitung-Modus wird
+die irreführende Warnung «Schichtblatt ist noch offen» nicht mehr als Mangel ausgegeben.
+Prüfkettenverletzungen, fehlende Originalzeitstempel, Berichtigungen und offline
+nachgereichte Einträge bleiben weiterhin sichtbare Prüfhinweise. Im Schicht-Modus ist das
+bisherige offene-Schichtblatt-Verhalten unverändert.
+
+Das Tagesbericht-Template wurde zusätzlich für dichte Tage gehärtet: Tabellenköpfe
+werden auf Folgeseiten wiederholt, Zeilen brechen nicht auseinander, und kleine
+Kategorietabellen bleiben mit ihrer Überschrift zusammen, damit kein verwaister
+Tabellenkopf am Seitenende steht.
+
+Verifikation lokal (2026-12-02): `ObjektbuchTerminalTest`, `QmAuthorizationTest` und
+`TerminalIsolationTest` gemeinsam grün (45 Tests / 225 Assertions); die vollständige
+Backend-Suite ist grün (73 Tests / 338 Assertions, mit Test-`APP_KEY`). Ein End-to-end
+Render-Test über die echte Terminal-Route mit 72 Einträgen und 24 Fotos erzeugte fünf
+A4-Seiten (ca. 892 KB, etwa 0,5 s im In-memory-Test); 20 Fotos wurden eingebettet und
+vier weitere systemseitig angemerkt. Der visuelle Abgleich zeigte korrekte ENTWURF-
+Kennzeichnung, Seitenzahlen, Fußzeilen, wiederholte Tabellenköpfe und keine überlappenden
+Inhalte. Staging-/Produktionsdeployment steht noch aus.

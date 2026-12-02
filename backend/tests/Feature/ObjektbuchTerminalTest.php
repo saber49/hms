@@ -9,6 +9,7 @@ use App\Models\CentralUser;
 use App\Models\Tenant;
 use App\Services\Qm\ObjektbuchService;
 use App\Services\Qm\WachbuchService;
+use App\Services\Qm\WachbuchTagesbericht;
 use App\Services\TenantService;
 use App\Support\BereichScope;
 use App\Support\Qm\Qm;
@@ -20,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -88,6 +90,9 @@ class ObjektbuchTerminalTest extends TestCase
             $t->string('dienst_nr');
             $t->string('status');
             $t->timestamp('clock_in')->nullable();
+            $t->timestamp('clock_out')->nullable();
+            $t->timestamp('clock_in_real')->nullable();
+            $t->timestamp('clock_out_real')->nullable();
         });
         foreach ([
             '2026_11_09_100000_qm_01_grundlagen.php', '2026_11_09_100100_qm_02_wachbuch.php',
@@ -360,35 +365,71 @@ class ObjektbuchTerminalTest extends TestCase
     {
         $controller = new WaWachbuchController();
         $controller->store($this->request($this->note('Nur OA')));
+        Storage::fake('local');
+        $image = imagecreatetruecolor(8, 8);
+        ob_start();
+        imagejpeg($image);
+        $jpeg = ob_get_clean();
+        imagedestroy($image);
+        Storage::disk('local')->put('qm-test/foto.jpg', $jpeg);
+        Qm::t('qm_wb_fotos')->insert([
+            'eintrag_id' => Qm::t('qm_wb_eintraege')->where('text', 'Nur OA')->value('id'),
+            'pfad' => 'qm-test/foto.jpg', 'aufgenommen_am' => now(),
+        ]);
+        Qm::t('einsaetze')->insert(['einsatz_id' => 'E-PDF', 'obj_id' => 'OA', 'datum' => Qm::wachbuchTag(),
+            'ist_start' => '06:00', 'ist_ende' => '18:00']);
+        Qm::t('zeiterfassung')->insert(['einsatz_id' => 'E-PDF', 'dienst_nr' => 'W1', 'status' => 'beendet',
+            'clock_in' => '2026-12-01 05:00:00', 'clock_out' => '2026-12-01 17:00:00',
+            'clock_in_real' => '2026-12-01 05:00:00', 'clock_out_real' => '2026-12-01 17:00:00']);
         $foreign = WachbuchService::bueroBlatt('OB', Qm::wachbuchTag());
         WachbuchService::append($foreign, ['art' => 'notiz', 'text' => 'OB SECRET'], ['quelle' => 'buero']);
-        // Pre-cutover personal/office sheets of the SAME object and day must not leak
-        // into the shared-book PDF, and their writers are not signing Teamleitungen.
+        // Pre-cutover personal sheets stay part of the complete site-day report;
+        // each row keeps its original writer instead of becoming a Teamleitung signature.
         $legacyId = Qm::t('qm_wb_blaetter')->insertGetId([
             'obj_id' => 'OA', 'datum' => Qm::wachbuchTag(), 'dienst_nr' => 'W001', 'einsatz_id' => 991,
             'geoeffnet_am' => now(), 'created_at' => now(), 'updated_at' => now(),
         ]);
-        $legacy = Qm::t('qm_wb_blaetter')->find($legacyId);
         // Written before the cutover, i.e. inserted directly — the append path
         // itself now rightly refuses personal-sheet writes on an Objektbuch object.
-        Qm::t('qm_wb_eintraege')->insert([
+        $legacyEntry = [
             'blatt_id' => $legacyId, 'obj_id' => 'OA', 'nr' => 1, 'art' => 'notiz', 'zeit' => now(),
-            'erfasst_am' => now(), 'text' => 'LEGACY SHIFT', 'quelle' => 'terminal', 'dienst_nr' => 'W001',
-            'erfasst_von' => 'Yosef Hussein', 'hash' => 'pre-cutover',
-        ]);
+            'erfasst_am' => now(), 'nachgereicht' => false, 'ort' => null, 'text' => 'LEGACY SHIFT',
+            'details' => null, 'wichtig' => false, 'auto' => false, 'ref_id' => null,
+            'quelle' => 'terminal', 'dienst_nr' => 'W001', 'user_id' => null,
+            'erfasst_von' => 'Yosef Hussein', 'client_uuid' => null, 'vorgaenger_hash' => null, 'status' => null,
+        ];
+        $legacyEntry['hash'] = WachbuchService::hash($legacyEntry);
+        Qm::t('qm_wb_eintraege')->insert($legacyEntry);
+        Qm::t('qm_wb_blaetter')->where('id', $legacyId)->update(['letzte_nr' => 1, 'letzter_hash' => $legacyEntry['hash']]);
         $renderer = Pdf::getFacadeRoot();
         Pdf::shouldReceive('loadView')->once()->withArgs(function ($view, $data) {
-            $this->assertSame('OA', $data['objekt']->obj_id);
-            $this->assertSame(['Nur OA'], $data['eintraege']->pluck('text')->all());
-            $this->assertFalse($data['nurSchicht']);
-            $this->assertSame(1, $data['blaetter']->count());
-            $this->assertSame('Objektwachbuch · Teamleitung', $data['blaetter']->first()->name);
-            $this->assertFalse($data['schreiber']->contains('Yosef Hussein'));
+            $this->assertSame('pdf.wachbuch-tagesbericht', $view);
+            $this->assertSame('OA', $data['daten']['obj_id']);
+            $this->assertFalse($data['kunde']);
+            $this->assertNull($data['version']);
+            $texts = collect($data['daten']['eintraege'])->pluck('text');
+            $this->assertContains('Nur OA', $texts);
+            $this->assertContains('LEGACY SHIFT', $texts);
+            $this->assertNotContains('OB SECRET', $texts);
+            $this->assertSame(['OA'], collect($data['daten']['eintraege'])->pluck('obj_id')->unique()->values()->all());
+            $this->assertSame(['W1'], array_column($data['daten']['anwesenheit'], 'dienst_nr'));
+            $this->assertCount(2, $data['daten']['blatt_hashes']);
+            $this->assertNotEmpty($data['fotos']);
+            $this->assertSame(0, $data['fotosNichtGezeigt']);
+            $this->assertFalse(collect($data['daten']['pruefung'])->contains(fn ($issue) => str_contains($issue, 'Schichtblatt')));
             return true;
         })->andReturnUsing(fn ($view, $data) => $renderer->loadView($view, $data));
         $response = $controller->terminalPdf($this->request(['obj_id' => 'OB', 'blatt_id' => $foreign->id], true, 'GET'));
         $this->assertStringStartsWith('%PDF-', $response->getContent());
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $this->assertStringContainsString('Entwurf.pdf', $response->headers->get('Content-Disposition'));
+
+        Qm::t('qm_terminals')->update(['betriebsart' => 'schicht']);
+        Qm::forget();
+        $shiftDraft = WachbuchTagesbericht::entwurf('OA', Qm::wachbuchTag());
+        $this->assertTrue(collect($shiftDraft['pruefung'])->contains(
+            fn ($issue) => str_contains($issue, 'Schichtblatt #' . $legacyId . ' ist noch offen')
+        ));
     }
 
     public function test_office_cannot_change_mode_without_confirmation_or_for_an_out_of_scope_object(): void
