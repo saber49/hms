@@ -75,6 +75,7 @@ class QmAuthorizationTest extends TestCase
             $table->string('obj_id')->primary();
             $table->string('kunden_id')->default('');
             $table->string('objektname')->default('');
+            $table->string('art')->nullable();
             $table->boolean('aktiv')->default(true);
             $table->string('bereich')->nullable();
         });

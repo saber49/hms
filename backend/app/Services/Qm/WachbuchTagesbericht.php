@@ -32,7 +32,7 @@ class WachbuchTagesbericht
         $tenant = TenantService::assertActive();
         [$start, $end] = self::grenzen($datum);
         $o = Qm::t('objekte as o')->leftJoin('kunden as k', 'k.kunde_id', '=', 'o.kunden_id')
-            ->where('o.obj_id', $objId)->first(['o.obj_id', 'o.objektname', 'o.adresse', 'o.plz', 'o.stadt', 'k.kundenname']);
+            ->where('o.obj_id', $objId)->first(['o.obj_id', 'o.objektname', 'o.art', 'o.adresse', 'o.plz', 'o.stadt', 'k.kundenname']);
         if (!$o) throw new \InvalidArgumentException('Objekt nicht gefunden.');
         $cfg = Qm::objektEinstellung($objId);
         $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)->orderBy('id')->get();
@@ -199,6 +199,7 @@ class WachbuchTagesbericht
 
         return [
             'obj_id' => $objId, 'objektname' => $o->objektname, 'kundenname' => $o->kundenname,
+            'leistung' => $o->art,
             'adresse' => trim(($o->adresse ?? '') . ', ' . trim(($o->plz ?? '') . ' ' . ($o->stadt ?? '')), ', '),
             'firma' => $tenant->name ?? '', 'datum' => $datum, 'von' => $start->toIso8601String(),
             'bis' => $end->toIso8601String(), 'deckung' => $coverage,
@@ -243,7 +244,7 @@ class WachbuchTagesbericht
     /** Explicit customer projection. Never serialize the full internal snapshot. */
     public static function kundenSicht(array $d): array
     {
-        $fields = ['obj_id', 'objektname', 'kundenname', 'adresse', 'firma', 'datum', 'von', 'bis',
+        $fields = ['obj_id', 'objektname', 'kundenname', 'leistung', 'adresse', 'firma', 'datum', 'von', 'bis',
             'deckung', 'durchgehend_bewacht', 'waechterkontrolle_aktiv', 'besucher', 'besuchszeit_ende', 'schluessel_gesamt',
             'schluessel_vorhanden', 'schluessel_vollstaendig', 'wachpersonen'];
         $out = array_intersect_key($d, array_flip($fields));

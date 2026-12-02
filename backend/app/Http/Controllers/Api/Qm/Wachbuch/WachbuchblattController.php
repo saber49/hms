@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\Qm\Wachbuch;
 use App\Http\Controllers\Api\Qm\Concerns\QmGuards;
 use App\Http\Controllers\Controller;
 use App\Services\Qm\DienstanweisungService;
-use App\Services\Qm\WachbuchPdf;
 use App\Services\Qm\WachbuchService;
 use App\Services\Qm\WachbuchTagesbericht;
 use App\Services\Qm\WachbuchTagesberichtPdf;
@@ -115,10 +114,7 @@ class WachbuchblattController extends Controller
     {
         if ($e = $this->nichtBereit() ?? $this->objektOderFehler($request->user(), $objId)) return $e;
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum)) return response()->json(['error' => 'Ungültiges Datum'], 422);
-        if (WachbuchTagesbericht::aktivFuerTag(Qm::objektEinstellung($objId), $datum)) {
-            return WachbuchTagesberichtPdf::download($objId, $datum, false, WachbuchTagesbericht::letzter($objId, $datum));
-        }
-        return WachbuchPdf::download($objId, $datum, false);
+        return WachbuchTagesberichtPdf::download($objId, $datum, false, WachbuchTagesbericht::letzter($objId, $datum));
     }
 
     /** GET /api/qm/wachbuch/objekte/{objId}/tag/{datum}/bericht */

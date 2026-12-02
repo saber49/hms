@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Api\Qm\Einstellungen\ZugaengeController;
 use App\Http\Controllers\Api\Qm\Terminal\TerminalController;
+use App\Http\Controllers\Api\Qm\Wachbuch\WachbuchblattController;
 use App\Http\Controllers\Api\Qm\WorkerApp\WaWachbuchController;
 use App\Models\CentralUser;
 use App\Models\Tenant;
@@ -63,6 +64,7 @@ class ObjektbuchTerminalTest extends TestCase
             $t->string('obj_id')->primary();
             $t->string('kunden_id');
             $t->string('objektname');
+            $t->string('art')->nullable();
             $t->boolean('aktiv')->default(true);
             foreach (['adresse', 'plz', 'stadt', 'ansprechpartner', 'kontakt_telefon'] as $field) $t->string($field)->nullable();
         });
@@ -430,6 +432,31 @@ class ObjektbuchTerminalTest extends TestCase
         $this->assertTrue(collect($shiftDraft['pruefung'])->contains(
             fn ($issue) => str_contains($issue, 'Schichtblatt #' . $legacyId . ' ist noch offen')
         ));
+    }
+
+    public function test_office_day_pdf_uses_tagesbericht_even_without_report_requirement(): void
+    {
+        Qm::t('objekte')->where('obj_id', 'OA')->update(['art' => 'Objektschutz/Werkschutz']);
+        $controller = new WachbuchblattController();
+        $u = new CentralUser(['tenant_id' => 1, 'name' => 'Büro', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $u->id = 1;
+        $request = $this->request([], false, 'GET');
+        $request->setUserResolver(fn () => $u);
+
+        $renderer = Pdf::getFacadeRoot();
+        Pdf::shouldReceive('loadView')->once()->withArgs(function ($view, $data) {
+            $this->assertSame('pdf.wachbuch-tagesbericht', $view);
+            $this->assertSame('OA', $data['daten']['obj_id']);
+            $this->assertSame('Objektschutz/Werkschutz', $data['daten']['leistung']);
+            $this->assertNull($data['version']);
+            $this->assertIsString($data['zusammenfassung']);
+            $this->assertStringContainsString('Vorkommnisse', $data['zusammenfassung']);
+            return true;
+        })->andReturnUsing(fn ($view, $data) => $renderer->loadView($view, $data));
+
+        $response = $controller->pdf($request, 'OA', Qm::wachbuchTag());
+        $this->assertStringStartsWith('%PDF-', $response->getContent());
+        $this->assertStringContainsString('Entwurf.pdf', $response->headers->get('Content-Disposition'));
     }
 
     public function test_office_cannot_change_mode_without_confirmation_or_for_an_out_of_scope_object(): void

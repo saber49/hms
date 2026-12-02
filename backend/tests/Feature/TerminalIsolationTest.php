@@ -269,7 +269,7 @@ class TerminalIsolationTest extends TestCase
         TenantService::switchToTenant($this->tenants['A']);
         Schema::connection('tenant')->create('objekte', function (Blueprint $t) {
             $t->string('obj_id');
-            foreach (['objektname', 'adresse', 'plz', 'stadt'] as $field) $t->string($field)->default('');
+            foreach (['objektname', 'art', 'adresse', 'plz', 'stadt'] as $field) $t->string($field)->default('');
         });
         (require database_path('migrations/tenant/2026_11_09_100200_qm_03_dienstanweisungen.php'))->up();
         foreach (['O1', 'O2'] as $object) {

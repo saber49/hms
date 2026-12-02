@@ -9,6 +9,74 @@ use Illuminate\Support\Facades\Storage;
 
 class WachbuchTagesberichtPdf
 {
+    /** Short factual summary for the report header; never infer facts that are not in the snapshot. */
+    public static function zusammenfassung(array $daten, bool $kunde = false): string
+    {
+        $parts = [];
+        if (!empty($daten['durchgehend_bewacht'])) {
+            $parts[] = !empty($daten['deckung']['lueckenlos'])
+                ? 'Das Objekt war im gesamten Berichtszeitraum nachweislich besetzt.'
+                : 'Eine lückenlose Besetzung ist nicht nachgewiesen.';
+        } else {
+            $parts[] = 'Eine durchgehende Bewachung war für diesen Berichtszeitraum nicht vereinbart.';
+        }
+
+        $besucher = collect($daten['besucher'] ?? []);
+        if ($besucher->isNotEmpty()) {
+            $n = $besucher->count();
+            $parts[] = $n === 1 ? 'Ein Besucher wurde registriert.' : $n . ' Besucher wurden registriert.';
+            if ($besucher->every(fn ($b) => ($b['angemeldet'] ?? null) === true)) {
+                $parts[] = 'Alle Besucher waren angemeldet.';
+            }
+            if (!$kunde && $besucher->every(fn ($b) => ($b['ausweis_geprueft'] ?? null) === true)) {
+                $parts[] = 'Die Ausweiskontrolle ist bei allen Besuchern dokumentiert.';
+            }
+        }
+
+        $lieferungen = collect($daten['lieferungen'] ?? []);
+        if ($lieferungen->isNotEmpty()) {
+            $n = $lieferungen->count();
+            $parts[] = $n === 1
+                ? 'Eine Lieferung bzw. eine Fremdfirma wurde dokumentiert.'
+                : $n . ' Lieferungen bzw. Fremdfirmen wurden dokumentiert.';
+            if (!$kunde && $lieferungen->every(fn ($l) => !empty($l['freigabe_bestaetigt']))) {
+                $parts[] = 'Die erforderlichen Freigaben sind erfasst.';
+            }
+        }
+
+        $schluessel = collect($daten['schluessel'] ?? []);
+        if ($schluessel->isNotEmpty()) {
+            if (!empty($daten['schluessel_vollstaendig'])) {
+                $parts[] = 'Alle registrierten Schlüssel waren zum Tagesende wieder im geprüften Bestand.';
+            } else {
+                $ausgegeben = $schluessel->filter(fn ($k) => !empty($k['ausgegeben']))->count();
+                $parts[] = $ausgegeben
+                    ? ($ausgegeben === 1 ? 'Ein Schlüssel war zum Tagesende noch ausgegeben.' : $ausgegeben . ' Schlüssel waren zum Tagesende noch ausgegeben.')
+                    : 'Der Schlüsselbestand ist nicht vollständig nachgewiesen.';
+            }
+        }
+
+        $vorkommnisse = collect($daten['vorkommnisse'] ?? []);
+        if ($vorkommnisse->isEmpty()) {
+            $parts[] = 'Es wurden keine Vorkommnisse oder Alarme dokumentiert.';
+        } else {
+            $n = $vorkommnisse->count();
+            $parts[] = $n === 1 ? 'Ein Vorkommnis bzw. Alarm wurde dokumentiert.' : $n . ' Vorkommnisse bzw. Alarme wurden dokumentiert.';
+            $first = $vorkommnisse->first();
+            $text = trim((string) preg_replace('/\s+/', ' ', (string) ($first['text'] ?? '')));
+            if ($text !== '') {
+                $parts[] = 'Erstes dokumentiertes Ereignis: '
+                    . \Carbon\Carbon::parse($first['zeit'])->setTimezone('Europe/Berlin')->format('H:i') . ' Uhr – '
+                    . mb_strimwidth($text, 0, 150, '…');
+            }
+        }
+
+        if (!$kunde && !empty($daten['pruefung'])) {
+            $parts[] = 'Abweichungen und fehlende Nachweise sind im Prüfprotokoll aufgeführt.';
+        }
+        return implode(' ', $parts);
+    }
+
     public static function download(string $objId, string $datum, bool $kunde, ?object $version = null)
     {
         $tenant = TenantService::assertActive();
@@ -58,6 +126,7 @@ class WachbuchTagesberichtPdf
             'daten' => $daten, 'kunde' => $kunde, 'version' => $version,
             'label' => $label, 'logo' => $logo, 'settings' => $settings, 'company' => $company,
             'fotos' => $fotos, 'fotosNichtGezeigt' => max(0, $rows->count() - $gezeigt),
+            'zusammenfassung' => self::zusammenfassung($daten, $kunde),
         ])->setPaper('A4', 'portrait');
         $pdf->render();
         $canvas = $pdf->getDomPDF()->getCanvas();

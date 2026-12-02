@@ -1,23 +1,20 @@
 @php
     $primary = $settings['primary_color'] ?? '#172b42';
-    $accent = $settings['accent_color'] ?? '#b45333';
+    $accent = $settings['accent_color'] ?? '#e8762d';
     $font = $settings['font_family'] ?? 'DejaVu Sans, sans-serif';
-    $fontSize = ['small' => '8px', 'medium' => '9px', 'large' => '10.5px'][$settings['font_size'] ?? 'medium'] ?? '9px';
-    $logoPos = $settings['logo_position'] ?? 'right';
-    if (!in_array($logoPos, ['left', 'center', 'right'], true)) $logoPos = 'right';
-    $headerBorder = match($settings['header_style'] ?? '') {
-        'underline-thin' => '1px solid ' . $primary,
-        'double-line' => '3px double ' . $primary,
-        'flat' => '0',
-        default => '3px solid ' . $primary,
-    };
+    $fontSize = ['small' => '8px', 'medium' => '8.7px', 'large' => '10px'][$settings['font_size'] ?? 'medium'] ?? '8.7px';
     $striped = ($settings['table_style'] ?? 'striped') === 'striped';
     $zeit = fn ($v) => $v ? \Carbon\Carbon::parse($v)->setTimezone('Europe/Berlin')->format('d.m.Y H:i') : '–';
     $uhr = fn ($v) => $v ? \Carbon\Carbon::parse($v)->setTimezone('Europe/Berlin')->format('H:i') : '–';
     $zahl = fn ($v) => $v === null ? '–' : ($v >= 0 ? '+' : '') . $v . ' Min.';
+    $dauer = fn ($v) => $v === null ? '–' : floor($v / 60) . ':' . sprintf('%02d', $v % 60) . ' Std.';
     $no = 'TB-' . preg_replace('/[^A-Za-z0-9_-]/', '_', $daten['obj_id']) . '-'
         . str_replace('-', '', $daten['datum']) . ($version ? '-v' . $version->version : '-ENTWURF');
     $voll = $daten['schluessel_vollstaendig'];
+    $erstellt = $version ? $version->freigegeben_am : now();
+    $leistung = $daten['leistung'] ?? null;
+    $schluesselVorgaenge = collect($daten['eintraege'] ?? [])->where('art', 'schluessel')->count();
+    $summary = $zusammenfassung ?? \App\Services\Qm\WachbuchTagesberichtPdf::zusammenfassung($daten, $kunde);
 @endphp
 <!DOCTYPE html>
 <html lang="de">
@@ -25,82 +22,121 @@
 <meta charset="utf-8">
 <title>{{ $label }} · Tagesbericht {{ $no }}</title>
 <style>
-    @page { margin: 32px 38px 190px 38px; }
+    @page { margin: 28px 36px 92px 36px; }
     * { box-sizing: border-box; }
-    body { font-family: {{ $font }}; font-size: {{ $fontSize }}; color: #263443; line-height: 1.4; }
-    .head { border-bottom: {{ $headerBorder }}; padding-bottom: 10px; margin-bottom: 15px; }
-    .logo { max-width: 105px; max-height: 48px; float: right; }
-    .logo.left { float: left; margin-right: 12px; }
-    .logo.center { display: block; float: none; margin: 0 auto 8px; }
-    .firma { color: {{ $primary }}; font-size: 15px; font-weight: bold; }
-    .muted { color: #64748b; font-size: 8px; }
-    h1 { color: {{ $primary }}; font-size: 19px; margin: 5px 0; }
-    h2 { color: {{ $primary }}; font-size: 12px; margin: 20px 0 7px; border-bottom: 1px solid #d7e1e8; padding-bottom: 4px; page-break-after: avoid; }
-    .pill { display: inline-block; background: #e8eef2; color: {{ $primary }}; padding: 3px 8px; border-radius: 3px; font-weight: bold; }
-    .pill.warn { background: #fff1dc; color: #86500a; }
-    .meta { width: 100%; border-collapse: collapse; margin: 9px 0 14px; }
-    .meta td { vertical-align: top; padding: 3px 10px 3px 0; }
-    .meta .label { width: 84px; color: #64748b; }
-    .tiles { width: 100%; border-collapse: separate; border-spacing: 5px; margin: 0 -5px; }
-    .tiles td { border-top: 2px solid {{ $accent }}; background: #f3f6f7; width: 33%; padding: 7px; vertical-align: top; }
-    .tiles strong { display: block; color: {{ $primary }}; font-size: 11px; }
-    table.list { width: 100%; border-collapse: collapse; margin: 4px 0 12px; }
+    body { font-family: {{ $font }}; font-size: {{ $fontSize }}; color: #263443; line-height: 1.42; }
+    .topbar { height: 6px; background: {{ $accent }}; margin: 0 0 12px; }
+    .brand { width: 100%; border-collapse: collapse; border-bottom: 1px solid #d9e2ea; }
+    .brand td { vertical-align: middle; padding: 0 0 10px; }
+    .brand-logo { width: 48px; }
+    .logo { max-width: 40px; max-height: 40px; }
+    .logo-placeholder { width: 34px; height: 34px; background: {{ $accent }}; color: #fff; text-align: center; line-height: 34px; font-weight: bold; font-size: 10px; border-radius: 7px; }
+    .firma { color: {{ $primary }}; font-size: 14px; font-weight: bold; }
+    .tagline { color: #728295; font-size: 7.3px; margin-top: 1px; }
+    .brand-right { text-align: right; color: {{ $primary }}; font-size: 8px; font-weight: bold; line-height: 1.55; }
+    .brand-right span { color: #728295; font-weight: normal; }
+    .titleline { width: 100%; border-collapse: collapse; margin: 13px 0 6px; }
+    .titleline td { vertical-align: bottom; padding: 0; }
+    h1 { color: #1e2d40; font-size: 20px; margin: 0; font-weight: bold; }
+    h2 { color: #1e2d40; font-size: 12px; margin: 16px 0 7px; page-break-after: avoid; }
+    .pill { display: inline-block; padding: 3px 7px; border-radius: 3px; font-size: 7.2px; font-weight: bold; }
+    .pill.ok { color: #176545; background: #e6f4ec; }
+    .pill.warn { color: #8a520b; background: #fff1dc; }
+    .meta { width: 100%; border-collapse: collapse; margin: 5px 0 12px; }
+    .meta td { vertical-align: top; padding: 6px 8px 6px 0; border-top: 1px solid #e0e6ec; }
+    .meta .label { width: 82px; color: #718093; font-size: 7.4px; }
+    .meta .value { width: 38%; font-weight: 600; }
+    .meta .small { font-weight: normal; }
+    .draftnote { padding: 6px 8px; background: #fff6e8; border-left: 3px solid #d69542; margin: 5px 0 10px; font-size: 7.8px; color: #6d4a17; }
+    .tiles { width: 100%; border-collapse: collapse; margin: 2px 0 10px; }
+    .tiles td { width: 33.33%; border: 1px solid #dce4eb; padding: 8px 9px; vertical-align: top; }
+    .tile-label { color: #718093; font-size: 7.4px; }
+    .tile-value { color: {{ $primary }}; display: block; font-size: 15px; font-weight: bold; margin: 2px 0 1px; }
+    .tile-value.ok { color: #178052; }
+    .tile-value.bad { color: #a6402c; }
+    .tile-sub { color: #728295; font-size: 7px; }
+    .summary { background: #eef3f7; padding: 8px 10px; margin: 8px 0 13px; font-size: 8.2px; }
+    table.list { width: 100%; border-collapse: collapse; margin: 3px 0 11px; }
     .list thead { display: table-header-group; }
     .list tr { page-break-inside: avoid; }
-    .list th { background: {{ $primary }}; color: #fff; font-weight: bold; padding: 5px; text-align: left; }
-    .list td { border-bottom: 1px solid #e3e9ed; padding: 5px; vertical-align: top; }
-    @if($striped).list tr:nth-child(even) td { background: #f7f9fa; }@endif
-    .warning { padding: 7px 9px; background: #fff6e8; border-left: 3px solid #d69542; margin: 6px 0; }
+    .list th { color: #68798d; font-size: 7.1px; font-weight: bold; padding: 3px 5px 6px; text-align: left; border-bottom: 1px solid #cbd5df; }
+    .list td { border-bottom: 1px solid #e5ebf0; padding: 5px; vertical-align: top; }
+    @if($striped).list tr:nth-child(even) td { background: #f7f9fb; }@endif
+    .warning { padding: 7px 9px; background: #fff6e8; border-left: 3px solid #d69542; margin: 6px 0; page-break-inside: avoid; }
+    .okbox { padding: 7px 9px; background: #e7f5ed; border-left: 3px solid #2d8a5f; margin: 6px 0; color: #245f47; }
     .keep { page-break-inside: avoid; }
     .ok { color: #186a4a; font-weight: bold; }
     .bad { color: #a6402c; font-weight: bold; }
-    .photos img { max-width: 150px; max-height: 100px; margin: 3px; }
-    .small { font-size: 7.5px; color: #64748b; }
-    .footer { position: fixed; bottom: -80px; left: 38px; right: 38px; border-top: 2px solid {{ $primary }};
-        padding-top: 7px; font-size: 7px; color: #566575; }
-    .checksum { word-break: break-all; font-size: 6.5px; }
-    .clear { clear: both; }
+    .photos img { max-width: 145px; max-height: 95px; margin: 3px 3px 0 0; }
+    .small { font-size: 7.3px; color: #68798d; }
+    .footer { position: fixed; bottom: -80px; left: 36px; right: 36px; border-top: 1px solid #aebbc8;
+        padding-top: 6px; font-size: 6.5px; color: #5f6f7f; line-height: 1.45; }
+    .checksum { text-transform: uppercase; letter-spacing: .3px; }
 </style>
 </head>
 <body>
-<div class="head">
-    @if($logo)<img class="logo {{ $logoPos }}" src="{{ $logo }}" alt="">@endif
-    <div class="firma">{{ $daten['firma'] }}</div>
-    <div class="muted">{{ $label }} · Tagesbericht · {{ $no }}</div>
-    <div class="clear"></div>
-</div>
-<h1>{{ $label }} · Tagesbericht</h1>
-<span class="pill {{ $version ? '' : 'warn' }}">{{ $version ? 'Freigegeben · Version ' . $version->version : 'ENTWURF · nicht freigegeben' }}</span>
-@if($kunde)<span class="pill">Kundenfassung</span>@endif
+<div class="topbar"></div>
+<table class="brand"><tr>
+    <td class="brand-logo">
+        @if($logo)<img class="logo" src="{{ $logo }}" alt="">@else<div class="logo-placeholder">HMS</div>@endif
+    </td>
+    <td>
+        <div class="firma">{{ $daten['firma'] }}</div>
+        <div class="tagline">{{ $label }} · digitaler Nachweis</div>
+    </td>
+    <td class="brand-right">{{ $label }} · Tagesbericht<br>
+        <span>{{ $daten['objektname'] }} · {{ \Carbon\Carbon::parse($daten['datum'])->format('d.m.Y') }} · {{ $no }}</span></td>
+</tr></table>
+
+<table class="titleline"><tr>
+    <td><h1>{{ $label }} – Tagesbericht</h1></td>
+    <td style="text-align:right">
+        <span class="pill {{ $version ? 'ok' : 'warn' }}">{{ $version ? 'Freigegeben · Version ' . $version->version : 'ENTWURF · nicht freigegeben' }}</span>
+        @if($kunde)<span class="pill ok">Kundenfassung</span>@endif
+    </td>
+</tr></table>
+
 <table class="meta">
-    <tr><td class="label">Objekt</td><td>{{ $daten['objektname'] }} · {{ $daten['adresse'] }}</td><td class="label">Kunde</td><td>{{ $daten['kundenname'] }}</td></tr>
-    <tr><td class="label">Zeitraum</td><td>{{ $zeit($daten['von']) }} bis {{ $zeit($daten['bis']) }}</td>
-        <td class="label">Bericht-Nr.</td><td>{{ $no }}</td></tr>
-    <tr><td class="label">{{ array_key_exists('dienstanweisung', $daten) ? 'Dienstanweisung' : '' }}</td><td>{{ array_key_exists('dienstanweisung', $daten) ? (isset($daten['dienstanweisung']) ? 'Version ' . $daten['dienstanweisung']['version'] : 'nicht nachgewiesen') : '' }}</td>
-        <td class="label">Freigabe</td><td>{{ $version ? $zeit($version->freigegeben_am) : 'ausstehend' }}</td></tr>
+    <tr>
+        <td class="label">Objekt</td><td class="value">{{ $daten['objektname'] }}<br><span class="small">{{ $daten['adresse'] }}</span></td>
+        <td class="label">Bericht-Nr.</td><td class="value">{{ $no }}</td>
+    </tr>
+    <tr>
+        <td class="label">Kunde</td><td class="value">{{ $daten['kundenname'] }}</td>
+        <td class="label">Zeitraum</td><td class="value">{{ $zeit($daten['von']) }} bis {{ $zeit($daten['bis']) }}</td>
+    </tr>
+    <tr>
+        <td class="label">Leistung</td><td class="value">{{ $leistung ?: 'nicht hinterlegt' }}</td>
+        <td class="label">Erstellt</td><td class="value">{{ $zeit($erstellt) }}{{ !$version ? ' (Entwurf)' : '' }}</td>
+    </tr>
+    <tr>
+        <td class="label">@if(array_key_exists('dienstanweisung', $daten))Dienstanweisung @endif</td>
+        <td class="value">@if(array_key_exists('dienstanweisung', $daten)){{ isset($daten['dienstanweisung']) ? 'Version ' . $daten['dienstanweisung']['version'] . ' · gültig ab ' . \Carbon\Carbon::parse($daten['dienstanweisung']['gueltig_ab'])->format('d.m.Y') : 'nicht nachgewiesen' }}@endif</td>
+        <td class="label">Gegenzeichnet</td><td class="value">{{ $version ? 'digital freigegeben · ' . $zeit($version->freigegeben_am) : 'ausstehend' }}</td>
+    </tr>
 </table>
-@if($version)
-<p class="small"><strong>Digital freigegeben:</strong> {{ $zeit($version->freigegeben_am) }} · Version {{ $version->version }}.<br>
-    Prüfsumme des gespeicherten Berichtsdatenstands (SHA-256): <span class="checksum">{{ $version->pruefsumme }}</span></p>
-@else
-<p class="warning">ENTWURF. Diese Ansicht ist nicht freigegeben und kann sich durch nachgereichte Einträge noch ändern.</p>
+
+@if(!$version)
+<div class="draftnote"><strong>ENTWURF:</strong> Diese Ansicht ist nicht freigegeben und kann sich durch nachgereichte oder berichtigte Einträge noch ändern.</div>
 @endif
 
 <h2>Auf einen Blick</h2>
-<table class="tiles"><tr>
-    <td>Besetzung<strong>{{ !$daten['durchgehend_bewacht'] ? '24-h-Dienst nicht vereinbart' : ($daten['deckung']['lueckenlos'] ? 'Lückenlos nachgewiesen' : 'Nicht lückenlos nachgewiesen') }}</strong>
-        <span class="small">Aus dokumentierten Check-in/Check-out-Zeiten</span></td>
-    <td>Wachpersonen<strong>{{ $daten['wachpersonen'] }}</strong>mit Anwesenheitsnachweis</td>
-    <td>Besucher<strong>{{ count($daten['besucher']) }}</strong>registrierte Anmeldungen</td>
-</tr><tr>
-    <td>Lieferungen / Fremdfirmen<strong>{{ count($daten['lieferungen']) }}</strong>dokumentierte Vorgänge</td>
-    <td>Schlüsselbestand<strong>{{ $voll ? $daten['schluessel_vorhanden'] . ' / ' . $daten['schluessel_gesamt'] : 'Nicht vollständig nachgewiesen' }}</strong>
-        @if($voll)<span class="small">gegen das geprüfte Objektregister</span>@endif</td>
-    <td>Vorkommnisse / Alarme<strong>{{ count($daten['vorkommnisse']) }}</strong>im digitalen Wachbuch erfasst</td>
-</tr></table>
+<table class="tiles">
+<tr>
+    <td><div class="tile-label">Besetzung</div><span class="tile-value {{ !$daten['durchgehend_bewacht'] ? '' : ($daten['deckung']['lueckenlos'] ? 'ok' : 'bad') }}">{{ !$daten['durchgehend_bewacht'] ? 'nicht vereinbart' : ($daten['deckung']['lueckenlos'] ? 'lückenlos' : 'nicht lückenlos') }}</span><span class="tile-sub">aus Check-in/Check-out-Zeiten</span></td>
+    <td><div class="tile-label">Wachpersonen</div><span class="tile-value">{{ $daten['wachpersonen'] }}</span><span class="tile-sub">mit Anwesenheitsnachweis</span></td>
+    <td><div class="tile-label">Besucher</div><span class="tile-value">{{ count($daten['besucher']) }}</span><span class="tile-sub">registrierte Anmeldungen</span></td>
+</tr>
+<tr>
+    <td><div class="tile-label">Lieferungen / Fremdfirmen</div><span class="tile-value">{{ count($daten['lieferungen']) }}</span><span class="tile-sub">dokumentierte Vorgänge</span></td>
+    <td><div class="tile-label">Schlüsselvorgänge</div><span class="tile-value">{{ $schluesselVorgaenge }}</span><span class="tile-sub">{{ $voll ? 'Bestand vollständig nachgewiesen' : 'Bestand nicht vollständig nachgewiesen' }}</span></td>
+    <td><div class="tile-label">Vorkommnisse</div><span class="tile-value {{ count($daten['vorkommnisse']) ? 'bad' : 'ok' }}">{{ count($daten['vorkommnisse']) }}</span><span class="tile-sub">im digitalen Wachbuch erfasst</span></td>
+</tr>
+</table>
 
+@if($summary)<div class="summary"><strong>Zusammenfassung:</strong> {{ $summary }}</div>@endif
 @if(!$daten['deckung']['lueckenlos'] && $daten['durchgehend_bewacht'])
-    <div class="warning">Eine lückenlose Besetzung ist nicht nachgewiesen.
+    <div class="warning"><strong>Besetzungslücke:</strong> Eine lückenlose Besetzung ist nicht nachgewiesen.
         @foreach($daten['deckung']['luecken'] as $gap) {{ $zeit($gap['von']) }}–{{ $zeit($gap['bis']) }}; @endforeach
     </div>
 @endif
@@ -110,14 +146,14 @@
 
 @if(!$kunde)
 <div class="{{ count($daten['anwesenheit']) <= 6 ? 'keep' : '' }}">
-<h2>Anwesenheit · Plan und Ist</h2>
+<h2>Anwesenheit (automatisch aus Check-in und Check-out)</h2>
 <table class="list">
-    <thead><tr><th>Wachperson</th><th>Plan</th><th>Check-in</th><th>Check-out</th><th>Dauer</th><th>Abweichung</th><th>Dienstanweisung</th></tr></thead>
+    <thead><tr><th>Wachperson</th><th>Schicht (Plan)</th><th>Check-in</th><th>Check-out</th><th>Dauer</th><th>Abweichung</th><th>Dienstanweisung</th></tr></thead>
     <tbody>
     @forelse($daten['anwesenheit'] as $a)
-        <tr><td>{{ $a['name'] }}</td><td>{{ $uhr($a['plan_von']) }}–{{ $uhr($a['plan_bis']) }}</td>
-            <td>{{ $zeit($a['check_in']) }}</td><td>{{ $zeit($a['check_out']) }}</td>
-            <td>{{ $a['dauer_min'] === null ? '–' : floor($a['dauer_min'] / 60) . ':' . sprintf('%02d', $a['dauer_min'] % 60) . ' Std.' }}</td>
+        <tr><td>{{ $a['name'] }}</td><td>{{ $uhr($a['plan_von']) }} – {{ $uhr($a['plan_bis']) }}</td>
+            <td>{{ $uhr($a['check_in']) }}</td><td>{{ $uhr($a['check_out']) }}</td>
+            <td>{{ $dauer($a['dauer_min']) }}</td>
             <td>{{ $zahl($a['abweichung_in_min']) }} / {{ $zahl($a['abweichung_out_min']) }}</td>
             <td>{{ !empty($a['da']['bestaetigt']) ? 'V' . $a['da']['version'] . ' bestätigt' : 'nicht nachgewiesen' }}</td></tr>
     @empty
@@ -126,21 +162,39 @@
     </tbody>
 </table>
 </div>
+@if(!empty($daten['uebergaben']))
+    @foreach(collect($daten['uebergaben'])->take(2) as $e)
+        <p class="small">{{ $uhr($e['zeit']) }} Uhr · {{ ($e['details']['vorgang'] ?? '') === 'uebernommen' ? 'Übernahme' : 'Übergabe' }} durch {{ $e['erfasst_von'] }}:
+            Schlüssel {{ !empty($e['details']['schluessel_ok']) ? 'vollzählig/geprüft' : 'Abweichung' }},
+            Funk {{ !empty($e['details']['funk_ok']) ? 'geprüft' : 'Abweichung' }},
+            Objekt {{ !empty($e['details']['objekt_ok']) ? 'ohne dokumentierte Abweichung' : 'Abweichung' }}.</p>
+    @endforeach
+    @if(count($daten['uebergaben']) > 2)<p class="small">+ {{ count($daten['uebergaben']) - 2 }} weitere Übergaben im chronologischen Wachbuch.</p>@endif
+@endif
 @endif
 
+<div class="{{ count($daten['vorkommnisse']) <= 6 ? 'keep' : '' }}">
+<h2>Vorkommnisse</h2>
+@forelse($daten['vorkommnisse'] as $e)
+    <div class="warning"><strong>{{ $zeit($e['zeit']) }} · {{ $e['art_label'] }}</strong> — {{ $e['text'] }}</div>
+@empty
+    <div class="okbox">Keine Vorkommnisse im Berichtszeitraum dokumentiert.</div>
+@endforelse
+</div>
+
 <div class="{{ count($daten['besucher']) <= 6 ? 'keep' : '' }}">
-<h2>Besucher · {{ count($daten['besucher']) }} Anmeldungen</h2>
+<h2>Besucher</h2>
 @if(!empty($daten['besuchszeit_ende']))
     <p class="small">Besuchszeit endet um {{ $daten['besuchszeit_ende'] }} Uhr. Aussagen beruhen ausschließlich auf erfassten Einträgen.</p>
 @endif
 <table class="list">
-    <thead><tr><th>Zeit</th><th>Name</th><th>Ziel</th><th>Angemeldet</th>@if(!$kunde)<th>Ausweis geprüft</th>@endif<th>Abgemeldet</th></tr></thead>
+    <thead><tr><th>Zeit</th><th>Name</th><th>Ziel / Zweck</th><th>Angemeldet</th>@if(!$kunde)<th>Ausweis</th>@endif<th>Abgemeldet</th></tr></thead>
     <tbody>
     @forelse($daten['besucher'] as $b)
-        <tr><td>{{ $zeit($b['zeit']) }}</td><td>{{ $b['name'] ?: '–' }}</td><td>{{ $b['ziel'] ?: '–' }}</td>
+        <tr><td>{{ $uhr($b['zeit']) }}</td><td>{{ $b['name'] ?: '–' }}</td><td>{{ $b['ziel'] ?: '–' }}</td>
             <td>{{ $b['angemeldet'] === true ? 'ja' : 'nicht bestätigt' }}</td>
-            @if(!$kunde)<td>{{ $b['ausweis_geprueft'] === true ? 'ja' : 'nicht nachgewiesen' }}</td>@endif
-            <td>{{ $zeit($b['gegangen']) }}</td></tr>
+            @if(!$kunde)<td>{{ $b['ausweis_geprueft'] === true ? 'geprüft' : 'nicht nachgewiesen' }}</td>@endif
+            <td>{{ $uhr($b['gegangen']) }}</td></tr>
     @empty
         <tr><td colspan="{{ $kunde ? 5 : 6 }}">Keine Besucheranmeldung dokumentiert.</td></tr>
     @endforelse
@@ -154,7 +208,7 @@
     <thead><tr><th>Zeit</th><th>Firma</th><th>Zweck</th>@if(!$kunde)<th>Freigabe erfasst</th>@endif</tr></thead>
     <tbody>
     @forelse($daten['lieferungen'] as $l)
-        <tr><td>{{ $zeit($l['zeit']) }}</td><td>{{ $l['firma'] }}</td><td>{{ $l['zweck'] }}</td>
+        <tr><td>{{ $uhr($l['zeit']) }}</td><td>{{ $l['firma'] }}</td><td>{{ $l['zweck'] }}</td>
             @if(!$kunde)<td>{{ !empty($l['freigabe_bestaetigt']) ? ($l['freigabe_name'] ?: 'ja') : 'nicht nachgewiesen' }}</td>@endif</tr>
     @empty
         <tr><td colspan="{{ $kunde ? 3 : 4 }}">Keine Lieferung dokumentiert.</td></tr>
@@ -164,7 +218,7 @@
 </div>
 
 <div class="{{ count($daten['schluessel']) <= 6 ? 'keep' : '' }}">
-<h2>Schlüssel · {{ $daten['schluessel_gesamt'] }} registriert</h2>
+<h2>Schlüssel</h2>
 <table class="list">
     <thead><tr><th>Kennung</th><th>Bezeichnung</th><th>Bestandsprüfung</th><th>Stand zum Tagesende</th></tr></thead>
     <tbody>
@@ -178,27 +232,6 @@
     </tbody>
 </table>
 </div>
-
-<h2>Vorkommnisse</h2>
-@forelse($daten['vorkommnisse'] as $e)
-    <div class="warning"><strong>{{ $zeit($e['zeit']) }} · {{ $e['art_label'] }}</strong> — {{ $e['text'] }}</div>
-@empty
-    <p>Keine Vorkommnisse dokumentiert. Dies ist kein Nachweis, dass keine Ereignisse stattgefunden haben.</p>
-@endforelse
-
-@if(!$kunde)
-<h2>Schichtübergaben</h2>
-@forelse($daten['uebergaben'] as $e)
-    <p>{{ $zeit($e['zeit']) }} · {{ $e['erfasst_von'] }} ·
-        {{ ($e['details']['vorgang'] ?? '') === 'uebernommen' ? 'Übernahme' : 'Übergabe' }}
-        · Schlüssel {{ !empty($e['details']['schluessel_ok']) ? 'ok' : 'Abweichung' }}
-        · Funk {{ !empty($e['details']['funk_ok']) ? 'ok' : 'Abweichung' }}
-        · Objekt {{ !empty($e['details']['objekt_ok']) ? 'ok' : 'Abweichung' }}
-        @if($e['text']) · {{ $e['text'] }} @endif</p>
-@empty
-    <p>Keine beidseitig dokumentierte Übernahme-Checkliste.</p>
-@endforelse
-@endif
 
 <h2>Wachbuch chronologisch</h2>
 <table class="list">
@@ -227,19 +260,14 @@
 @endif
 
 <div class="footer">
-    {{ $daten['firma'] }} · {{ $label }} · {{ $daten['objektname'] }} · {{ \Carbon\Carbon::parse($daten['datum'])->format('d.m.Y') }}
-    @if($version) · v{{ $version->version }} · Daten-Prüfsumme <span class="checksum">{{ substr($version->pruefsumme, 0, 16) }}</span>@endif
-    <br>{{ trim($company['address'] . ', ' . $company['zip'] . ' ' . $company['city'], ', ') }}
+    {{ $daten['firma'] }} · {{ trim($company['address'] . ', ' . $company['zip'] . ' ' . $company['city'], ', ') }}
     @if($company['phone']) · Tel. {{ $company['phone'] }}@endif
     @if($company['email']) · {{ $company['email'] }}@endif
     @if($company['website']) · {{ $company['website'] }}@endif
+    <br>@if($version)Automatisch erstellt aus dem digitalen Wachbuch in Clood-X · revisionssicher gespeichert · Prüfsumme <span class="checksum">{{ substr($version->pruefsumme, 0, 12) }}</span>@else Automatisch erstellter Entwurf aus dem digitalen Wachbuch in Clood-X · keine endgültige Prüfsumme @endif
     @if($company['register'] || $company['ust_id'])
         <br>@if($company['register'])Handelsregister {{ $company['register'] }}@endif
         @if($company['ust_id']) · USt-ID {{ $company['ust_id'] }}@endif
-    @endif
-    @if($company['bank'] || $company['iban'])
-        <br>@if($company['bank']){{ $company['bank'] }}@endif
-        @if($company['iban']) · IBAN {{ $company['iban'] }}@endif
     @endif
 </div>
 </body>
