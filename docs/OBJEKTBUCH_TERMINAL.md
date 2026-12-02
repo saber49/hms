@@ -136,4 +136,11 @@ Render-Test über die echte Terminal-Route mit 72 Einträgen und 24 Fotos erzeug
 A4-Seiten (ca. 892 KB, etwa 0,5 s im In-memory-Test); 20 Fotos wurden eingebettet und
 vier weitere systemseitig angemerkt. Der visuelle Abgleich zeigte korrekte ENTWURF-
 Kennzeichnung, Seitenzahlen, Fußzeilen, wiederholte Tabellenköpfe und keine überlappenden
-Inhalte. Staging-/Produktionsdeployment steht noch aus.
+Inhalte.
+
+Deployment 2026-12-02: Commit `568e6fb` wurde zuerst auf staging und anschließend auf
+production ausgerollt. Staging bestand den transaktionalen Zwei-Mandanten-Roundtrip
+(105 Assertions) und die authentifizierten HTTP-Prüfungen (10 Checks). Auf beiden
+Umgebungen waren Octane und Queue aktiv, die relevanten deployed Dateihashes stimmten mit
+dem Repository überein, die öffentliche Seite antwortete mit HTTP 200 und der geschützte
+Terminal-PDF-Endpunkt ohne Anmeldung weiterhin korrekt mit HTTP 401.
