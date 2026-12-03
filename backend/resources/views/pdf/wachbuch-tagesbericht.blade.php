@@ -14,7 +14,7 @@
     $erstellt = $version ? $version->freigegeben_am : now();
     $leistung = $daten['leistung'] ?? null;
     $schluesselVorgaenge = collect($daten['eintraege'] ?? [])->where('art', 'schluessel')->count();
-    $summary = $zusammenfassung ?? \App\Services\Qm\WachbuchTagesberichtPdf::zusammenfassung($daten, $kunde);
+    $summary = $daten['zusammenfassung'] ?? ($zusammenfassung ?? \App\Services\Qm\WachbuchTagesbericht::zusammenfassung($daten));
 @endphp
 <!DOCTYPE html>
 <html lang="de">
@@ -110,8 +110,8 @@
         <td class="label">Erstellt</td><td class="value">{{ $zeit($erstellt) }}{{ !$version ? ' (Entwurf)' : '' }}</td>
     </tr>
     <tr>
-        <td class="label">@if(array_key_exists('dienstanweisung', $daten))Dienstanweisung @endif</td>
-        <td class="value">@if(array_key_exists('dienstanweisung', $daten)){{ isset($daten['dienstanweisung']) ? 'Version ' . $daten['dienstanweisung']['version'] . ' · gültig ab ' . \Carbon\Carbon::parse($daten['dienstanweisung']['gueltig_ab'])->format('d.m.Y') : 'nicht nachgewiesen' }}@endif</td>
+        <td class="label">Dienstanweisung</td>
+        <td class="value">{{ !array_key_exists('dienstanweisung', $daten) ? 'nicht ausgewiesen' : (isset($daten['dienstanweisung']) ? 'Version ' . $daten['dienstanweisung']['version'] . ' · gültig ab ' . \Carbon\Carbon::parse($daten['dienstanweisung']['gueltig_ab'])->format('d.m.Y') : 'nicht nachgewiesen') }}</td>
         <td class="label">Gegenzeichnet</td><td class="value">{{ $version ? 'digital freigegeben · ' . $zeit($version->freigegeben_am) : 'ausstehend' }}</td>
     </tr>
 </table>
@@ -264,7 +264,7 @@
     @if($company['phone']) · Tel. {{ $company['phone'] }}@endif
     @if($company['email']) · {{ $company['email'] }}@endif
     @if($company['website']) · {{ $company['website'] }}@endif
-    <br>@if($version)Automatisch erstellt aus dem digitalen Wachbuch in Clood-X · revisionssicher gespeichert · Prüfsumme <span class="checksum">{{ substr($version->pruefsumme, 0, 12) }}</span>@else Automatisch erstellter Entwurf aus dem digitalen Wachbuch in Clood-X · keine endgültige Prüfsumme @endif
+    <br>@if($version)Automatisch erstellt aus dem digitalen Wachbuch in Clood-X · revisionssicher gespeichert<br>Daten-Prüfsumme (SHA-256): <span class="checksum">{{ $version->pruefsumme }}</span>@else Automatisch erstellter Entwurf aus dem digitalen Wachbuch in Clood-X · keine endgültige Prüfsumme @endif
     @if($company['register'] || $company['ust_id'])
         <br>@if($company['register'])Handelsregister {{ $company['register'] }}@endif
         @if($company['ust_id']) · USt-ID {{ $company['ust_id'] }}@endif

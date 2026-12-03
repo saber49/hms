@@ -454,9 +454,46 @@ class ObjektbuchTerminalTest extends TestCase
             return true;
         })->andReturnUsing(fn ($view, $data) => $renderer->loadView($view, $data));
 
+        $this->assertSame(422, $controller->pdf($request, 'OA', '2026-99-99')->getStatusCode());
         $response = $controller->pdf($request, 'OA', Qm::wachbuchTag());
         $this->assertStringStartsWith('%PDF-', $response->getContent());
         $this->assertStringContainsString('Entwurf.pdf', $response->headers->get('Content-Disposition'));
+    }
+
+    public function test_report_release_is_server_enforced_and_freezes_the_summary(): void
+    {
+        $u = new CentralUser(['tenant_id' => 1, 'name' => 'Büro', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $u->id = 1;
+        $controller = new WachbuchblattController();
+        $request = $this->request(['ausnahme' => 'Erster leerer Bericht nach manueller Prüfung.'], false);
+        $request->setUserResolver(fn () => $u);
+        $datum = '2026-11-29';
+
+        Qm::t('qm_objekt_einstellungen')->where('obj_id', 'OA')->update(['bericht_pflicht' => 1, 'bericht_ab' => '2026-11-30']);
+        Qm::forget();
+        $blocked = $controller->berichtFreigeben($request, 'OA', $datum);
+        $this->assertSame(409, $blocked->getStatusCode());
+        $this->assertSame(422, $controller->berichtFreigeben($request, 'OA', '2026-99-99')->getStatusCode());
+        $this->assertNull(WachbuchTagesbericht::letzter('OA', $datum));
+        try {
+            WachbuchTagesbericht::freigeben('OA', $datum, $u, 'Direkter Service-Aufruf muss ebenfalls blockiert werden.');
+            $this->fail('Direct service release must enforce the activation day');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('nicht aktiviert', $e->getMessage());
+        }
+
+        Qm::t('qm_objekt_einstellungen')->where('obj_id', 'OA')->update(['bericht_ab' => '2026-11-29']);
+        Qm::forget();
+        $response = $controller->berichtFreigeben($request, 'OA', $datum);
+        $this->assertSame(200, $response->getStatusCode());
+        $row = WachbuchTagesbericht::letzter('OA', $datum);
+        $this->assertNotNull($row);
+        $this->assertSame(hash('sha256', (string) $row->daten), $row->pruefsumme);
+        $snapshot = WachbuchTagesbericht::snapshot($row);
+        $this->assertArrayHasKey('zusammenfassung', $snapshot);
+        $this->assertStringContainsString('keine Vorkommnisse', $snapshot['zusammenfassung']);
+        $customer = WachbuchTagesbericht::kundenSicht($snapshot);
+        $this->assertSame($snapshot['zusammenfassung'], $customer['zusammenfassung']);
     }
 
     public function test_office_cannot_change_mode_without_confirmation_or_for_an_out_of_scope_object(): void

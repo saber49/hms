@@ -179,3 +179,47 @@ authentifizierten HTTP-Prüfungen (10 Checks). In production waren Octane und Qu
 die deployed SHA-256-Hashes der vier geänderten Laufzeitdateien stimmten mit dem Repository
 überein, die öffentliche Seite antwortete mit HTTP 200 und der geschützte
 Terminal-PDF-Endpunkt ohne Anmeldung mit HTTP 401.
+
+## Gehärteter Freigabe- und Prüfsummen-Workflow (Stand 2026-12-02)
+
+Die Tagesbericht-Freigabe ist jetzt eine serverseitig erzwungene Objekt-Policy statt
+einer reinen UI-Bedingung. Sowohl der Office-Controller als auch der Domain-Service
+`WachbuchTagesbericht::freigeben` prüfen `bericht_pflicht` und `bericht_ab`; ein direkter
+Service- oder API-Aufruf kann die Aktivierungsgrenze daher nicht umgehen. Ungültige
+Kalenderdaten werden bereits als 422 abgelehnt. Beim erneuten Speichern einer aktiven,
+aber datumsbeschädigten Konfiguration setzt die Objekteinstellung `bericht_ab` nur dann
+neu, wenn der Wert fehlt — ein bestehender Starttermin wird nicht versehentlich
+überschrieben.
+
+Die Bedeutung des Dokument-Designs ist jetzt bewusst festgelegt: der Tagesbericht ist ein
+kanonisches Nachweis-Layout mit fixer Struktur. Mandantenbranding ist auf Logo, Farben,
+Schriftart/-größe und Tabellenstreifen begrenzt; `layout_variant` und `header_style`
+verändern die rechtlich relevante Berichtsstruktur nicht. Diese Varianten bleiben den
+übrigen kaufmännischen Dokumenten vorbehalten. Das verhindert, dass gleiche revisionierte
+Tagesberichte je nach Designprofil strukturell unterschiedlich aussehen.
+
+Neu freigegebene Berichte frieren zusätzlich die faktenbasierte, kundensichere
+`zusammenfassung` direkt im gehashten JSON-Snapshot ein. Dadurch ist nicht nur der
+Datenbestand, sondern auch die ausgewiesene Kurzinterpretation revisionsfest. Ältere
+Snapshots ohne dieses Feld bleiben kompatibel und erhalten beim Rendern weiterhin eine
+dynamisch abgeleitete Zusammenfassung. Die interne Zusammenfassung enthält keine
+Ausweis- oder Lieferfreigabe-Details, die nicht auch in der Kundenfassung erlaubt wären.
+
+Der PDF-Fußbereich bezeichnet die Prüfsumme jetzt ausdrücklich als
+`Daten-Prüfsumme (SHA-256)` und zeigt den vollständigen Hash statt einer Kurzform. Damit
+ist unmissverständlich, dass die Prüfsumme den eingefrorenen Daten-Snapshot bezeichnet;
+sie ist keine digitale Signatur der PDF-Datei selbst. Für ein späteres höheres
+Archivierungsniveau kann zusätzlich die erzeugte PDF-Rendition versionsbezogen abgelegt
+und separat gehasht werden, ohne den vorhandenen Daten-Prüfsummenvertrag zu verändern.
+
+Die Meta-Tabelle zeigt `Dienstanweisung` jetzt stabil an: eine vorhandene Version mit
+Gültigkeitsdatum, `nicht nachgewiesen` bei fehlendem Nachweis oder `nicht ausgewiesen`,
+wenn die Kundenprojektion dieses Feld bewusst nicht enthält. Die Objekteinstellung im
+Office erklärt die nicht-rückwirkende Aktivierung der Freigabe; die geänderte Frontend-
+Datei und `app.js` erhielten neue Cache-Busting-Versionen.
+
+Verifikation 2026-12-02: vollständige Backend-Suite grün (75 Tests / 358 Assertions).
+Ein dichter approved-report Render mit gefrorener Zusammenfassung und vollständigem
+SHA-256 erzeugte neun A4-Seiten ohne Footer-Überlappung; die erste Seite zeigte
+`Freigegeben · Version 1`, volle Daten-Prüfsumme und Anwesenheit, die letzte Seite das
+vollständige Prüfprotokoll ohne abgeschnittene Zeilen.

@@ -116,7 +116,7 @@ class ObjektController extends Controller
             if ($bad->isNotEmpty()) return Qm::fehler(['bericht_empfaenger' => ['Ungültige E-Mail: ' . $bad->implode(', ')]]);
         }
         $alt = Qm::objektEinstellung($objId);
-        if (array_key_exists('bericht_pflicht', $d) && $d['bericht_pflicht'] && !$alt->bericht_pflicht) {
+        if (array_key_exists('bericht_pflicht', $d) && $d['bericht_pflicht'] && (!$alt->bericht_pflicht || empty($alt->bericht_ab))) {
             // Existing customer PDFs stay available; the new final-only rule
             // starts on the next complete operational day.
             $d['bericht_ab'] = \Carbon\Carbon::parse(Qm::wachbuchTag())->addDay()->toDateString();

@@ -109,11 +109,18 @@ class WachbuchblattController extends Controller
         ]);
     }
 
+    private function datumGueltig(string $datum): bool
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum)) return false;
+        [$y, $m, $d] = array_map('intval', explode('-', $datum));
+        return checkdate($m, $d, $y);
+    }
+
     /** GET /api/qm/wachbuch/objekte/{objId}/tag/{datum}/pdf — office day report. */
     public function pdf(Request $request, string $objId, string $datum)
     {
         if ($e = $this->nichtBereit() ?? $this->objektOderFehler($request->user(), $objId)) return $e;
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum)) return response()->json(['error' => 'Ungültiges Datum'], 422);
+        if (!$this->datumGueltig($datum)) return response()->json(['error' => 'Ungültiges Datum'], 422);
         return WachbuchTagesberichtPdf::download($objId, $datum, false, WachbuchTagesbericht::letzter($objId, $datum));
     }
 
@@ -146,6 +153,10 @@ class WachbuchblattController extends Controller
         if ($e = $this->nichtBereit() ?? $this->objektOderFehler($u, $objId) ?? $this->rechtOderFehler($u, 'wachbuch_gegenzeichnen')) return $e;
         [$d, $err] = Qm::pruefe($request->all(), ['ausnahme' => 'nullable|string|max:2000']);
         if ($err) return Qm::fehler($err);
+        if (!$this->datumGueltig($datum)) return response()->json(['error' => 'Ungültiges Datum'], 422);
+        if (!WachbuchTagesbericht::aktivFuerTag(Qm::objektEinstellung($objId), $datum)) {
+            return response()->json(['error' => 'Die Tagesbericht-Freigabe ist für dieses Objekt an diesem Tag nicht aktiviert.'], 409);
+        }
         try {
             $row = WachbuchTagesbericht::freigeben($objId, $datum, $u, $d['ausnahme'] ?? null);
             return response()->json(['success' => true, 'version' => $row->version, 'pruefsumme' => $row->pruefsumme]);

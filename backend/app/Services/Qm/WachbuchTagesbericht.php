@@ -222,6 +222,64 @@ class WachbuchTagesbericht
         ];
     }
 
+    /** Factual customer-safe summary; frozen into approved snapshots. */
+    public static function zusammenfassung(array $daten): string
+    {
+        $parts = [];
+        if (!empty($daten['durchgehend_bewacht'])) {
+            $parts[] = !empty($daten['deckung']['lueckenlos'])
+                ? 'Das Objekt war im gesamten Berichtszeitraum nachweislich besetzt.'
+                : 'Eine lückenlose Besetzung ist nicht nachgewiesen.';
+        } else {
+            $parts[] = 'Eine durchgehende Bewachung war für diesen Berichtszeitraum nicht vereinbart.';
+        }
+
+        $besucher = collect($daten['besucher'] ?? []);
+        if ($besucher->isNotEmpty()) {
+            $n = $besucher->count();
+            $parts[] = $n === 1 ? 'Ein Besucher wurde registriert.' : $n . ' Besucher wurden registriert.';
+            if ($besucher->every(fn ($b) => ($b['angemeldet'] ?? null) === true)) {
+                $parts[] = 'Alle Besucher waren angemeldet.';
+            }
+        }
+
+        $lieferungen = collect($daten['lieferungen'] ?? []);
+        if ($lieferungen->isNotEmpty()) {
+            $n = $lieferungen->count();
+            $parts[] = $n === 1
+                ? 'Eine Lieferung bzw. eine Fremdfirma wurde dokumentiert.'
+                : $n . ' Lieferungen bzw. Fremdfirmen wurden dokumentiert.';
+        }
+
+        $schluessel = collect($daten['schluessel'] ?? []);
+        if ($schluessel->isNotEmpty()) {
+            if (!empty($daten['schluessel_vollstaendig'])) {
+                $parts[] = 'Alle registrierten Schlüssel waren zum Tagesende wieder im geprüften Bestand.';
+            } else {
+                $ausgegeben = $schluessel->filter(fn ($k) => !empty($k['ausgegeben']))->count();
+                $parts[] = $ausgegeben
+                    ? ($ausgegeben === 1 ? 'Ein Schlüssel war zum Tagesende noch ausgegeben.' : $ausgegeben . ' Schlüssel waren zum Tagesende noch ausgegeben.')
+                    : 'Der Schlüsselbestand ist nicht vollständig nachgewiesen.';
+            }
+        }
+
+        $vorkommnisse = collect($daten['vorkommnisse'] ?? []);
+        if ($vorkommnisse->isEmpty()) {
+            $parts[] = 'Es wurden keine Vorkommnisse oder Alarme dokumentiert.';
+        } else {
+            $n = $vorkommnisse->count();
+            $parts[] = $n === 1 ? 'Ein Vorkommnis bzw. Alarm wurde dokumentiert.' : $n . ' Vorkommnisse bzw. Alarme wurden dokumentiert.';
+            $first = $vorkommnisse->first();
+            $text = trim((string) preg_replace('/\s+/', ' ', (string) ($first['text'] ?? '')));
+            if ($text !== '') {
+                $parts[] = 'Erstes dokumentiertes Ereignis: '
+                    . CarbonImmutable::parse($first['zeit'])->setTimezone('Europe/Berlin')->format('H:i') . ' Uhr – '
+                    . mb_strimwidth($text, 0, 150, '…');
+            }
+        }
+        return implode(' ', $parts);
+    }
+
     public static function letzter(string $objId, string $datum): ?object
     {
         TenantService::assertActive();
@@ -246,7 +304,7 @@ class WachbuchTagesbericht
     {
         $fields = ['obj_id', 'objektname', 'kundenname', 'leistung', 'adresse', 'firma', 'datum', 'von', 'bis',
             'deckung', 'durchgehend_bewacht', 'waechterkontrolle_aktiv', 'besucher', 'besuchszeit_ende', 'schluessel_gesamt',
-            'schluessel_vorhanden', 'schluessel_vollstaendig', 'wachpersonen'];
+            'schluessel_vorhanden', 'schluessel_vollstaendig', 'wachpersonen', 'zusammenfassung'];
         $out = array_intersect_key($d, array_flip($fields));
         if (Qm::boolSetting('portal_dienstanweisungen')) $out['dienstanweisung'] = $d['dienstanweisung'] ?? null;
         $out['besucher'] = collect($d['besucher'] ?? [])->map(fn ($b) =>
@@ -273,6 +331,9 @@ class WachbuchTagesbericht
     public static function freigeben(string $objId, string $datum, object $user, ?string $ausnahme = null): object
     {
         TenantService::assertActive();
+        if (!self::aktivFuerTag(Qm::objektEinstellung($objId), $datum)) {
+            throw new \DomainException('Die Tagesbericht-Freigabe ist für dieses Objekt an diesem Tag nicht aktiviert.');
+        }
         [$start, $end] = self::grenzen($datum);
         if (CarbonImmutable::now('Europe/Berlin')->lt($end->addHours(12))) {
             throw new \DomainException('Bericht erst zwölf Stunden nach Tagesende freigeben (Offline-Nachreichfrist).');
@@ -287,6 +348,7 @@ class WachbuchTagesbericht
                 throw new \DomainException('Abweichungen begründen (mindestens 10 Zeichen), bevor der Bericht freigegeben wird.');
             }
             $daten['ausnahme'] = trim((string) $ausnahme) ?: null;
+            $daten['zusammenfassung'] = self::zusammenfassung($daten);
             $json = json_encode($daten, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
             $hash = hash('sha256', $json);
             $last = self::letzter($objId, $datum);

@@ -87,7 +87,8 @@ async function qmObjDetail(objId) {
                         <label class="crm-switch-row"><md-checkbox id="qo_kpdf" ${cfg.kunde_pdf ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Kundenportal: ${qmE(qmLabel())} als PDF herunterladen</label>
                         <div class="crm-sub">Der Kunde sieht im Portal einen „PDF herunterladen"-Button je Tag — mit derselben gefilterten Kundenfassung wie seine Online-Ansicht.</div>
                         <div class="crm-sec">Tagesbericht · objektbezogene Nachweise</div>
-                        <label class="crm-switch-row"><md-checkbox id="qo_bericht" ${cfg.bericht_pflicht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Tagesbericht nach Prüfung freigeben</label>
+                        <label class="crm-switch-row"><md-checkbox id="qo_bericht" ${cfg.bericht_pflicht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Tagesbericht-Freigabe aktivieren</label>
+                        <div class="crm-sub">Der Start wird revisionssicher auf den nächsten vollständigen Wachbuch-Tag gesetzt. Ab dann kann das Büro den Tagesbericht freigeben; Kunden-PDFs dieses Zeitraums werden erst nach Freigabe verfügbar.</div>
                         <label class="crm-switch-row"><md-checkbox id="qo_24h" ${cfg.durchgehend_bewacht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Bewachung rund um die Uhr vereinbart (06:00–06:00)</label>
                         <label class="crm-switch-row"><md-checkbox id="qo_ausweis" ${cfg.besucher_ausweis_pflicht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Ausweiskontrolle bei Besuchern verpflichtend</label>
                         <label class="crm-switch-row"><md-checkbox id="qo_freigabe" ${cfg.lieferung_freigabe_pflicht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Freigabe für Lieferungen verpflichtend</label>
