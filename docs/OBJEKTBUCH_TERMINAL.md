@@ -223,3 +223,12 @@ Ein dichter approved-report Render mit gefrorener Zusammenfassung und vollständ
 SHA-256 erzeugte neun A4-Seiten ohne Footer-Überlappung; die erste Seite zeigte
 `Freigegeben · Version 1`, volle Daten-Prüfsumme und Anwesenheit, die letzte Seite das
 vollständige Prüfprotokoll ohne abgeschnittene Zeilen.
+
+Deployment 2026-12-03: Commit `34ad26b` wurde auf staging und production ausgerollt.
+Staging bestand erneut den Zwei-Mandanten-Roundtrip (105 Assertions) und die
+authentifizierten HTTP-Prüfungen (10 Checks). Die neue Office-Frontend-Version
+`20261202freigabe1` wurde auf beiden Umgebungen anhand des öffentlich ausgelieferten
+Inhalts verifiziert. In production waren Octane und Queue aktiv, die deployed
+SHA-256-Hashes der zentralen PDF-Dateien stimmten mit dem Repository überein, die
+öffentliche Seite antwortete mit HTTP 200 und der geschützte Terminal-PDF-Endpunkt
+ohne Anmeldung mit HTTP 401.
