@@ -217,6 +217,69 @@ class WachbuchService
         return null;
     }
 
+    /**
+     * Verify one frozen chain position (nr + hash, e.g. the head an approved
+     * Tagesbericht or an e-mailed export pinned) against the LIVE chain of
+     * the sheet. The frozen position must still sit intact on the chain at
+     * exactly its frozen nr; entries appended later are legitimate and end
+     * in status 'ok_erweitert'. Any missing, reordered or altered entry at
+     * or before the frozen point — or a broken live chain anywhere — is
+     * 'manipuliert'. Returns ['status' => …, 'detail' => …]:
+     *   ok            frozen position intact, chain tip unchanged since
+     *   ok_erweitert  frozen position intact, entries appended afterwards
+     *   manipuliert   frozen point altered/missing, or the chain is broken
+     *   entfernt      the frozen entry itself is gone (or never existed)
+     */
+    public static function pruefeKettePunkt(int $blattId, int $frozenNr, ?string $frozenHash): array
+    {
+        $frozenNr = max(0, $frozenNr);
+        $prev = null;
+        $nr = 0;
+        $count = 0;
+        $brokenAt = null;
+        $frozenFound = false;
+        $frozenMatch = false;
+        foreach (Qm::t('qm_wb_eintraege')->where('blatt_id', $blattId)->orderBy('nr')->get() as $r) {
+            $count++;
+            if ($brokenAt === null) {
+                if ((int) $r->nr !== $nr + 1) {
+                    $brokenAt = $nr + 1;
+                } else {
+                    $nr = (int) $r->nr;
+                    if (($r->vorgaenger_hash ?? null) !== $prev || self::hash((array) $r) !== $r->hash) {
+                        $brokenAt = (int) $r->nr;
+                    }
+                    $prev = $r->hash;
+                }
+            }
+            if ((int) $r->nr === $frozenNr && $frozenNr > 0) {
+                $frozenFound = true;
+                // Position comparison is meaningful only up to an intact chain.
+                $frozenMatch = $brokenAt === null && hash_equals((string) $frozenHash, (string) $r->hash);
+            }
+        }
+        if ($frozenNr === 0) {
+            // Nothing was frozen (sheet empty at freeze time): only the live
+            // chain itself must be intact.
+            return $brokenAt !== null
+                ? ['status' => 'manipuliert', 'detail' => 'Prüfkette ab Eintrag #' . $brokenAt . ' verletzt.']
+                : ['status' => $count > 0 ? 'ok_erweitert' : 'ok', 'detail' => 'Zum Festpunkt keine Einträge vorhanden.'];
+        }
+        if (!$frozenFound) {
+            return ['status' => 'entfernt', 'detail' => 'Eintrag Nr. ' . $frozenNr . ' fehlt in der Kette (' . $count . ' Einträge vorhanden).'];
+        }
+        if (!$frozenMatch) {
+            return ['status' => 'manipuliert', 'detail' => 'Hash des festgelegten Eintrags Nr. ' . $frozenNr . ' weicht ab.'];
+        }
+        if ($brokenAt !== null) {
+            return ['status' => 'manipuliert', 'detail' => 'Festpunkt intakt, aber die Kette ist ab Eintrag #' . $brokenAt . ' verletzt.'];
+        }
+        if ($count > $frozenNr) {
+            return ['status' => 'ok_erweitert', 'detail' => 'Festpunkt intakt; ' . ($count - $frozenNr) . ' Einträge kamen danach hinzu.'];
+        }
+        return ['status' => 'ok', 'detail' => 'Festpunkt und Kette intakt.'];
+    }
+
     // ---------------------------------------------------------------
     // Check-in / check-out automation (hooked from WorkerAppZeitController)
     // ---------------------------------------------------------------

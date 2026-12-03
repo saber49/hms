@@ -259,6 +259,20 @@
 <p class="warning">{{ $daten['pruefung_hinweis'] }}</p>
 @endif
 
+@if(!empty($daten['blatt_hashes']))
+<h2>Integritätsnachweis · Prüfkette</h2>
+<table class="list">
+    <thead><tr><th>Wachbuchblatt</th><th>Einträge</th><th>Endwert der Prüfkette (SHA-256)</th></tr></thead>
+    <tbody>
+    @foreach($daten['blatt_hashes'] as $h)
+        <tr><td>Blatt #{{ $h['id'] }}</td><td>{{ $h['letzte_nr'] }}</td>
+            <td class="checksum">{{ $h['letzter_hash'] ? trim(chunk_split($h['letzter_hash'], 8, ' ')) : '–' }}</td></tr>
+    @endforeach
+    </tbody>
+</table>
+<p class="small">Jeder Wachbucheintrag ist mit allen vorherigen Einträgen desselben Blatts kryptografisch verkettet (SHA-256). Die hier ausgewiesenen Endwerte frieren den dokumentierten Stand zum Berichtszeitpunkt ein: veränderte, ergänzte oder entfernte Einträge führen zwingend zu abweichenden Werten und sind so jederzeit nachweisbar. Die Gruppierung der Zeichen dient nur der Lesbarkeit.@if($version) Die Daten-Prüfsumme im Fußbereich bezieht sich auf den vollständigen freigegebenen Berichtsstand.@endif</p>
+@endif
+
 <div class="footer">
     {{ $daten['firma'] }} · {{ trim($company['address'] . ', ' . $company['zip'] . ' ' . $company['city'], ', ') }}
     @if($company['phone']) · Tel. {{ $company['phone'] }}@endif

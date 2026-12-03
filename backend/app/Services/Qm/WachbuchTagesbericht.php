@@ -304,7 +304,7 @@ class WachbuchTagesbericht
     {
         $fields = ['obj_id', 'objektname', 'kundenname', 'leistung', 'adresse', 'firma', 'datum', 'von', 'bis',
             'deckung', 'durchgehend_bewacht', 'waechterkontrolle_aktiv', 'besucher', 'besuchszeit_ende', 'schluessel_gesamt',
-            'schluessel_vorhanden', 'schluessel_vollstaendig', 'wachpersonen', 'zusammenfassung'];
+            'schluessel_vorhanden', 'schluessel_vollstaendig', 'wachpersonen', 'zusammenfassung', 'blatt_hashes'];
         $out = array_intersect_key($d, array_flip($fields));
         if (Qm::boolSetting('portal_dienstanweisungen')) $out['dienstanweisung'] = $d['dienstanweisung'] ?? null;
         $out['besucher'] = collect($d['besucher'] ?? [])->map(fn ($b) =>
@@ -363,5 +363,27 @@ class WachbuchTagesbericht
                 ['obj_id' => $objId, 'datum' => $datum, 'version' => $version, 'pruefsumme' => $hash], $user);
             return Qm::t('qm_wb_berichte')->find($id);
         });
+    }
+
+    /**
+     * Re-verify an approved report against the LIVE database — the audit path
+     * for the external anchor (e-mailed/printed checksums):
+     *   1. the stored snapshot must still match its pruefsumme,
+     *   2. every frozen chain head (blatt_hashes) must still sit intact on
+     *      the live chain of its sheet (WachbuchService::pruefeKettePunkt).
+     * Returns ['pruefsumme_ok' => bool, 'ok' => bool, 'blaetter' => [...]].
+     */
+    public static function verifiziere(object $row): array
+    {
+        TenantService::assertActive();
+        $summeOk = hash_equals((string) $row->pruefsumme, hash('sha256', (string) $row->daten));
+        $data = json_decode((string) $row->daten, true);
+        $blaetter = [];
+        foreach ((is_array($data) ? $data['blatt_hashes'] ?? [] : []) as $frozen) {
+            $check = WachbuchService::pruefeKettePunkt((int) $frozen['id'], (int) $frozen['letzte_nr'], $frozen['letzter_hash']);
+            $blaetter[] = ['id' => (int) $frozen['id'], 'letzte_nr' => (int) $frozen['letzte_nr']] + $check;
+        }
+        $ok = $summeOk && !collect($blaetter)->contains(fn ($b) => in_array($b['status'], ['manipuliert', 'entfernt'], true));
+        return ['pruefsumme_ok' => $summeOk, 'ok' => $ok, 'blaetter' => $blaetter];
     }
 }

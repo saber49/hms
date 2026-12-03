@@ -260,16 +260,33 @@ class QmAutomation extends Command
                     ->whereBetween('datum', [Carbon::parse($tag)->subDays(14)->toDateString(), $tag])
                     ->orderByDesc('version')->get()->unique('datum');
                 foreach ($berichte as $b) {
-                    $key = $o->obj_id . '|' . substr((string) $b->datum, 0, 10);
+                    $tag10 = substr((string) $b->datum, 0, 10);
+                    // Version-aware key: a re-approved report (new version) is
+                    // mailed again — the e-mailed copy is the external anchor
+                    // of the chain heads, and a silent superseding version
+                    // would leave the customer pinning obsolete evidence.
+                    $key = $o->obj_id . '|' . $tag10 . '|v' . (int) $b->version;
                     if (QmNotify::schonGesendet('wachbuch.tagesbericht', 'objekt', $key)) continue;
-                    $sicht = WachbuchTagesbericht::kundenSicht(WachbuchTagesbericht::snapshot($b));
+                    $legacyKey = $o->obj_id . '|' . $tag10;
+                    if ((int) $b->version === 1 && QmNotify::schonGesendet('wachbuch.tagesbericht', 'objekt', $legacyKey)) {
+                        // Pre-version-aware mailing already covered v1 — re-mark silently, no duplicate mail.
+                        if (!$this->dry) QmNotify::merke('wachbuch.tagesbericht', 'objekt', $key, 'Version 1 bereits ohne Versionskennung versendet ' . $tag10);
+                        continue;
+                    }
+                    $snapshot = WachbuchTagesbericht::snapshot($b);
+                    $sicht = WachbuchTagesbericht::kundenSicht($snapshot);
                     $n++;
                     if ($this->dry) continue;
                     $date = Carbon::parse($b->datum)->format('d.m.Y');
+                    $ketten = collect($snapshot['blatt_hashes'] ?? [])->filter(fn ($h) => (int) $h['letzte_nr'] > 0)
+                        ->map(fn ($h) => 'Blatt #' . $h['id'] . ' (' . $h['letzte_nr'] . ' Einträge): ' . $h['letzter_hash'])->implode("\n");
                     $text = "$label – freigegebener Tagesbericht\nObjekt: {$o->objektname}\nTag: $date"
-                        . "\nBerichtsversion: {$b->version}\nPrüfsumme: {$b->pruefsumme}"
+                        . "\nBerichtsversion: {$b->version}" . ((int) $b->version > 1 ? ' (ersetzt die frühere Fassung)' : '')
+                        . "\nPrüfsumme: {$b->pruefsumme}"
                         . "\nBesucher: " . count($sicht['besucher']) . " · Lieferungen: " . count($sicht['lieferungen'])
                         . " · Vorkommnisse/Alarme: " . count($sicht['vorkommnisse'])
+                        . ($ketten !== '' ? "\n\nIntegritätsnachweis – Endwerte der SHA-256-Prüfkette je Wachbuchblatt:\n" . $ketten
+                            . "\nVeränderte oder entfernte Einträge führen zwingend zu abweichenden Werten und sind so nachweisbar." : '')
                         . "\n\nDer freigegebene Bericht ist im Kundenportal verfügbar.";
                     QmNotify::mail(explode(',', (string) $o->bericht_empfaenger), 'wachbuch.tagesbericht',
                         "$label Tagesbericht $date: {$o->objektname}", $text, 'kunde', $o->obj_id, 'objekt', $key);
@@ -295,9 +312,13 @@ class QmAutomation extends Command
                     . ($e['berichtigt_durch'] ? '  [berichtigt]' : '') . (count($e['fotos']) ? '  [' . count($e['fotos']) . ' Foto(s)]' : '');
             })->implode("\n");
             $datum = Carbon::parse($tag)->format('d.m.Y');
+            $ketten = $blaetter->filter(fn ($bl) => (int) $bl->letzte_nr > 0)
+                ->map(fn ($bl) => 'Blatt #' . $bl->id . ' (' . (int) $bl->letzte_nr . ' Einträge): ' . $bl->letzter_hash)->implode("\n");
             $text = "$label – Tagesbericht\nObjekt: {$o->objektname}\nTag: $datum (ab " . Qm::tagBeginn() . " Uhr)\n"
                 . ($namen !== '' ? "Im Dienst: $namen\n" : '')
                 . 'Einträge: ' . $eintraege->count() . ' · Vorkommnisse/Alarme: ' . $vk . "\n\n" . $zeilen
+                . ($ketten !== '' ? "\n\nIntegritätsnachweis – Endwerte der SHA-256-Prüfkette je Wachbuchblatt:\n" . $ketten
+                    . "\nVeränderte oder entfernte Einträge führen zwingend zu abweichenden Werten und sind so nachweisbar." : '')
                 . "\n\nFotos und Details sehen Sie im Kundenportal.";
             $sent = QmNotify::mail(explode(',', (string) $o->bericht_empfaenger), 'wachbuch.tagesbericht',
                 "$label Tagesbericht $datum: {$o->objektname}", $text, 'kunde', $o->obj_id, 'objekt', $key);

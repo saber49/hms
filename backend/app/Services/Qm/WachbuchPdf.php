@@ -47,6 +47,8 @@ class WachbuchPdf
             'gegengezeichnet_von' => $b->gegengezeichnet_von ? ($users[(int) $b->gegengezeichnet_von] ?? null) : null,
             'gegengezeichnet_am' => $b->gegengezeichnet_am,
             'kette_ok' => WachbuchService::pruefeKette((int) $b->id, $b) === null,
+            'letzte_nr' => (int) $b->letzte_nr,
+            'letzter_hash' => $b->letzter_hash,
         ]);
         $blattName = $blattInfos->pluck('name', 'id');
 

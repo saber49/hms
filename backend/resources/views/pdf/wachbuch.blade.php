@@ -198,6 +198,23 @@
     <div class="leer">+ {{ $fotosNichtGezeigt }} weitere Foto(s) — vollständig im System{{ $kunde ? '/Kundenportal' : '' }} einsehbar.</div>
 @endif
 
+@if($blaetter->where('letzte_nr', '>', 0)->isNotEmpty())
+<h2 style="font-size:13px; margin:18px 0 6px;">Integritätsnachweis · Prüfkette</h2>
+<table class="e" cellspacing="0" cellpadding="0">
+    <tr>
+        <td style="width:34%; font-weight:bold; color:#475569;">Wachbuchblatt · Einträge</td>
+        <td style="font-weight:bold; color:#475569;">Endwert der Prüfkette (SHA-256) zum Exportzeitpunkt</td>
+    </tr>
+    @foreach($blaetter->where('letzte_nr', '>', 0) as $b)
+    <tr>
+        <td style="color:#475569;">{{ $kunde ? 'Blatt #' . $b->id : $b->name . ' (Blatt #' . $b->id . ')' }} · {{ $b->letzte_nr }} {{ $b->letzte_nr === 1 ? 'Eintrag' : 'Einträge' }}</td>
+        <td style="font-family:monospace; font-size:7.5px; color:#334155; word-break:break-all;">{{ trim(chunk_split((string) $b->letzter_hash, 8, ' ')) }}</td>
+    </tr>
+    @endforeach
+</table>
+<p style="font-size:7.5px; color:#64748b; margin-top:5px;">Jeder Wachbucheintrag ist mit allen vorherigen Einträgen desselben Blatts kryptografisch verkettet (SHA-256). Die ausgewiesenen Endwerte dokumentieren den Stand zum Exportzeitpunkt: veränderte, ergänzte oder entfernte Einträge führen zwingend zu abweichenden Werten und sind so jederzeit nachweisbar. Die Gruppierung der Zeichen dient nur der Lesbarkeit.</p>
+@endif
+
 @if(!$kunde)
 <div class="sign">
     <div class="sign-end">Ende der Aufzeichnungen · {{ \Carbon\Carbon::parse($datum)->format('d.m.Y') }} · {{ $eintraege->count() }} {{ $eintraege->count() === 1 ? 'Eintrag' : 'Einträge' }}</div>
