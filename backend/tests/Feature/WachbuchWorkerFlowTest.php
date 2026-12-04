@@ -187,6 +187,12 @@ class WachbuchWorkerFlowTest extends TestCase
         WachbuchService::blattFuerSchicht('OA-SHIFT', 'W1');
         WachbuchService::blattFuerSchicht('OA-SHIFT', 'W2');
         WachbuchService::bueroBlatt('OA', $day);
+        Qm::t('zeiterfassung')->insert([
+            ['einsatz_id' => 'OA-SHIFT', 'dienst_nr' => 'W1', 'status' => 'beendet', 'clock_in' => "$day 05:00:00",
+                'clock_in_real' => "$day 05:04:00", 'clock_out' => "$day 13:00:00", 'clock_out_real' => "$day 13:02:00"],
+            ['einsatz_id' => 'OA-SHIFT', 'dienst_nr' => 'W2', 'status' => 'aktiv', 'clock_in' => "$day 05:15:00",
+                'clock_in_real' => null, 'clock_out' => null, 'clock_out_real' => null],
+        ]);
         $u = new CentralUser(['tenant_id' => 1, 'name' => 'Büro', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
         $request = $this->workerRequest([], 'GET');
         $request->setUserResolver(fn () => $u);
@@ -197,6 +203,11 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertSame('OA-SHIFT', $sheets['W2']['einsatz_id']);
         $this->assertSame('06:00', $sheets['W1']['plan_von']);
         $this->assertSame('14:00', $sheets['W2']['plan_bis']);
+        $this->assertSame("$day 05:04:00", $sheets['W1']['dienstbeginn_am']);
+        $this->assertSame("$day 13:02:00", $sheets['W1']['dienstende_am']);
+        $this->assertSame("$day 05:15:00", $sheets['W2']['dienstbeginn_am']);
+        $this->assertNull($sheets['W2']['dienstende_am']);
+        $this->assertNull($sheets['']['dienstbeginn_am']);
         $this->assertNull($sheets['']['einsatz_id']);
     }
 

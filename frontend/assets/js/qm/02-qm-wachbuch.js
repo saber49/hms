@@ -5,11 +5,6 @@
    ============================================ */
 
 const QM_WB_TABS = [['leitstand', 'monitor_heart', 'Leitstand · alle Objekte'], ['blaetter', 'menu_book', 'Wachbuchblätter · je Objekt']];
-const QM_WB_ART_ICON = {
-    dienstbeginn: 'login', dienstende: 'logout', notiz: 'edit_note', vorkommnis: 'report', alarm: 'e911_emergency',
-    besucher: 'badge', lieferung: 'local_shipping', foto: 'photo_camera', uebergabe: 'sync_alt',
-    hinweis: 'campaign', berichtigung: 'edit_off',
-};
 let _qmWbTimer = null;
 
 async function renderQmWachbuch() {
@@ -381,19 +376,10 @@ function qmSchichtenHtml(blaetter, eintraege, datum, offen, plan = [], darfWaehl
     }
     const zeitVon = ([id, team]) => (planProId.get(id) || team[0]).plan_von || '99:99';
     const karten = [...schichten].sort((a, b) => zeitVon(a).localeCompare(zeitVon(b)));
-    const inhalt = team => `${team.length ? `<div class="qm-wb-personen">${team.map(b => `
-            <div class="qm-wb-person">
-                <div><strong>${qmE(b.name)}</strong></div>
-                <div class="crm-sub">${b.geoeffnet_am ? 'ab ' + qmE(qmTime(b.geoeffnet_am)) : ''}${b.geschlossen_am ? ' · bis ' + qmE(qmTime(b.geschlossen_am)) : (b.dienst_nr ? ' · läuft' : '')}</div>
-                <div>${b.kette_ok ? qmBadge('Prüfkette ok', 'ok') : qmBadge('Prüfkette verletzt!', 'err')}
-                    ${b.gegenzeichnung_aufgehoben_am ? qmBadge('Gegenzeichnung aufgehoben (neuer Eintrag ' + qmDT(b.gegenzeichnung_aufgehoben_am) + ')', 'warn') : ''}
-                    ${b.gegengezeichnet_am ? qmBadge('gegengezeichnet ' + (b.gegengezeichnet_von || ''), 'info')
-                        : (qmCan('wachbuch_gegenzeichnen') && !b.laeuft ? `<md-text-button onclick="qmGegenzeichnen(${b.id},'${datum}')"><md-icon slot="icon">draw</md-icon>Gegenzeichnen</md-text-button>` : '')}</div>
-                ${b.hinweis_nachfolger ? `<div class="qm-hinweis">${qmIcon('sync_alt')} Übergabe: ${qmE(b.hinweis_nachfolger)}</div>` : ''}
-            </div>`).join('')}</div>` : ''}
-        <div class="qm-eintraege">${qmSchichtEintraege(team, byBlatt)}</div>`;
+    const refs = new Set(eintraege.map(e => e.ref_id).filter(Boolean));
+    const inhalt = team => team.map(b => qmWbPersonHtml(b, datum, byBlatt.get(b.id) || [], refs)).join('');
     return `
-        <h3 class="qm-wb-shift-count">${karten.length} ${karten.length === 1 ? 'Schicht' : 'Schichten'}</h3>
+        ${karten.length > 1 ? `<h3 class="qm-wb-shift-count">${karten.length} Schichten</h3>` : ''}
         ${karten.length ? karten.map(([id, team], i) => {
             const key = 'shift-' + id;
             const s = planProId.get(id);
@@ -401,12 +387,11 @@ function qmSchichtenHtml(blaetter, eintraege, datum, offen, plan = [], darfWaehl
             const zeit = [von, bis].filter(Boolean).join(' – ');
             const anzahl = s?.team?.length ?? new Set(team.map(b => b.dienst_nr).filter(Boolean)).size;
             return `<details class="qm-wb-panel" data-wb-panel="${qmE(key)}" ${(offen?.has(key) ?? i === 0) ? 'open' : ''}>
-                <summary><strong>${qmSchichtName(von)}</strong>${zeit ? ` <span class="crm-muted">· ${qmE(zeit)} Uhr</span>` : ''}
-                    <span class="qm-wb-shift-team crm-muted">· ${anzahl} ${anzahl === 1 ? 'Wachperson' : 'Wachpersonen'}</span></summary>
+                <summary><strong>${karten.length === 1 ? '1 Schicht' : qmSchichtName(von)}</strong>
+                    <span class="crm-muted">· ${anzahl} ${anzahl === 1 ? 'Wachperson' : 'Wachpersonen'}${zeit ? ` · ${qmE(zeit)} Uhr` : ''}</span></summary>
                 <div class="qm-wb-panel-body">
                     ${s ? qmWbSchreiberHtml(s, darfWaehlen) : ''}
                     ${s?.team ? `<p><strong>Dokumentiertes Team:</strong> ${s.team.map(qmE).join(' · ')}</p>` : ''}
-                    ${team.length ? `<h4>${s?.team ? 'Schichtblätter' : 'Wachpersonen'}</h4>` : ''}
                     ${inhalt(team)}
                 </div>
             </details>`;
@@ -442,11 +427,37 @@ async function qmWbSchreiberSpeichern(btn) {
     if (qm.wb.obj === obj && qm.wb.tag === tag) qmTagLaden(tag, true);
 }
 
-function qmSchichtEintraege(team, byBlatt) {
-    const entries = team.flatMap(b => (byBlatt.get(b.id) || []).map(e => ({ e, name: b.name })));
-    entries.sort((a, b) => (a.e.zeit || '').localeCompare(b.e.zeit || '') || a.e.id - b.e.id);
-    return entries.length ? entries.map(({ e, name }) => qmEintragHtml(e, team.length > 1 ? name : '')).join('')
-        : '<div class="crm-muted crm-pad">Keine Einträge</div>';
+function qmWbPersonHtml(blatt, datum, entries, refs) {
+    const { dienstbeginn_am: start, dienstende_am: ende } = blatt;
+    const anzeigeDatum = qmDate(datum);
+    const zeit = ts => {
+        const stamp = qmDT(ts);
+        return stamp.startsWith(anzeigeDatum + ' ') ? qmTime(ts) : stamp;
+    };
+    // Keep original audit entries reachable when they carry evidence or a correction refers to them.
+    const sichtbar = entries.filter(e => {
+        if (!e.auto || e.berichtigt_durch || refs.has(e.id) || e.fotos?.length) return true;
+        if (e.art === 'dienstbeginn') return !start;
+        if (e.art === 'dienstende') return !ende;
+        return true;
+    });
+    return `<section class="qm-wb-person">
+        <div class="qm-wb-person-kopf">
+            <strong>${qmE(blatt.name)}</strong>
+            ${start ? `<span>Dienstbeginn <strong>${qmE(zeit(start))}</strong></span>` : ''}
+            ${ende ? `<span>Dienstende <strong>${qmE(zeit(ende))}</strong></span>` : ''}
+            <time datetime="${datum}">${qmE(anzeigeDatum)}</time>
+        </div>
+        ${blatt.hinweis_nachfolger ? `<div class="qm-hinweis">Übergabe: ${qmE(blatt.hinweis_nachfolger)}</div>` : ''}
+        <div class="qm-eintraege">${sichtbar.length ? sichtbar.map(e => qmEintragHtml(e, blatt.name)).join('')
+            : '<p class="crm-muted qm-wb-ohne-eintraege">Keine weiteren Einträge.</p>'}</div>
+        <div class="qm-wb-pruefung">
+            ${blatt.kette_ok ? qmBadge('Prüfkette ok', 'ok') : qmBadge('Prüfkette verletzt!', 'err')}
+            ${blatt.gegenzeichnung_aufgehoben_am ? qmBadge('Gegenzeichnung aufgehoben (neuer Eintrag ' + qmDT(blatt.gegenzeichnung_aufgehoben_am) + ')', 'warn') : ''}
+            ${blatt.gegengezeichnet_am ? qmBadge('gegengezeichnet ' + (blatt.gegengezeichnet_von || ''), 'info')
+                : (qmCan('wachbuch_gegenzeichnen') && !blatt.laeuft ? `<md-text-button onclick="qmGegenzeichnen(${blatt.id},'${datum}')"><md-icon slot="icon">draw</md-icon>Gegenzeichnen</md-text-button>` : '')}
+        </div>
+    </section>`;
 }
 
 async function qmBerichtLaden(objId, datum) {
@@ -506,24 +517,22 @@ function qmEintragZeigen(id) {
     target.scrollIntoView({ block: 'center' });
 }
 
-function qmEintragHtml(e, wer = '') {
+function qmEintragHtml(e, blattName = '') {
     const det = qmDetailsText(e);
     const struck = e.berichtigt_durch ? ' qm-berichtigt' : '';
     const blattGesperrt = !!(qm.cache.tag?.blaetter || []).find(b => b.id === e.blatt_id)?.gegengezeichnet_am;
     const original = e.ref_id ? (qm.cache.tag?.eintraege || []).find(x => x.id === e.ref_id) : null;
     return `<div class="qm-eintrag qm-art-${qmE(e.art)}${e.wichtig ? ' qm-wichtig' : ''}${struck}" id="qmE_${e.id}" tabindex="-1">
-        <div class="qm-eintrag-zeit">${qmE(qmTime(e.zeit))}<span class="crm-muted">#${e.nr}</span></div>
-        <div class="qm-eintrag-icon">${qmIcon(QM_WB_ART_ICON[e.art] || 'notes')}</div>
         <div class="qm-eintrag-body">
-            <div class="qm-eintrag-head"><strong>${qmE(e.art_label)}</strong>${e.ort ? ' · ' + qmE(e.ort) : ''}
-                ${e.auto ? qmBadge('automatisch') : ''}${e.nachgereicht ? qmBadge('nachgereicht · erfasst ' + qmTime(e.erfasst_am), 'warn') : ''}
+            <div class="qm-eintrag-head"><span class="crm-muted">${qmE(qmTime(e.zeit))}</span><strong>${qmE(e.art_label)}</strong>${e.ort ? ' · ' + qmE(e.ort) : ''}
+                ${e.erfasst_von && e.erfasst_von !== blattName ? `<span class="crm-sub">${qmE(e.erfasst_von)}</span>` : ''}
+                ${e.nachgereicht ? qmBadge('nachgereicht · erfasst ' + qmTime(e.erfasst_am), 'warn') : ''}
                 ${qm.cache.tag?.fotopflicht && e.art === 'vorkommnis' && !e.fotos?.length ? qmBadge('Foto fehlt (Fotopflicht)', 'err') : ''}
                 ${e.status === 'offen' ? qmBadge('offen', 'err') : ''}${e.status === 'erledigt' && ['vorkommnis', 'alarm'].includes(e.art) ? qmBadge('erledigt', 'ok') : ''}
                 ${original ? `<button type="button" class="qm-eintrag-verweis" aria-controls="qmE_${Number(e.ref_id)}" onclick="qmEintragZeigen(${Number(e.ref_id)})">Original #${qmE(original.nr)} anzeigen</button>` : (e.ref_id ? '<span class="crm-muted">Berichtigung · Original in dieser Ansicht nicht verfügbar</span>' : '')}</div>
             ${e.text ? `<div class="qm-eintrag-text">${qmE(e.text)}</div>` : ''}
             ${det ? `<div class="crm-sub">${qmE(det)}</div>` : ''}
             ${e.fotos?.length ? `<div class="qm-fotos">${e.fotos.map(f => `<img data-qm-src="${QM_API}/wachbuch/fotos/${f.id}" alt="Foto" onclick="qmFotoGross('${QM_API}/wachbuch/fotos/${f.id}', ${qmE(JSON.stringify((f.lat ? f.lat + ', ' + f.lng + ' ±' + (f.genauigkeit_m || 0) + ' m' : 'ohne GPS') + (f.entfernung_objekt_m != null ? ' · ' + f.entfernung_objekt_m + ' m vom Ort' : '') + (f.nicht_am_objekt ? ' · nicht am Objekt' : '')))})">`).join('')}</div>` : ''}
-            <div class="crm-sub">${qmE(e.erfasst_von || wer || '')} · ${qmE({ app: 'App', terminal: 'Terminal', buero: 'Büro', kunde: 'Kundenportal', system: 'System' }[e.quelle] || e.quelle)}</div>
         </div>
         <div class="qm-eintrag-akt">
             ${qmCan('wachbuch_eintrag') && e.art !== 'berichtigung' && !e.berichtigt_durch && !e.auto ? `<md-icon-button title="Berichtigen (ggf. als Nachtrag)" onclick="qmEintragDialog(${e.id})"><md-icon>edit_off</md-icon></md-icon-button>` : ''}

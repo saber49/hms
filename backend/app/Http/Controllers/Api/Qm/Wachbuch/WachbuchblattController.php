@@ -13,6 +13,7 @@ use App\Support\Qm\QmRechte;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -120,6 +121,7 @@ class WachbuchblattController extends Controller
             ->get(['em.einsatz_id', 'em.dienst_nr', 'm.vorname', 'm.name'])->groupBy('einsatz_id') : collect();
         $schichtProBlatt = $blaetter->pluck('einsatz_id', 'id');
         $teamProSchicht = collect($eintraege)->where('art', 'teamliste')->groupBy(fn ($e) => $schichtProBlatt->get($e['blatt_id']));
+        $zeitProPerson = $this->dienstzeiten($blaetter);
         $users = Qm::userNames();
         // Countersignatures withdrawn by a later entry (see WachbuchService::append).
         $aufgehoben = Qm::t('qm_verlauf')->where('tabelle', 'wachbuch_blatt')->where('aktion', 'gegenzeichnung_aufgehoben')
@@ -137,23 +139,43 @@ class WachbuchblattController extends Controller
             ]),
             'darf_schreiber_waehlen' => $mitSchreiber && $datum >= Qm::wachbuchTag()
                 && WachbuchService::aktiv($objId) && QmRechte::darf($request->user(), 'wachbuch_gegenzeichnen'),
-            'blaetter' => $blaetter->map(fn ($b) => [
-                'id' => (int) $b->id, 'dienst_nr' => $b->dienst_nr, 'einsatz_id' => $b->einsatz_id,
-                'name' => !empty($b->objektbuch_tag) ? 'Objektwachbuch · Teamleitung' : ($b->dienst_nr ? Qm::workerName($b->dienst_nr) : 'Büro'),
-                'plan_von' => isset($einsaetze[$b->einsatz_id]) ? substr((string) $einsaetze[$b->einsatz_id]->ist_start, 0, 5) : null,
-                'plan_bis' => isset($einsaetze[$b->einsatz_id]) ? substr((string) $einsaetze[$b->einsatz_id]->ist_ende, 0, 5) : null,
-                'geoeffnet_am' => $b->geoeffnet_am, 'geschlossen_am' => $b->geschlossen_am,
-                'hinweis_nachfolger' => $b->hinweis_nachfolger,
-                'gegengezeichnet_am' => $b->gegengezeichnet_am,
-                'gegengezeichnet_von' => $b->gegengezeichnet_von ? ($users[(int) $b->gegengezeichnet_von] ?? null) : null,
-                'gegenzeichnung_aufgehoben_am' => $b->gegengezeichnet_am ? null : ($aufgehoben[(string) $b->id] ?? null),
-                'kette_ok' => WachbuchService::pruefeKette((int) $b->id, $b) === null,
-                // The office sheet of a day stays open until the Wachbuch day is over.
-                'laeuft' => $b->einsatz_id ? !$b->geschlossen_am : substr((string) $b->datum, 0, 10) >= Qm::wachbuchTag(),
-            ])->values(),
+            'blaetter' => $blaetter->map(function ($b) use ($einsaetze, $zeitProPerson, $users, $aufgehoben) {
+                $zeit = $zeitProPerson->get($b->id);
+                return [
+                    'id' => (int) $b->id, 'dienst_nr' => $b->dienst_nr, 'einsatz_id' => $b->einsatz_id,
+                    'name' => !empty($b->objektbuch_tag) ? 'Objektwachbuch · Teamleitung' : ($b->dienst_nr ? Qm::workerName($b->dienst_nr) : 'Büro'),
+                    'plan_von' => isset($einsaetze[$b->einsatz_id]) ? substr((string) $einsaetze[$b->einsatz_id]->ist_start, 0, 5) : null,
+                    'plan_bis' => isset($einsaetze[$b->einsatz_id]) ? substr((string) $einsaetze[$b->einsatz_id]->ist_ende, 0, 5) : null,
+                    'geoeffnet_am' => $b->geoeffnet_am, 'geschlossen_am' => $b->geschlossen_am,
+                    'dienstbeginn_am' => ($zeit->clock_in_real ?? null) ?: ($zeit->clock_in ?? null),
+                    'dienstende_am' => ($zeit->clock_out_real ?? null) ?: ($zeit->clock_out ?? null),
+                    'hinweis_nachfolger' => $b->hinweis_nachfolger,
+                    'gegengezeichnet_am' => $b->gegengezeichnet_am,
+                    'gegengezeichnet_von' => $b->gegengezeichnet_von ? ($users[(int) $b->gegengezeichnet_von] ?? null) : null,
+                    'gegenzeichnung_aufgehoben_am' => $b->gegengezeichnet_am ? null : ($aufgehoben[(string) $b->id] ?? null),
+                    'kette_ok' => WachbuchService::pruefeKette((int) $b->id, $b) === null,
+                    // The office sheet of a day stays open until the Wachbuch day is over.
+                    'laeuft' => $b->einsatz_id ? !$b->geschlossen_am : substr((string) $b->datum, 0, 10) >= Qm::wachbuchTag(),
+                ];
+            })->values(),
             'fotopflicht' => (bool) Qm::objektEinstellung($objId)->fotopflicht,
             'eintraege' => array_values(array_filter($eintraege, fn ($e) => $e['art'] !== 'teamliste')),
         ]);
+    }
+
+    private function dienstzeiten($blaetter)
+    {
+        $blattIds = $blaetter->whereNotNull('einsatz_id')->pluck('id');
+        if ($blattIds->isEmpty()) return collect();
+        $spalten = ['b.id as blatt_id', 'z.clock_in', 'z.clock_out'];
+        foreach (['clock_in_real', 'clock_out_real'] as $spalte) {
+            if (Qm::memo('wb.zeit.' . $spalte, fn () => Schema::connection('tenant')->hasColumn('zeiterfassung', $spalte))) {
+                $spalten[] = 'z.' . $spalte;
+            }
+        }
+        return Qm::t('zeiterfassung as z')->join('qm_wb_blaetter as b', function ($join) {
+            $join->on('b.einsatz_id', '=', 'z.einsatz_id')->on('b.dienst_nr', '=', 'z.dienst_nr');
+        })->whereIn('b.id', $blattIds)->get($spalten)->keyBy('blatt_id');
     }
 
     public function schreiber(Request $request, string $objId, string $einsatzId)

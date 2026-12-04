@@ -16,6 +16,9 @@ function harness() {
         document: { getElementById: node }, loadPage: () => {},
         qmE: value => String(value ?? ''), qmIcon: () => '', qmLabel: () => 'Wachbuch',
         qmBadge: () => '', qmLoading: () => 'loading', qmEmpty: (_, text) => text,
+        qmDate: value => value.split('-').reverse().join('.'),
+        qmTime: value => value?.slice(11, 16) || '',
+        qmDT: value => value ? value.slice(0, 10).split('-').reverse().join('.') + ' ' + value.slice(11, 16) : '',
         qmHeute: () => '2026-12-01',
     };
     vm.createContext(context);
@@ -167,7 +170,7 @@ test('one shift card groups its workers by Einsatz and keeps office and historic
     assert.match(html, /3 Schichten/);
     assert.deepEqual(panels.map(m => m[1]), ['shift-morning', 'shift-other-morning', 'shift-late', 'other']);
     assert.match(panels[0][2], /open/);
-    assert.match(panels[0][3], /Frühschicht.*06:00 – 14:00/);
+    assert.match(panels[0][3], /Frühschicht[\s\S]*06:00 – 14:00/);
     assert.match(panels[0][3], /2 Wachpersonen/);
     assert.match(panels[0][3], /Worker One[\s\S]*Worker Two[\s\S]*Morning note/);
     assert.doesNotMatch(panels[1][3], /Morning note/);
@@ -202,7 +205,29 @@ test('a planned shift can display its writer selector before the first sheet exi
         kandidaten: [{ dienst_nr: 'W1', name: 'Worker One' }] }];
     const html = context.qmSchichtenHtml([], [], '2026-12-04', new Set(), plan, true);
     assert.match(html, /1 Schicht/);
-    assert.match(html, /Nachmittagsschicht.*14:00 – 19:00/);
+    assert.match(html, /1 Schicht[\s\S]*14:00 – 19:00/);
     assert.match(html, /data-shift="planned"[\s\S]*value="W1">Worker One[\s\S]*Zuteilen/);
     assert.doesNotMatch(context.qmSchichtenHtml([], [], '2026-12-04', new Set(), plan, false), /Zuteilen/);
+});
+
+test('one shift has one title and shows clock times beside the worker, before the notes', () => {
+    const { context } = harness();
+    context.qmCan = () => false;
+    const datum = '2026-12-04';
+    const stamp = t => `${datum} ${t}:00`;
+    const blatt = { id: 1, einsatz_id: 'S', dienst_nr: 'W', name: 'Mina Adler',
+        dienstbeginn_am: stamp('02:34'), dienstende_am: stamp('02:35') };
+    const start = { id: 1, blatt_id: 1, art: 'dienstbeginn', text: 'Automatic clock-in', auto: true };
+    const end = { id: 2, blatt_id: 1, art: 'dienstende', text: 'Automatic clock-out', auto: true };
+    const note = { id: 3, blatt_id: 1, art: 'notiz', art_label: 'Notiz', text: 'Rundgang abgeschlossen.', erfasst_von: blatt.name };
+    const render = (b, entries) => context.qmSchichtenHtml([b], entries, datum, null);
+    const html = render(blatt, [start, note, end]);
+    assert.equal((html.match(/1 Schicht</g) || []).length, 1);
+    assert.match(html, /1 Wachperson/);
+    assert.match(html, /Mina Adler[\s\S]*Dienstbeginn <strong>02:34[\s\S]*Dienstende <strong>02:35[\s\S]*04\.12\.2026[\s\S]*Rundgang abgeschlossen/);
+    assert.equal((html.match(/Mina Adler/g) || []).length, 1);
+    assert.doesNotMatch(html, /Automatic clock-/);
+    assert.doesNotMatch(render({ ...blatt, dienstende_am: null }, [start, note]), /Dienstende/);
+    assert.match(render(blatt, [end, { ...note, art: 'berichtigung', ref_id: end.id }]), /id="qmE_2"/);
+    assert.match(render({ ...blatt, dienstbeginn_am: null }, [start]), /Automatic clock-in/);
 });
