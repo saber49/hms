@@ -202,8 +202,9 @@ foreach ($tenantNames as $tenantName) {
         $public = WachbuchTagesbericht::kundenSicht($draft);
         checkTb(!str_contains(json_encode($public), $secret)
             && !str_contains(json_encode($public), 'ausweis_geprueft')
-            && !str_contains(json_encode($public), 'Notfallversorgung notwendig')
-            && !array_key_exists('blatt_hashes', $public), 'customer projection excludes internal handover and ID checks');
+            && !str_contains(json_encode($public), 'Notfallversorgung notwendig'), 'customer projection excludes internal handover and ID checks');
+        checkTb(!empty($public['blatt_hashes']) && $public['blatt_hashes'] === $draft['blatt_hashes'],
+            'customer projection retains the verification anchors');
         $user = (object) ['id' => 1, 'name' => 'QM Roundtrip'];
         try {
             WachbuchTagesbericht::freigeben($obj, $tag, $user);
