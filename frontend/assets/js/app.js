@@ -600,7 +600,7 @@ const QM_MODULE_SCRIPTS = [
     '01-qm-core', '02-qm-wachbuch', '03-qm-uebersicht', '04-qm-objekte',
     '05-qm-reklamationen', '06-qm-massnahmen', '07-qm-einstellungen', '99-qm-live',
 ].map(f => 'assets/js/qm/' + f + '.js?v=' + ({
-    '02-qm-wachbuch': '20261130wbmonths1',
+    '02-qm-wachbuch': '20261204wbaccess1',
     '04-qm-objekte': '20261204objektlayout1',
     '07-qm-einstellungen': '20261204qmsettings1',
 }[f] || '20261129sweep1'));

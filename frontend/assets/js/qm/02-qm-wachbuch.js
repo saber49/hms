@@ -7,7 +7,7 @@
 const QM_WB_TABS = [['leitstand', 'monitor_heart', 'Leitstand · alle Objekte'], ['blaetter', 'menu_book', 'Wachbuchblätter · je Objekt']];
 const QM_WB_ART_ICON = {
     dienstbeginn: 'login', dienstende: 'logout', notiz: 'edit_note', vorkommnis: 'report', alarm: 'e911_emergency',
-    besucher: 'badge', lieferung: 'local_shipping', schluessel: 'key', foto: 'photo_camera', uebergabe: 'sync_alt',
+    besucher: 'badge', lieferung: 'local_shipping', foto: 'photo_camera', uebergabe: 'sync_alt',
     hinweis: 'campaign', berichtigung: 'edit_off',
 };
 let _qmWbTimer = null;
@@ -124,7 +124,7 @@ function qmBlaetterRender() {
     const objekte = qm.opt.objekte || [];
     if (!qm.wb.obj) qm.wb.obj = (objekte.find(o => o.wachbuch_aktiv) || objekte[0] || {}).obj_id || '';
     body.innerHTML = `
-        <div class="data-toolbar">
+        <div class="data-toolbar qm-wb-toolbar">
             <div class="data-toolbar-left">
                 <md-outlined-select class="cust-bereich-select qm-obj-select" label="Objekt" id="qmWbObj">
                     ${objekte.map(o => `<md-select-option value="${qmE(o.obj_id)}" ${o.obj_id === qm.wb.obj ? 'selected' : ''}><div slot="headline">${qmE(o.objektname)}${o.wachbuch_aktiv ? '' : ' (inaktiv)'}</div><div slot="supporting-text">${qmE(o.kundenname || '')}</div></md-select-option>`).join('')}
@@ -148,16 +148,27 @@ async function qmObjektLaden() {
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, 'qmObjektLaden()'); return; }
     const d = r.data, o = d.objekt || {}, cfg = d.einstellung || {}, da = d.dienstanweisung;
     qm.cache.wbCfg = cfg;
+    const adresse = [o.adresse, [o.plz, o.stadt].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const kontakt = [o.ansprechpartner, o.kontakt_telefon].filter(Boolean).join(' · ');
     document.getElementById('qmWbSteckbrief').innerHTML = `
-        <div class="crm-card qm-steckbrief">
-            <div class="qm-kv-grid">
-                <div><span>Objekt</span><strong>${qmE(o.objektname)}</strong><div class="crm-sub">${qmE([o.adresse, [o.plz, o.stadt].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</div></div>
-                <div><span>Kunde</span><strong>${qmE(o.kundenname || '–')}</strong><div class="crm-sub">${qmE([o.ansprechpartner, o.kontakt_telefon].filter(Boolean).join(' · '))}</div></div>
-                <div><span>Objektleiter</span><strong>${qmE(d.objektleiter || '–')}</strong></div>
-                <div><span>${qmE(qmLabel())}</span>${cfg.wachbuch_aktiv ? qmBadge('aktiv', 'ok') : qmBadge('nicht aktiv', 'warn')} ${cfg.fotopflicht ? qmBadge('Fotopflicht') : ''}</div>
-                <div><span>Dienstanweisung</span>${da ? `<a href="#" onclick="qmOpenPdf('${QM_API}/dienstanweisungen/${da.id}/pdf');return false">Version ${da.version} · gültig ab ${qmE(qmDate(da.gueltig_ab))}</a>` : '<span class="crm-muted">keine</span>'}</div>
+        <section class="crm-card qm-steckbrief" aria-labelledby="qmWbObjTitel">
+            <div class="qm-steckbrief-head">
+                <div>
+                    <span class="qm-wb-label">Objekt</span>
+                    <h2 id="qmWbObjTitel">${qmE(o.objektname || 'Objekt')}</h2>
+                    ${adresse ? `<p>${qmE(adresse)}</p>` : ''}
+                </div>
+                <div class="qm-wb-badges">
+                    ${cfg.wachbuch_aktiv ? qmBadge(qmLabel() + ' aktiv', 'ok') : qmBadge(qmLabel() + ' nicht aktiv', 'warn')}
+                    ${cfg.fotopflicht ? qmBadge('Fotopflicht') : ''}
+                </div>
             </div>
-        </div>`;
+            <dl class="qm-kv-grid">
+                <div><dt class="qm-wb-label">Kunde</dt><dd>${qmE(o.kundenname || 'Nicht hinterlegt')}${kontakt ? `<div class="crm-sub">${qmE(kontakt)}</div>` : ''}</dd></div>
+                <div><dt class="qm-wb-label">Objektleitung</dt><dd>${qmE(d.objektleiter || 'Nicht zugeordnet')}</dd></div>
+                <div><dt class="qm-wb-label">Dienstanweisung</dt><dd>${da ? `<a href="${QM_API}/dienstanweisungen/${+da.id}/pdf" onclick="qmOpenPdf(this.getAttribute('href'));return false">Version ${qmE(da.version)} als PDF</a><div class="crm-sub">Gültig ab ${qmE(qmDate(da.gueltig_ab))}</div>` : 'Keine freigegeben'}</dd></div>
+            </dl>
+        </section>`;
     const monate = [...(d.monate || [])];
     const zielMonat = qm.wb.tag.slice(0, 7);
     if (zielMonat && !monate.some(m => m.monat === zielMonat)) monate.unshift({ monat: zielMonat, tage: 0, eintraege: 0, vorkommnisse: 0 });
@@ -206,24 +217,30 @@ async function qmTageLaden(monat) {
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, `qmTageLaden('${monat}')`); return; }
     const tage = r.data.tage || [];
     box.dataset.loaded = '1';
-    box.innerHTML = tage.length ? `<div class="table-container"><table class="crm-table qm-table">
-        <thead><tr><th>Datum</th><th>Wachpersonen</th><th class="crm-num">Einträge</th><th class="crm-num">Fotos</th><th class="crm-num">Vorkommnisse</th><th>Status</th></tr></thead>
-        <tbody>${tage.map(t => `
-            <tr class="crm-row" onclick="qmTagToggle('${t.datum}')"><td><strong>${qmE(new Date(t.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</strong></td>
-                <td>${qmE(t.wachpersonen.join(', ') || '–')}</td><td class="crm-num">${t.eintraege}</td><td class="crm-num">${t.fotos}</td>
-                <td class="crm-num">${t.vorkommnisse ? qmBadge(t.vorkommnisse, 'err') : '0'}</td>
-                <td>${qmBadge(...(QM_TAG_STATUS[t.status] || [t.status]))}</td></tr>
-            <tr class="qm-tag-row" id="qmTag_${t.datum}" ${t.datum === qm.wb.tag ? '' : 'hidden'}><td colspan="6"><div class="qm-tag-body"></div></td></tr>`).join('')}
-        </tbody></table></div>` : `<div class="crm-muted crm-pad">Für ${qmE(qmMonatName(monat))} sind für dieses Objekt keine Wachbuchblätter vorhanden. Andere Monate bleiben davon unberührt.</div>`;
+    box.innerHTML = tage.length ? tage.map(t => `
+        <div class="qm-tag">
+            <button type="button" class="qm-tag-toggle" id="qmTagToggle_${t.datum}" aria-expanded="${t.datum === qm.wb.tag}" aria-controls="qmTag_${t.datum}" onclick="qmTagToggle('${t.datum}')">
+                <strong>${qmE(new Date(t.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</strong>
+                <span class="qm-tag-copy">
+                    <span>${qmE(t.wachpersonen.join(', ') || 'Keine Wachpersonen zugeordnet')}</span>
+                    <small>${t.eintraege} ${+t.eintraege === 1 ? 'Eintrag' : 'Einträge'} · ${t.fotos} Fotos · ${t.vorkommnisse} ${+t.vorkommnisse === 1 ? 'Vorkommnis' : 'Vorkommnisse'}</small>
+                </span>
+                <span class="qm-tag-status">${qmBadge(...(QM_TAG_STATUS[t.status] || [t.status]))}</span>
+                <span class="qm-tag-chevron" aria-hidden="true">${qmIcon('expand_more')}</span>
+            </button>
+            <div class="qm-tag-row" id="qmTag_${t.datum}" ${t.datum === qm.wb.tag ? '' : 'hidden'}><div class="qm-tag-body"></div></div>
+        </div>`).join('') : `<div class="crm-muted crm-pad">Für ${qmE(qmMonatName(monat))} sind für dieses Objekt keine Wachbuchblätter vorhanden. Andere Monate bleiben davon unberührt.</div>`;
     if (qm.wb.tag && qm.wb.tag.startsWith(monat)) qmTagLaden(qm.wb.tag);
 }
 
 function qmTagToggle(datum) {
     const row = document.getElementById('qmTag_' + datum);
     if (!row) return;
-    if (!row.hidden) { row.hidden = true; if (qm.wb.tag === datum) qm.wb.tag = ''; return; }
-    document.querySelectorAll('.qm-tag-row').forEach(r => { r.hidden = true; });
-    row.hidden = false;
+    document.querySelectorAll('.qm-tag-toggle[aria-expanded="true"]').forEach(button => {
+        document.getElementById(button.getAttribute('aria-controls')).hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+    });
+    if (qm.wb.tag === datum) { qm.wb.tag = ''; return; }
     qm.wb.tag = datum;
     qmTagLaden(datum);
 }
@@ -234,6 +251,7 @@ async function qmTagLaden(datum, still = false) {
     const box = row?.querySelector('.qm-tag-body');
     if (!box) return;
     row.hidden = false;
+    document.getElementById('qmTagToggle_' + datum)?.setAttribute('aria-expanded', 'true');
     if (!still) box.innerHTML = qmLoading();
     const r = await qmGet(QM_API + '/wachbuch/objekte/' + encodeURIComponent(objId) + '/tag/' + datum);
     if (qm.wb.obj !== objId || !row.isConnected) return;
@@ -247,7 +265,7 @@ async function qmTagLaden(datum, still = false) {
         <div class="crm-form-actions" style="justify-content:flex-end;margin-bottom:8px">
             <md-outlined-button onclick="qmOpenPdf(QM_API + '/wachbuch/objekte/' + encodeURIComponent('${qmE(objId)}') + '/tag/${datum}/pdf')"><md-icon slot="icon">picture_as_pdf</md-icon>PDF herunterladen</md-outlined-button>
         </div>
-        ${mitBericht ? `<div id="qmBericht_${datum}" class="crm-card crm-pad" data-obj="${qmE(objId)}">${qmLoading()}</div>` : ''}
+        ${mitBericht ? `<div id="qmBericht_${datum}" class="crm-card qm-bericht" data-obj="${qmE(objId)}">${qmLoading()}</div>` : ''}
         <div class="qm-blaetter">${blaetter.map(b => `
             <div class="qm-blatt">
                 <div><strong>${qmE(b.name)}</strong>${b.plan_von ? ` <span class="crm-muted">Plan ${qmE(b.plan_von)}–${qmE(b.plan_bis)}</span>` : ''}</div>
@@ -271,14 +289,14 @@ async function qmBerichtLaden(objId, datum) {
     if (!box.isConnected || box.dataset.obj !== objId || qm.wb.obj !== objId) return;
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, `qmBerichtLaden('${qmE(objId)}','${datum}')`); return; }
     const { entwurf: d, freigegeben: signed, darf_freigeben: darf } = r.data;
-    box.innerHTML = `<div class="crm-card-title">${qmIcon('fact_check')} Tagesbericht · ${signed ? qmBadge('freigegeben v' + signed.version, 'ok') : qmBadge('Entwurf', 'warn')}</div>
-        <div class="crm-sub">${qmE(qmDT(d.von))} – ${qmE(qmDT(d.bis))} · ${d.wachpersonen} Wachpersonen · ${d.besucher.length} Besucher · ${d.lieferungen.length} Lieferungen
-            · ${d.schluessel_vorhanden}/${d.schluessel_gesamt} Schlüssel nachgewiesen · ${d.vorkommnisse.length} Vorkommnisse</div>
+    box.innerHTML = `<div class="qm-bericht-head"><h3>${qmIcon('fact_check')} Tagesbericht</h3>${signed ? qmBadge('freigegeben v' + signed.version, 'ok') : qmBadge('Entwurf', 'warn')}</div>
+        <div class="crm-sub">${qmE(qmDT(d.von))} – ${qmE(qmDT(d.bis))}</div>
+        <ul class="qm-bericht-zahlen" aria-label="Tagesübersicht"><li>${d.wachpersonen} Wachpersonen</li><li>${d.besucher.length} Besucher</li><li>${d.lieferungen.length} Lieferungen</li><li>${d.vorkommnisse.length} Vorkommnisse</li></ul>
         <div class="crm-sub">${d.durchgehend_bewacht ? (d.deckung.lueckenlos ? qmBadge('Besetzung lückenlos nachgewiesen', 'ok') : qmBadge('Lückenlose Besetzung nicht nachgewiesen', 'err')) : '24-h-Bewachung nicht vereinbart'}</div>
         ${signed ? `<div class="crm-sub">Gespeicherter Stand: ${qmE(qmDT(signed.am))} · Daten-Prüfsumme ${qmE(signed.pruefsumme)}</div>` : ''}
-        ${d.pruefung.length ? `<div class="crm-banner crm-banner-amber"><strong>${d.pruefung.length} Punkte vor Freigabe prüfen:</strong>
+        ${d.pruefung.length ? `<div class="crm-banner crm-banner-amber qm-bericht-pruefung"><strong>${d.pruefung.length === 1 ? 'Ein Punkt' : d.pruefung.length + ' Punkte'} vor Freigabe prüfen</strong>
             <ul>${d.pruefung.map(i => `<li>${qmE(i)}</li>`).join('')}</ul></div>` : `<div class="crm-banner">Keine Abweichungen in den erfassten Daten erkannt. Das ersetzt keine persönliche Prüfung.</div>`}
-        ${darf ? `<div class="crm-form-actions">
+        ${darf ? `<div class="qm-bericht-actions">
             ${d.pruefung.length ? `<md-outlined-text-field label="Abweichungen begründen (mind. 10 Zeichen)" id="qmBerichtGrund_${datum}" type="textarea" rows="2"></md-outlined-text-field>` : ''}
             <md-filled-tonal-button onclick="qmBerichtFreigeben('${qmE(objId)}','${datum}')"><md-icon slot="icon">verified</md-icon>${signed ? 'Neue Version freigeben' : 'Nach Prüfung freigeben'}</md-filled-tonal-button>
         </div><div class="crm-sub">Erst 12 Stunden nach Tagesende möglich; spätere Änderungen erfordern eine neue Version.</div>` : ''}`;
@@ -303,7 +321,6 @@ function qmDetailsText(e) {
             ja(d.angemeldet) && 'angemeldet: ' + ja(d.angemeldet), ja(d.ausweis_geprueft) && 'Ausweis geprüft: ' + ja(d.ausweis_geprueft), d.gegangen && 'gegangen ' + d.gegangen],
         lieferung: [d.firma && 'Firma: ' + d.firma, d.person && 'Person: ' + d.person, d.kennzeichen && 'Kennz.: ' + d.kennzeichen, d.zweck && 'Zweck: ' + d.zweck,
             d.freigabe_durch && 'Freigabe: ' + d.freigabe_durch, ja(d.ausweis_geprueft) && 'Ausweis geprüft: ' + ja(d.ausweis_geprueft)],
-        schluessel: [d.schluessel && 'Schlüssel: ' + d.schluessel, d.aktion && d.aktion, d.an && 'an ' + d.an],
         vorkommnis: [d.massnahmen && 'Maßnahmen: ' + d.massnahmen, (d.benachrichtigt || []).length && 'Benachrichtigt: ' + d.benachrichtigt.map(b => b.stelle + (b.zeit ? ' ' + b.zeit : '')).join(', ')],
         uebergabe: [d.von && 'von ' + d.von],
     };
@@ -351,7 +368,7 @@ function qmEintragDialog(refId = null) {
     // Signed sheets stay immutable; office corrections create an amendment
     // sheet instead of modifying the signed chain.
     const wbTag = qm.opt?.wachbuch_tag || qmHeute();
-    const arten = { notiz: 'Notiz', vorkommnis: 'Vorkommnis', hinweis: 'Hinweis', besucher: 'Besucher', lieferung: 'Lieferung / Fremdfirma', schluessel: 'Schlüssel' };
+    const arten = { notiz: 'Notiz', vorkommnis: 'Vorkommnis', hinweis: 'Hinweis', besucher: 'Besucher', lieferung: 'Lieferung / Fremdfirma' };
     openModal(ref ? `Berichtigung zu #${ref.nr}` : 'Eintrag aus dem Büro', `
         <div class="crm-form">
             ${ref ? `<div class="crm-banner">${qmIcon('info')} Der ursprüngliche Eintrag bleibt durchgestrichen sichtbar: „${qmE((ref.text || ref.art_label).slice(0, 160))}“</div>`
@@ -368,7 +385,7 @@ function qmEintragDialog(refId = null) {
     }
 }
 
-async function qmEintragArt() {
+function qmEintragArt() {
     const art = qmV('qe_art');
     const box = document.getElementById('qe_details');
     if (!box) return;
@@ -396,17 +413,10 @@ async function qmEintragArt() {
             </md-outlined-select>
             <md-outlined-text-field class="crm-fld" id="qe_l_name" label="Freigebende Person${cfg.lieferung_freigabe_pflicht ? ' *' : ''}"></md-outlined-text-field>
             <md-checkbox id="qe_l_ok"></md-checkbox> Freigabe eingeholt und dokumentiert${cfg.lieferung_freigabe_pflicht ? ' *' : ''}`,
-        schluessel: `<md-outlined-select class="crm-fld" id="qe_k_id" label="Schlüsselkennung *">
-                <md-select-option value=""><div slot="headline">Registrierten Schlüssel auswählen</div></md-select-option>
-            </md-outlined-select>
-            <md-outlined-select class="crm-fld" id="qe_k_aktion" label="Vorgang">
-                ${qmSelectOptions({ ausgabe: 'Ausgabe', ruecknahme: 'Rücknahme', bestand: 'Bestand (Notiz)' }, 'ausgabe')}
-            </md-outlined-select>
-            <md-outlined-text-field class="crm-fld" id="qe_k_an" label="An / von"></md-outlined-text-field>`,
     };
     box.innerHTML = fields[art] || '';
     const text = document.getElementById('qe_text');
-    if (text) text.label = ['besucher', 'lieferung', 'schluessel'].includes(art) ? 'Bemerkung' : 'Text *';
+    if (text) text.label = ['besucher', 'lieferung'].includes(art) ? 'Bemerkung' : 'Text *';
     if (art === 'besucher') {
         const artSelect = document.getElementById('qe_b_vorgang');
         const toggle = () => {
@@ -420,19 +430,6 @@ async function qmEintragArt() {
         artSelect?.addEventListener('change', toggle);
         toggle();
     }
-    if (art === 'schluessel') {
-        const r = await qmGet(QM_API + '/objekte/' + encodeURIComponent(qm.wb.obj) + '/schluessel');
-        const select = document.getElementById('qe_k_id');
-        if (r.ok && select && qmV('qe_art') === 'schluessel') {
-            const keys = (r.data.schluessel || []).filter(k => k.aktiv);
-            if (!keys.length && !cfg.bericht_pflicht) {
-                select.outerHTML = '<md-outlined-text-field class="crm-fld" id="qe_k_id" label="Schlüsselkennung *"></md-outlined-text-field>';
-            } else {
-                select.innerHTML += keys.map(k => `<md-select-option value="${qmE(k.kennung)}"><div slot="headline">${qmE(k.kennung)} · ${qmE(k.bezeichnung)}</div></md-select-option>`).join('');
-                if (!keys.length) showToast('Zuerst im Objekt das Schlüsselregister einrichten.', 'error');
-            }
-        }
-    }
 }
 
 async function qmEintragSpeichern(refId) {
@@ -445,7 +442,6 @@ async function qmEintragSpeichern(refId) {
             ausnahme_grund: qmV('qe_b_ausnahme') };
     if (body.art === 'lieferung') body.details = { firma: qmV('qe_l_firma'), zweck: qmV('qe_l_zweck'),
         freigabe_durch: qmV('qe_l_freigabe'), freigabe_name: qmV('qe_l_name'), freigabe_bestaetigt: qmV('qe_l_ok') };
-    if (body.art === 'schluessel') body.details = { schluessel: qmV('qe_k_id'), aktion: qmV('qe_k_aktion'), an: qmV('qe_k_an') };
     const btn = document.getElementById('qeSave'); if (btn) btn.disabled = true;
     const r = await qmReq('POST', QM_API + '/wachbuch/eintraege', body);
     if (btn) btn.disabled = false;

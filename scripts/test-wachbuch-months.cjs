@@ -74,6 +74,36 @@ test('a month-level empty message names its month rather than implying the whole
     assert.match(node('qmTage_2026-12').innerHTML, /Andere Monate/);
 });
 
+test('each day offers a native button and toggling updates both its panel and expanded state', async () => {
+    const { context, qm, node } = harness();
+    const datum = '2026-11-30';
+    context.qmGet = async () => ({ ok: true, data: { tage: [
+        { datum, wachpersonen: ['Max Test'], eintraege: 1, fotos: 0, vorkommnisse: 0, status: 'abgeschlossen' },
+    ] } });
+    await context.qmTageLaden('2026-11');
+    assert.match(node('qmTage_2026-11').innerHTML, /<button type="button"[^>]*aria-expanded="false" aria-controls="qmTag_2026-11-30"/);
+
+    const panel = node('qmTag_' + datum);
+    const attrs = { 'aria-controls': 'qmTag_' + datum, 'aria-expanded': 'false' };
+    const button = node('qmTagToggle_' + datum);
+    button.getAttribute = name => attrs[name];
+    button.setAttribute = (name, value) => { attrs[name] = value; };
+    context.document.querySelectorAll = () => attrs['aria-expanded'] === 'true' ? [button] : [];
+    context.qmTagLaden = date => {
+        assert.equal(date, datum);
+        panel.hidden = false;
+        button.setAttribute('aria-expanded', 'true');
+    };
+    context.qmTagToggle(datum);
+    assert.equal(qm.wb.tag, datum);
+    assert.equal(panel.hidden, false);
+    assert.equal(attrs['aria-expanded'], 'true');
+    context.qmTagToggle(datum);
+    assert.equal(qm.wb.tag, '');
+    assert.equal(panel.hidden, true);
+    assert.equal(attrs['aria-expanded'], 'false');
+});
+
 test('late day responses cannot modify another Objekt or a replaced view', async () => {
     for (const change of ['object', 'view']) {
         const { context, qm, node, nodes } = harness();

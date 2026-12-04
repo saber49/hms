@@ -16,6 +16,7 @@ class WachbuchTagesberichtPdf
         $daten = $version ? WachbuchTagesbericht::snapshot($version) : WachbuchTagesbericht::entwurf($objId, $datum);
         if ($daten['obj_id'] !== $objId || $daten['datum'] !== $datum) abort(404);
         if ($kunde) $daten = WachbuchTagesbericht::kundenSicht($daten);
+        elseif ($version) $daten = WachbuchTagesbericht::ohneSchluessel($daten);
 
         $settings = WachbuchPdf::pdfSettings();
         $company = [

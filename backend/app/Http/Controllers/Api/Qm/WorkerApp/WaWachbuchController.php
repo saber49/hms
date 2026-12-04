@@ -74,8 +74,6 @@ class WaWachbuchController extends Controller
             'uebergabe_checkliste' => (bool) $cfg->uebergabe_checkliste,
             'besuchszeit_ende' => $cfg->besuchszeit_ende,
             'offene_besucher' => $open, 'offene_uebergaben' => $handover,
-            'schluesselregister' => Qm::t('qm_wb_schluessel')->where('obj_id', $schicht->obj_id)
-                ->where('aktiv', 1)->orderBy('kennung')->get(['kennung', 'bezeichnung', 'bestand_geprueft_am']),
             'eintraege' => WachbuchService::eintraege([(int) $blatt->id]),
             'hinweise' => $hinweise,
             'arten' => WachbuchService::ARTEN, 'freigabe_durch' => WachbuchService::FREIGABE_DURCH,
@@ -154,7 +152,7 @@ class WaWachbuchController extends Controller
         $dn = (string) $request->attributes->get('worker_dienst_nr');
         $e = Qm::t('qm_wb_eintraege')->find($id);
         $blatt = $e ? Qm::t('qm_wb_blaetter')->find($e->blatt_id) : null;
-        if (!$e || !$blatt || $blatt->dienst_nr !== $dn) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
+        if (!$e || $e->art === 'schluessel' || !$blatt || $blatt->dienst_nr !== $dn) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
         if (!WachbuchService::aktiv((string) $blatt->obj_id)) return response()->json(['error' => 'Für dieses Objekt ist das Wachbuch nicht aktiv.', 'locked' => true], 409);
         if ($blatt->gegengezeichnet_am) return response()->json(['error' => 'Das Blatt ist gegengezeichnet und eingefroren.', 'locked' => true], 409);
         // Same window as entries: the running shift, or a sheet closed within
@@ -183,7 +181,8 @@ class WaWachbuchController extends Controller
     public function fotoAnzeigen(Request $request, int $id)
     {
         $f = Qm::t('qm_wb_fotos as f')->join('qm_wb_eintraege as w', 'w.id', '=', 'f.eintrag_id')
-            ->join('qm_wb_blaetter as b', 'b.id', '=', 'w.blatt_id')->where('f.id', $id)->first(['f.pfad', 'b.dienst_nr']);
+            ->join('qm_wb_blaetter as b', 'b.id', '=', 'w.blatt_id')->where('f.id', $id)
+            ->where('w.art', '!=', 'schluessel')->first(['f.pfad', 'b.dienst_nr']);
         if (!$f || $f->dienst_nr !== (string) $request->attributes->get('worker_dienst_nr')) abort(404);
         return WachbuchblattController::fotoResponse($f->pfad);
     }

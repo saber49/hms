@@ -60,12 +60,6 @@ foreach ($tenantNames as $tenantName) {
             'lieferung_freigabe_pflicht' => 1, 'uebergabe_checkliste' => 1, 'besuchszeit_ende' => '20:00',
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        $t('qm_wb_schluessel')->insert([
-            'obj_id' => $obj, 'kennung' => 'K1', 'bezeichnung' => 'Objektschlüssel',
-            'bestand_geprueft_am' => $von->subDay()->utc()->toDateTimeString(), 'bestand_geprueft_von' => 1,
-            'aktiv' => 1, 'created_at' => $von->subDay()->utc()->toDateTimeString(),
-            'updated_at' => $von->subDay()->utc()->toDateTimeString(),
-        ]);
         foreach ([1, 2] as $n) {
             $eid = $mark . 'E' . $n;
             $dn = $dns[$n];
@@ -157,27 +151,15 @@ foreach ($tenantNames as $tenantName) {
             'freigabe_durch' => 'empfang', 'freigabe_name' => 'Empfang Test',
             'freigabe_bestaetigt' => true,
         ]], $ctx);
-        Carbon::setTestNow($von->addHours(3));
-        $make($office, ['art' => 'schluessel', 'details' => [
-            'schluessel' => 'K1', 'aktion' => 'ausgabe', 'an' => 'Pilot Wachperson',
-        ]], $ctx);
-        [$duplicateKey] = WachbuchService::pruefeEintrag(['art' => 'schluessel',
-            'details' => ['schluessel' => 'K1', 'aktion' => 'ausgabe', 'an' => 'Pilot Wachperson']]);
-        [, $error] = WachbuchService::pruefeObjektEintrag($office, $duplicateKey);
-        checkTb(isset($error['details.aktion']), 'same key cannot be issued twice');
-        Carbon::setTestNow($von->addHours(5));
-        $make($office, ['art' => 'schluessel', 'details' => [
-            'schluessel' => 'K1', 'aktion' => 'ruecknahme', 'an' => 'Pilot Wachperson',
-        ]], $ctx);
         Carbon::setTestNow($von->addHours(11)->addMinutes(55));
         $secret = 'NUR INTERN ' . $mark;
         $out = $make($first, ['art' => 'uebergabe', 'text' => $secret, 'details' => [
-            'vorgang' => 'uebergeben', 'schluessel_ok' => true, 'funk_ok' => true, 'objekt_ok' => true,
+            'vorgang' => 'uebergeben', 'funk_ok' => true, 'objekt_ok' => true,
         ]], ['quelle' => 'app', 'dienst_nr' => $dns[1], 'erfasst_von' => 'QM Schicht A']);
         Carbon::setTestNow($von->addHours(12)->addMinutes(5));
         $make($second, ['art' => 'uebergabe', 'details' => [
             'vorgang' => 'uebernommen', 'referenz_id' => (int) $out->id,
-            'schluessel_ok' => true, 'funk_ok' => true, 'objekt_ok' => true,
+            'funk_ok' => true, 'objekt_ok' => true,
         ]], ['quelle' => 'app', 'dienst_nr' => $dns[2], 'erfasst_von' => 'QM Schicht B']);
         Carbon::setTestNow($von->addHours(15));
         [$spat] = WachbuchService::pruefeEintrag(['art' => 'besucher', 'details' => [
@@ -206,8 +188,7 @@ foreach ($tenantNames as $tenantName) {
         Carbon::setTestNow();
         $draft = WachbuchTagesbericht::entwurf($obj, $tag);
         checkTb($draft['deckung']['lueckenlos'], 'two shifts provide continuous coverage');
-        checkTb($draft['schluessel_vollstaendig'] && $draft['schluessel_vorhanden'] === 1,
-            'registered key returned to audited stock');
+        checkTb(!array_key_exists('schluessel', $draft), 'report does not require a key register');
         checkTb(count($draft['besucher']) === 2 && $draft['besucher'][0]['gegangen'] && $draft['besucher'][1]['gegangen'],
             'visitor check-in and check-out paired');
         checkTb(collect($draft['pruefung'])->contains(fn ($i) => str_contains($i, 'nach Besuchszeit')),

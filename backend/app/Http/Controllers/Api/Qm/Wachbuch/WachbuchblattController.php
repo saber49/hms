@@ -189,7 +189,7 @@ class WachbuchblattController extends Controller
         $blatt = null;
         if (!empty($d['ref_id'])) {
             $ref = Qm::t('qm_wb_eintraege')->find((int) $d['ref_id']);
-            if (!$ref || $ref->obj_id !== $objId || $ref->art === 'berichtigung') return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
+            if (!$ref || $ref->obj_id !== $objId || in_array($ref->art, ['berichtigung', 'schluessel'], true)) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
             $blatt = Qm::t('qm_wb_blaetter')->find($ref->blatt_id);
             if ($blatt && ($blatt->gegengezeichnet_am || !empty($blatt->objektbuch_tag))) {
                 $datum = substr((string) $blatt->datum, 0, 10);
@@ -249,7 +249,8 @@ class WachbuchblattController extends Controller
     /** GET /api/qm/wachbuch/fotos/{id} — image bytes (scope re-checked). */
     public function foto(Request $request, int $id)
     {
-        $f = Qm::t('qm_wb_fotos as f')->join('qm_wb_eintraege as w', 'w.id', '=', 'f.eintrag_id')->where('f.id', $id)->first(['f.pfad', 'w.obj_id']);
+        $f = Qm::t('qm_wb_fotos as f')->join('qm_wb_eintraege as w', 'w.id', '=', 'f.eintrag_id')
+            ->where('f.id', $id)->where('w.art', '!=', 'schluessel')->first(['f.pfad', 'w.obj_id']);
         if (!$f || !\App\Support\Qm\QmScope::allowsObjekt($request->user(), $f->obj_id)) abort(404);
         return self::fotoResponse($f->pfad);
     }

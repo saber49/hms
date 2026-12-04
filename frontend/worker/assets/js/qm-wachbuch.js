@@ -12,11 +12,11 @@
 
     const ARTEN_BUTTONS = [
         ['notiz', 'Notiz', 'fa-pen'], ['vorkommnis', 'Vorkommnis', 'fa-triangle-exclamation'], ['alarm', 'Alarm', 'fa-bell'],
-        ['besucher', 'Besucher', 'fa-id-badge'], ['lieferung', 'Lieferung', 'fa-truck'], ['schluessel', 'Schlüssel', 'fa-key'],
+        ['besucher', 'Besucher', 'fa-id-badge'], ['lieferung', 'Lieferung', 'fa-truck'],
         ['uebergabe', 'Übergabe', 'fa-right-left'], ['foto', 'Foto', 'fa-camera'],
     ];
     const ICON = { dienstbeginn: 'fa-right-to-bracket', dienstende: 'fa-right-from-bracket', notiz: 'fa-pen', vorkommnis: 'fa-triangle-exclamation', alarm: 'fa-bell',
-        besucher: 'fa-id-badge', lieferung: 'fa-truck', schluessel: 'fa-key', foto: 'fa-camera', uebergabe: 'fa-right-left', hinweis: 'fa-bullhorn', berichtigung: 'fa-eraser' };
+        besucher: 'fa-id-badge', lieferung: 'fa-truck', foto: 'fa-camera', uebergabe: 'fa-right-left', hinweis: 'fa-bullhorn', berichtigung: 'fa-eraser' };
     const FREIGABE = { objektleitung: 'Objektleitung', auftraggeber: 'Auftraggeber', haustechnik: 'Haustechnik', empfang: 'Empfang', liste_kunde: 'Liste des Kunden', ohne: 'ohne' };
 
     let cfg = null;           // { base, headers(json), onAuthLost(), label }
@@ -123,7 +123,8 @@
         return new Promise((resolve, reject) => {
             // Unscoped legacy records stay quarantined; never infer an owner.
             const q = db.transaction('queue').objectStore('queue').index('owner').getAll(ctx.owner);
-            q.onsuccess = () => resolve(q.result || []);
+            // Retired drafts stay in storage but no longer count or block synchronization.
+            q.onsuccess = () => resolve((q.result || []).filter(it => it.kind !== 'eintrag' || it.body?.art !== 'schluessel'));
             q.onerror = () => reject(q.error);
         });
     }
@@ -388,7 +389,6 @@
         const ref = refId ? d.eintraege.find(e => e.id === refId) : null;
         const besucher = besucherId ? (d.offene_besucher || []).find(v => v.id === besucherId) : null;
         if (besucherId && !besucher) return toast('Besucheranmeldung nicht mehr offen.', 'error');
-        const register = d.schluesselregister || [];
         const spezifisch = {
             besucher: feld('wq_name', 'Name *') + feld('wq_firma', 'Firma') + feld('wq_ziel', 'Ziel / Ansprechpartner *') + feld('wq_kennz', 'Kennzeichen', 'maxlength="20"')
                 + (d.besuchszeit_ende ? `<p class="wqm-muted">Besuchszeit bis ${esc(d.besuchszeit_ende)} Uhr. Späte Besuche begründen.</p>` : '')
@@ -399,16 +399,12 @@
                 + feld('wq_freigabe_name', d.lieferung_freigabe_pflicht ? 'Name der freigebenden Person *' : 'Name der freigebenden Person')
                 + janein('wq_freigabe_ok', d.lieferung_freigabe_pflicht ? 'Freigabe eingeholt und dokumentiert *' : 'Freigabe eingeholt')
                 + janein('wq_ausweis', 'Ausweis geprüft'),
-            schluessel: (register.length ? `<label class="wqm-label">Registrierter Schlüssel *</label><select id="wq_schluessel" class="wqm-input">
-                    <option value="">Bitte auswählen</option>${register.map(k => `<option value="${esc(k.kennung)}">${esc(k.kennung)} · ${esc(k.bezeichnung)}</option>`).join('')}</select>`
-                : feld('wq_schluessel', 'Schlüssel *')) + `<label class="wqm-label">Vorgang</label><select id="wq_aktion" class="wqm-input"><option value="ausgabe">Ausgabe</option><option value="ruecknahme">Rücknahme</option><option value="bestand">Bestand geprüft</option></select>`
-                + feld('wq_an', 'An / von'),
             uebergabe: `<label class="wqm-label">Vorgang</label><select id="wq_uebergabe_art" class="wqm-input">
                     <option value="uebergeben">An Folgeschicht übergeben</option>
                     <option value="uebernommen">Von vorheriger Schicht übernommen</option></select>
                 <label class="wqm-label">Vorherige Übergabe (bei Übernahme)</label><select id="wq_uebergabe_ref" class="wqm-input">
                     <option value="">Bitte auswählen</option>${(d.offene_uebergaben || []).map(h => `<option value="${h.id}">${esc(h.von)} · ${zeit(h.zeit)}</option>`).join('')}</select>
-                ${['schluessel', 'funk', 'objekt'].map(x => `<label class="wqm-label">${{ schluessel: 'Schlüsselbestand', funk: 'Funkgerät', objekt: 'Objektzustand' }[x]} geprüft *</label>
+                ${['funk', 'objekt'].map(x => `<label class="wqm-label">${{ funk: 'Funkgerät', objekt: 'Objektzustand' }[x]} geprüft *</label>
                     <select id="wq_${x}_ok" class="wqm-input"><option value="">Bitte wählen</option><option value="ja">In Ordnung</option><option value="nein">Abweichung</option></select>`).join('')}`,
             vorkommnis: `<label class="wqm-label">Maßnahmen</label><textarea id="wq_mass" class="wqm-input" rows="2"></textarea>`
                 + `<label class="wqm-label">Benachrichtigt (Stelle + Uhrzeit)</label><div class="wqm-row"><input id="wq_stelle" class="wqm-input" placeholder="z. B. Polizei, Objektleitung"><input id="wq_bzeit" class="wqm-input wqm-time" placeholder="HH:MM" maxlength="5"></div>`,
@@ -443,9 +439,8 @@
             lieferung: { firma: wert('wq_firma'), person: wert('wq_person'), kennzeichen: wert('wq_kennz'), zweck: wert('wq_zweck'),
                 freigabe_durch: wert('wq_freigabe'), freigabe_name: wert('wq_freigabe_name'),
                 freigabe_bestaetigt: wert('wq_freigabe_ok'), ausweis_geprueft: wert('wq_ausweis') },
-            schluessel: { schluessel: wert('wq_schluessel'), aktion: wert('wq_aktion'), an: wert('wq_an') },
             uebergabe: { vorgang: wert('wq_uebergabe_art'), referenz_id: +wert('wq_uebergabe_ref') || null,
-                schluessel_ok: wert('wq_schluessel_ok') === 'ja', funk_ok: wert('wq_funk_ok') === 'ja',
+                funk_ok: wert('wq_funk_ok') === 'ja',
                 objekt_ok: wert('wq_objekt_ok') === 'ja' },
             vorkommnis: { massnahmen: wert('wq_mass'), benachrichtigt: wert('wq_stelle') ? [{ stelle: wert('wq_stelle'), zeit: wert('wq_bzeit') || null }] : [] },
         };
@@ -456,9 +451,8 @@
         if (art === 'lieferung' && !details.lieferung.firma) return err('Firma ist Pflicht.');
         if (art === 'lieferung' && state.data.lieferung_freigabe_pflicht &&
             (!details.lieferung.freigabe_bestaetigt || !details.lieferung.freigabe_name || details.lieferung.freigabe_durch === 'ohne')) return err('Freigabe durch benannte Person dokumentieren.');
-        if (art === 'schluessel' && !details.schluessel.schluessel) return err('Schlüssel ist Pflicht.');
         if (art === 'uebergabe' && state.data.uebergabe_checkliste &&
-            ['schluessel', 'funk', 'objekt'].some(k => !wert('wq_' + k + '_ok'))) return err('Bitte alle drei Prüfungen bewerten.');
+            ['funk', 'objekt'].some(k => !wert('wq_' + k + '_ok'))) return err('Bitte beide Prüfungen bewerten.');
         if (art === 'uebergabe' && details.uebergabe.vorgang === 'uebernommen' && !details.uebergabe.referenz_id) return err('Vorherige Übergabe auswählen.');
         if ((['notiz', 'vorkommnis', 'alarm'].includes(art) || refId) && !text) return err('Bitte einen Text eingeben.');
         const body = {

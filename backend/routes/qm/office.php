@@ -36,7 +36,6 @@ Route::prefix('qm')->middleware('permission:qm.view')->group(function () {
     // Objekte & Dienstanweisungen
     Route::get('/objekte', [ObjektController::class, 'index']);
     Route::get('/objekte/{objId}', [ObjektController::class, 'show']);
-    Route::get('/objekte/{objId}/schluessel', [ObjektController::class, 'schluessel']);
     Route::get('/dienstanweisungen/{id}/pdf', [DienstanweisungController::class, 'pdf'])->whereNumber('id');
 
     // Reklamationen + Maßnahmen

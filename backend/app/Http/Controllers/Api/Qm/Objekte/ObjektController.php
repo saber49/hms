@@ -128,11 +128,4 @@ class ObjektController extends Controller
         return response()->json(['success' => true, 'einstellung' => Qm::objektEinstellung($objId)]);
     }
 
-    /** Read existing key identifiers for Wachbuch entries. */
-    public function schluessel(Request $request, string $objId)
-    {
-        if ($e = $this->nichtBereit() ?? $this->objektOderFehler($request->user(), $objId)) return $e;
-        return response()->json(['schluessel' => Qm::t('qm_wb_schluessel')->where('obj_id', $objId)
-            ->orderBy('kennung')->get()]);
-    }
 }

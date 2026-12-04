@@ -155,30 +155,6 @@ class WachbuchTagesbericht
                 'freigabe_bestaetigt' => !empty($d['freigabe_bestaetigt'])];
         })->values()->all();
 
-        $keys = Qm::t('qm_wb_schluessel')->where('obj_id', $objId)->where('aktiv', 1)
-            ->where('created_at', '<', $end->utc()->toDateTimeString())->orderBy('kennung')->get();
-        $bewegungen = $valid->where('art', 'schluessel')->filter(fn ($e) => CarbonImmutable::parse($e['zeit'])->lt($end))->values();
-        $unregistriert = $bewegungen->contains(fn ($e) => !$keys->contains('kennung', $e['details']['schluessel'] ?? null));
-        $schluessel = [];
-        foreach ($keys as $key) {
-            $geprueft = $key->bestand_geprueft_am
-                && CarbonImmutable::parse((string) $key->bestand_geprueft_am, 'UTC')->lte($start);
-            $events = $bewegungen->filter(fn ($e) => ($e['details']['schluessel'] ?? null) === $key->kennung
-                && (!$key->bestand_geprueft_am || CarbonImmutable::parse($e['zeit'])->gte(CarbonImmutable::parse((string) $key->bestand_geprueft_am, 'UTC'))));
-            $last = $events->last();
-            $ausgegeben = $last && ($last['details']['aktion'] ?? null) === 'ausgabe';
-            $schluessel[] = [
-                'kennung' => $key->kennung, 'bezeichnung' => $key->bezeichnung,
-                'bestand_geprueft' => (bool) $geprueft, 'ausgegeben' => (bool) $ausgegeben,
-                'an' => $ausgegeben ? ($last['details']['an'] ?? null) : null,
-            ];
-            if (!$geprueft) $issues[] = 'Bestand von Schlüssel ' . $key->kennung . ' nicht vor Tagesbeginn geprüft.';
-        }
-        if ($cfg->bericht_pflicht && !$keys->count()) $issues[] = 'Kein Schlüsselbestand für dieses Objekt bestätigt.';
-        if ($unregistriert) {
-            $issues[] = 'Schlüsselbewegung ohne registrierten Schlüssel vorhanden.';
-        }
-
         $uebergaben = $valid->where('art', 'uebergabe')->filter(fn ($e) => in_array($e['details']['vorgang'] ?? null, ['uebergeben', 'uebernommen'], true));
         if ($cfg->uebergabe_checkliste && count($anwesenheit) > 1) {
             foreach ($uebergaben->where('details.vorgang', 'uebergeben') as $e) {
@@ -188,7 +164,7 @@ class WachbuchTagesbericht
                 }
             }
             foreach ($uebergaben as $e) {
-                foreach (['schluessel_ok', 'funk_ok', 'objekt_ok'] as $field) {
+                foreach (['funk_ok', 'objekt_ok'] as $field) {
                     if (($e['details'][$field] ?? null) !== true) $issues[] = 'Abweichung bei ' . $field . ' in Übergabe #' . $e['id'] . '.';
                 }
             }
@@ -205,11 +181,7 @@ class WachbuchTagesbericht
             'durchgehend_bewacht' => (bool) $cfg->durchgehend_bewacht,
             'besuchszeit_ende' => $cfg->besuchszeit_ende,
             'waechterkontrolle_aktiv' => (bool) $cfg->waechterkontrolle_aktiv,
-            'besucher' => $besucher, 'lieferungen' => $lieferungen, 'schluessel' => $schluessel,
-            'schluessel_gesamt' => count($schluessel),
-            'schluessel_vorhanden' => collect($schluessel)->filter(fn ($k) => $k['bestand_geprueft'] && !$k['ausgegeben'])->count(),
-            'schluessel_vollstaendig' => $keys->isNotEmpty() && !$unregistriert
-                && collect($schluessel)->every(fn ($k) => $k['bestand_geprueft'] && !$k['ausgegeben']),
+            'besucher' => $besucher, 'lieferungen' => $lieferungen,
             'anwesenheit' => $anwesenheit, 'wachpersonen' => count(array_unique(array_column($anwesenheit, 'dienst_nr'))),
             'dienstanweisung' => $da ? ['version' => (int) $da->version, 'gueltig_ab' => substr((string) $da->gueltig_ab, 0, 10)] : null,
             'vorkommnisse' => $valid->whereIn('art', ['vorkommnis', 'alarm'])->values()->all(),
@@ -250,18 +222,6 @@ class WachbuchTagesbericht
                 : $n . ' Lieferungen bzw. Fremdfirmen wurden dokumentiert.';
         }
 
-        $schluessel = collect($daten['schluessel'] ?? []);
-        if ($schluessel->isNotEmpty()) {
-            if (!empty($daten['schluessel_vollstaendig'])) {
-                $parts[] = 'Alle registrierten Schlüssel waren zum Tagesende wieder im geprüften Bestand.';
-            } else {
-                $ausgegeben = $schluessel->filter(fn ($k) => !empty($k['ausgegeben']))->count();
-                $parts[] = $ausgegeben
-                    ? ($ausgegeben === 1 ? 'Ein Schlüssel war zum Tagesende noch ausgegeben.' : $ausgegeben . ' Schlüssel waren zum Tagesende noch ausgegeben.')
-                    : 'Der Schlüsselbestand ist nicht vollständig nachgewiesen.';
-            }
-        }
-
         $vorkommnisse = collect($daten['vorkommnisse'] ?? []);
         if ($vorkommnisse->isEmpty()) {
             $parts[] = 'Es wurden keine Vorkommnisse oder Alarme dokumentiert.';
@@ -298,20 +258,36 @@ class WachbuchTagesbericht
         return $data;
     }
 
+    /** Hide retired structured fields without rewriting the signed snapshot. */
+    public static function ohneSchluessel(array $d): array
+    {
+        $entries = collect($d['eintraege'] ?? []);
+        $retired = $entries->where('art', 'schluessel')->pluck('id')->map(fn ($id) => (int) $id)->flip();
+        if (!array_key_exists('schluessel', $d) && $retired->isEmpty()) return $d;
+        unset($d['schluessel'], $d['schluessel_gesamt'], $d['schluessel_vorhanden'], $d['schluessel_vollstaendig']);
+        $d['eintraege'] = $entries->reject(fn ($e) => $retired->has((int) $e['id']) || $retired->has((int) ($e['ref_id'] ?? 0)))
+            ->map(function ($e) {
+                if ($e['art'] === 'uebergabe') unset($e['details']['schluessel_ok']);
+                return $e;
+            })->values()->all();
+        $d['pruefung'] = array_values(array_filter($d['pruefung'] ?? [], fn ($i) => !preg_match('/Schlüssel|schluessel_ok/u', $i)));
+        $d['zusammenfassung'] = self::zusammenfassung($d);
+        return $d;
+    }
+
     /** Explicit customer projection. Never serialize the full internal snapshot. */
     public static function kundenSicht(array $d): array
     {
+        $d = self::ohneSchluessel($d);
         $fields = ['obj_id', 'objektname', 'kundenname', 'leistung', 'adresse', 'firma', 'datum', 'von', 'bis',
-            'deckung', 'durchgehend_bewacht', 'waechterkontrolle_aktiv', 'besucher', 'besuchszeit_ende', 'schluessel_gesamt',
-            'schluessel_vorhanden', 'schluessel_vollstaendig', 'wachpersonen', 'zusammenfassung', 'blatt_hashes'];
+            'deckung', 'durchgehend_bewacht', 'waechterkontrolle_aktiv', 'besucher', 'besuchszeit_ende',
+            'wachpersonen', 'zusammenfassung', 'blatt_hashes'];
         $out = array_intersect_key($d, array_flip($fields));
         if (Qm::boolSetting('portal_dienstanweisungen')) $out['dienstanweisung'] = $d['dienstanweisung'] ?? null;
         $out['besucher'] = collect($d['besucher'] ?? [])->map(fn ($b) =>
             array_intersect_key($b, array_flip(['id', 'zeit', 'name', 'ziel', 'angemeldet', 'gegangen'])))->values()->all();
         $out['lieferungen'] = collect($d['lieferungen'] ?? [])->map(fn ($l) =>
             array_intersect_key($l, array_flip(['zeit', 'firma', 'zweck'])))->values()->all();
-        $out['schluessel'] = collect($d['schluessel'] ?? [])->map(fn ($k) =>
-            array_intersect_key($k, array_flip(['kennung', 'bezeichnung', 'bestand_geprueft', 'ausgegeben'])))->values()->all();
         $out['eintraege'] = collect($d['eintraege'] ?? [])
             ->whereIn('art', WachbuchPdf::KUNDE_ARTEN)->map(function ($e) {
                 $allowed = ['id', 'zeit', 'art', 'art_label', 'ort', 'text', 'wichtig', 'nr',

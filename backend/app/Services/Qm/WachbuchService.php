@@ -22,12 +22,12 @@ class WachbuchService
     public const ARTEN = [
         'dienstbeginn' => 'Dienstbeginn', 'dienstende' => 'Dienstende', 'notiz' => 'Notiz',
         'vorkommnis' => 'Vorkommnis', 'alarm' => 'Alarm', 'besucher' => 'Besucher',
-        'lieferung' => 'Lieferung / Fremdfirma', 'schluessel' => 'Schlüssel', 'foto' => 'Foto',
+        'lieferung' => 'Lieferung / Fremdfirma', 'foto' => 'Foto',
         'uebergabe' => 'Übergabe', 'hinweis' => 'Hinweis', 'berichtigung' => 'Berichtigung',
     ];
 
     /** Arten a guard may write by hand (the rest is automatic). */
-    public const MANUELL = ['notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'schluessel', 'uebergabe', 'foto', 'hinweis', 'berichtigung'];
+    public const MANUELL = ['notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'uebergabe', 'foto', 'hinweis', 'berichtigung'];
 
     public const FREIGABE_DURCH = ['objektleitung', 'auftraggeber', 'haustechnik', 'empfang', 'liste_kunde', 'ohne'];
 
@@ -89,6 +89,7 @@ class WachbuchService
      */
     public static function append(object $blatt, array $e, array $ctx): object
     {
+        if ($e['art'] === 'schluessel') throw new \DomainException('Schlüsselvorgänge werden nicht mehr erfasst.');
         if (!empty($e['client_uuid'])) {
             $dup = Qm::t('qm_wb_eintraege')->where('client_uuid', $e['client_uuid'])->first();
             if ($dup) {
@@ -348,6 +349,13 @@ class WachbuchService
     {
         if (!$blattIds) return [];
         $rows = Qm::t('qm_wb_eintraege')->whereIn('blatt_id', $blattIds)->orderBy('zeit')->orderBy('nr')->get();
+        $references = $rows->where('art', 'berichtigung')->pluck('ref_id')->filter()->unique();
+        $retired = $rows->where('art', 'schluessel')->pluck('id');
+        if ($references->isNotEmpty()) {
+            $retired = $retired->merge(Qm::t('qm_wb_eintraege')->whereIn('id', $references)->where('art', 'schluessel')->pluck('id'));
+        }
+        $retired = $retired->map(fn ($id) => (int) $id)->flip();
+        $rows = $rows->reject(fn ($row) => $retired->has((int) $row->id) || $retired->has((int) $row->ref_id));
         $fotos = Qm::t('qm_wb_fotos')->whereIn('eintrag_id', $rows->pluck('id'))->get()->groupBy('eintrag_id');
         $berichtigt = $rows->where('art', 'berichtigung')->pluck('id', 'ref_id');
         return $rows->map(fn ($r) => self::format($r, $fotos[$r->id] ?? collect(), $berichtigt[$r->id] ?? null))->values()->all();
@@ -355,13 +363,15 @@ class WachbuchService
 
     public static function format(object $r, $fotos = null, $berichtigtDurch = null): array
     {
+        $details = json_decode($r->details ?? 'null', true) ?: [];
+        if ($r->art === 'uebergabe') unset($details['schluessel_ok']);
         return [
             'id' => (int) $r->id, 'blatt_id' => (int) $r->blatt_id, 'obj_id' => $r->obj_id, 'nr' => (int) $r->nr, 'art' => $r->art,
             'art_label' => self::ARTEN[$r->art] ?? $r->art,
             'zeit' => Carbon::parse($r->zeit)->toIso8601String(),
             'erfasst_am' => $r->erfasst_am ? Carbon::parse($r->erfasst_am)->toIso8601String() : null,
             'nachgereicht' => (bool) $r->nachgereicht,
-            'ort' => $r->ort, 'text' => $r->text, 'details' => json_decode($r->details ?? 'null', true) ?: (object) [],
+            'ort' => $r->ort, 'text' => $r->text, 'details' => $details ?: (object) [],
             'wichtig' => (bool) $r->wichtig, 'auto' => (bool) $r->auto, 'ref_id' => $r->ref_id ? (int) $r->ref_id : null,
             'berichtigt_durch' => $berichtigtDurch ? (int) $berichtigtDurch : null,
             'quelle' => $r->quelle, 'dienst_nr' => $r->dienst_nr, 'erfasst_von' => $r->erfasst_von,
@@ -403,11 +413,9 @@ class WachbuchService
                              'freigabe_durch' => in_array($det['freigabe_durch'] ?? null, self::FREIGABE_DURCH, true) ? $det['freigabe_durch'] : null,
                              'freigabe_name' => $s('freigabe_name'), 'freigabe_bestaetigt' => $b('freigabe_bestaetigt'),
                              'ausweis_geprueft' => $b('ausweis_geprueft')],
-            'schluessel' => ['schluessel' => $s('schluessel'), 'aktion' => in_array($det['aktion'] ?? null, ['ausgabe', 'ruecknahme', 'bestand'], true) ? $det['aktion'] : null,
-                             'an' => $s('an')],
             'uebergabe' => ['vorgang' => in_array($det['vorgang'] ?? null, ['uebergeben', 'uebernommen'], true) ? $det['vorgang'] : null,
                             'referenz_id' => filter_var($det['referenz_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null,
-                            'schluessel_ok' => $b('schluessel_ok'), 'funk_ok' => $b('funk_ok'), 'objekt_ok' => $b('objekt_ok')],
+                            'funk_ok' => $b('funk_ok'), 'objekt_ok' => $b('objekt_ok')],
             'vorkommnis', 'alarm' => ['massnahmen' => $s('massnahmen', 2000), 'benachrichtigt' => collect(is_array($det['benachrichtigt'] ?? null) ? $det['benachrichtigt'] : [])
                              ->take(10)->map(fn ($x) => ['stelle' => mb_substr((string) ($x['stelle'] ?? ''), 0, 80), 'zeit' => preg_match('/^\d{2}:\d{2}$/', (string) ($x['zeit'] ?? '')) ? $x['zeit'] : null])
                              ->filter(fn ($x) => $x['stelle'] !== '')->values()->all()],
@@ -422,7 +430,6 @@ class WachbuchService
             if (empty($clean['name'])) $e['details.name'][] = 'Name ist Pflicht.';
         }
         if ($d['art'] === 'lieferung' && empty($clean['firma'])) $e['details.firma'][] = 'Firma ist Pflicht.';
-        if ($d['art'] === 'schluessel' && empty($clean['schluessel'])) $e['details.schluessel'][] = 'Schlüssel ist Pflicht.';
         if (in_array($d['art'], ['notiz', 'vorkommnis', 'alarm', 'hinweis', 'berichtigung'], true) && trim((string) ($d['text'] ?? '')) === '') {
             $e['text'][] = 'Text ist Pflicht.';
         }
@@ -481,27 +488,11 @@ class WachbuchService
             && (empty($det['freigabe_bestaetigt']) || empty($det['freigabe_name']) || ($det['freigabe_durch'] ?? 'ohne') === 'ohne')) {
             $err['details.freigabe'][] = 'Freigabe durch eine benannte Stelle bestätigen.';
         }
-        if ($d['art'] === 'schluessel' && in_array($det['aktion'] ?? null, ['ausgabe', 'ruecknahme'], true)) {
-            $q = Qm::t('qm_wb_schluessel')->where('obj_id', $blatt->obj_id)->where('kennung', $det['schluessel'] ?? '')->where('aktiv', 1);
-            $key = ($lock ? $q->lockForUpdate() : $q)->first();
-            if ($cfg->bericht_pflicht && !$key) $err['details.schluessel'][] = 'Schlüssel im Objektregister auswählen.';
-            if ($key && empty($det['an'])) $err['details.an'][] = 'Empfänger oder Rückgeber fehlt.';
-            if ($key && $key->bestand_geprueft_am) {
-                $last = Qm::t('qm_wb_eintraege')->where('obj_id', $blatt->obj_id)->where('art', 'schluessel')
-                    ->where('zeit', '>=', $key->bestand_geprueft_am)
-                    ->where('details->schluessel', $key->kennung)
-                    ->whereIn('details->aktion', ['ausgabe', 'ruecknahme'])->orderByDesc('id')->first();
-                $ausgegeben = $last && (json_decode((string) $last->details, true)['aktion'] ?? null) === 'ausgabe';
-                if (($det['aktion'] === 'ausgabe' && $ausgegeben) || ($det['aktion'] === 'ruecknahme' && !$ausgegeben)) {
-                    $err['details.aktion'][] = 'Schlüsselstatus widerspricht der letzten bestätigten Bewegung.';
-                }
-            }
-        }
         if ($d['art'] === 'uebergabe' && $cfg->uebergabe_checkliste) {
             if (!in_array($det['vorgang'] ?? null, ['uebergeben', 'uebernommen'], true)) {
                 $err['details.vorgang'][] = 'Übergabe oder Übernahme auswählen.';
             }
-            foreach (['schluessel_ok', 'funk_ok', 'objekt_ok'] as $field) {
+            foreach (['funk_ok', 'objekt_ok'] as $field) {
                 if (!array_key_exists($field, $det) || !is_bool($det[$field])) $err['details.' . $field][] = 'Prüfung dokumentieren.';
             }
             if (($det['vorgang'] ?? null) === 'uebernommen') {
@@ -527,6 +518,6 @@ class WachbuchService
     {
         if (!$refId) return true;
         $ref = Qm::t('qm_wb_eintraege')->find($refId);
-        return $ref && $ref->obj_id === $blatt->obj_id && $ref->art !== 'berichtigung';
+        return $ref && $ref->obj_id === $blatt->obj_id && !in_array($ref->art, ['berichtigung', 'schluessel'], true);
     }
 }

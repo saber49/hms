@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Storage;
 class WachbuchPdf
 {
     /** Entry arten a customer may see — same as PortalQmController::WB_ARTEN. */
-    public const KUNDE_ARTEN = ['dienstbeginn', 'dienstende', 'notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'schluessel', 'foto', 'hinweis', 'berichtigung'];
+    public const KUNDE_ARTEN = ['dienstbeginn', 'dienstende', 'notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'foto', 'hinweis', 'berichtigung'];
 
     /** Cap embedded photos so a photo-heavy day cannot blow up Dompdf. */
     public const MAX_FOTOS = 20;
@@ -162,7 +162,6 @@ class WachbuchPdf
         return match ($art) {
             'besucher'   => array_intersect_key($d, array_flip(['name', 'firma', 'ziel', 'angemeldet', 'gegangen', 'vorgang'])),
             'lieferung'  => array_intersect_key($d, array_flip(['firma', 'zweck'])),
-            'schluessel' => array_intersect_key($d, array_flip(['schluessel', 'aktion'])),
             'vorkommnis', 'alarm' => array_intersect_key($d, array_flip(['massnahmen', 'benachrichtigt'])),
             default      => [],
         };
@@ -191,18 +190,6 @@ class WachbuchPdf
                 $has('zweck') ? 'Zweck: ' . $d['zweck'] : null,
                 $has('freigabe_durch') ? 'Freigabe: ' . ($freigabe[$d['freigabe_durch']] ?? $d['freigabe_durch']) : null,
                 isset($d['ausweis_geprueft']) ? 'Ausweis geprüft: ' . $ja($d['ausweis_geprueft']) : null,
-            ],
-            'schluessel' => [
-                $has('schluessel') ? 'Schlüssel: ' . $d['schluessel'] : null,
-                $has('aktion') ? $d['aktion'] : null,
-                $has('an') ? 'an ' . $d['an'] : null,
-            ],
-            'vorkommnis', 'alarm' => [
-                $has('massnahmen') ? 'Maßnahmen: ' . $d['massnahmen'] : null,
-                $notify !== '' ? 'Benachrichtigt: ' . $notify : null,
-            ],
-            'uebergabe' => [
-                $has('von') ? 'von ' . $d['von'] : null,
             ],
             default => [],
         };

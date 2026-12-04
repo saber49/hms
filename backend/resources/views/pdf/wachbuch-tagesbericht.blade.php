@@ -10,10 +10,8 @@
     $dauer = fn ($v) => $v === null ? '–' : floor($v / 60) . ':' . sprintf('%02d', $v % 60) . ' Std.';
     $no = 'TB-' . preg_replace('/[^A-Za-z0-9_-]/', '_', $daten['obj_id']) . '-'
         . str_replace('-', '', $daten['datum']) . ($version ? '-v' . $version->version : '-ENTWURF');
-    $voll = $daten['schluessel_vollstaendig'];
     $erstellt = $version ? $version->freigegeben_am : now();
     $leistung = $daten['leistung'] ?? null;
-    $schluesselVorgaenge = collect($daten['eintraege'] ?? [])->where('art', 'schluessel')->count();
     $summary = $daten['zusammenfassung'] ?? ($zusammenfassung ?? \App\Services\Qm\WachbuchTagesbericht::zusammenfassung($daten));
 @endphp
 <!DOCTYPE html>
@@ -129,7 +127,6 @@
 </tr>
 <tr>
     <td><div class="tile-label">Lieferungen / Fremdfirmen</div><span class="tile-value">{{ count($daten['lieferungen']) }}</span><span class="tile-sub">dokumentierte Vorgänge</span></td>
-    <td><div class="tile-label">Schlüsselvorgänge</div><span class="tile-value">{{ $schluesselVorgaenge }}</span><span class="tile-sub">{{ $voll ? 'Bestand vollständig nachgewiesen' : 'Bestand nicht vollständig nachgewiesen' }}</span></td>
     <td><div class="tile-label">Vorkommnisse</div><span class="tile-value {{ count($daten['vorkommnisse']) ? 'bad' : 'ok' }}">{{ count($daten['vorkommnisse']) }}</span><span class="tile-sub">im digitalen Wachbuch erfasst</span></td>
 </tr>
 </table>
@@ -165,7 +162,6 @@
 @if(!empty($daten['uebergaben']))
     @foreach(collect($daten['uebergaben'])->take(2) as $e)
         <p class="small">{{ $uhr($e['zeit']) }} Uhr · {{ ($e['details']['vorgang'] ?? '') === 'uebernommen' ? 'Übernahme' : 'Übergabe' }} durch {{ $e['erfasst_von'] }}:
-            Schlüssel {{ !empty($e['details']['schluessel_ok']) ? 'vollzählig/geprüft' : 'Abweichung' }},
             Funk {{ !empty($e['details']['funk_ok']) ? 'geprüft' : 'Abweichung' }},
             Objekt {{ !empty($e['details']['objekt_ok']) ? 'ohne dokumentierte Abweichung' : 'Abweichung' }}.</p>
     @endforeach
@@ -212,22 +208,6 @@
             @if(!$kunde)<td>{{ !empty($l['freigabe_bestaetigt']) ? ($l['freigabe_name'] ?: 'ja') : 'nicht nachgewiesen' }}</td>@endif</tr>
     @empty
         <tr><td colspan="{{ $kunde ? 3 : 4 }}">Keine Lieferung dokumentiert.</td></tr>
-    @endforelse
-    </tbody>
-</table>
-</div>
-
-<div class="{{ count($daten['schluessel']) <= 6 ? 'keep' : '' }}">
-<h2>Schlüssel</h2>
-<table class="list">
-    <thead><tr><th>Kennung</th><th>Bezeichnung</th><th>Bestandsprüfung</th><th>Stand zum Tagesende</th></tr></thead>
-    <tbody>
-    @forelse($daten['schluessel'] as $k)
-        <tr><td>{{ $k['kennung'] }}</td><td>{{ $k['bezeichnung'] }}</td>
-            <td>{{ $k['bestand_geprueft'] ? 'vor Tagesbeginn geprüft' : 'nicht nachgewiesen' }}</td>
-            <td>{{ !$k['bestand_geprueft'] ? 'unbekannt' : ($k['ausgegeben'] ? 'ausgegeben' : 'vorhanden') }}</td></tr>
-    @empty
-        <tr><td colspan="4">Kein geprüftes Schlüsselregister für dieses Objekt hinterlegt.</td></tr>
     @endforelse
     </tbody>
 </table>

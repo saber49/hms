@@ -7,7 +7,7 @@
 
 const KP_WB_ART_ICON = {
     dienstbeginn: 'login', dienstende: 'logout', notiz: 'edit', vorkommnis: 'warning',
-    alarm: 'notifications', besucher: 'badge', lieferung: 'local_shipping', schluessel: 'vpn_key', foto: 'photo_camera', hinweis: 'campaign', berichtigung: 'ink_eraser',
+    alarm: 'notifications', besucher: 'badge', lieferung: 'local_shipping', foto: 'photo_camera', hinweis: 'campaign', berichtigung: 'ink_eraser',
 };
 let kpWbDatum = kpIso(new Date());
 
@@ -40,7 +40,6 @@ function kpWbDetails(e) {
     return ({
         besucher: [d.name, d.firma, d.ziel && 'zu ' + d.ziel, ja(d.angemeldet) && 'angemeldet: ' + ja(d.angemeldet), d.gegangen && 'gegangen ' + d.gegangen],
         lieferung: [d.firma, d.zweck],
-        schluessel: [d.schluessel, d.aktion],
         vorkommnis: [d.massnahmen && 'Maßnahmen: ' + d.massnahmen, (d.benachrichtigt || []).length && 'Benachrichtigt: ' + d.benachrichtigt.map(b => b.stelle + (b.zeit ? ' ' + b.zeit : '')).join(', ')],
     }[e.art === 'alarm' ? 'vorkommnis' : e.art] || []).filter(Boolean).join(' · ');
 }

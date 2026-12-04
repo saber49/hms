@@ -232,8 +232,32 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertSame(hash('sha256', (string) $row->daten), $row->pruefsumme);
         $snapshot = WachbuchTagesbericht::snapshot($row);
         $this->assertArrayHasKey('zusammenfassung', $snapshot);
+        $this->assertArrayNotHasKey('schluessel', $snapshot);
+        $this->assertStringNotContainsString('Schlüssel', implode(' ', $snapshot['pruefung']));
         $this->assertStringContainsString('keine Vorkommnisse', $snapshot['zusammenfassung']);
         $customer = WachbuchTagesbericht::kundenSicht($snapshot);
         $this->assertSame($snapshot['zusammenfassung'], $customer['zusammenfassung']);
+    }
+
+    public function test_retired_key_entries_are_rejected_and_hidden_from_archived_report_views(): void
+    {
+        [, $errors] = WachbuchService::pruefeEintrag(['art' => 'schluessel', 'text' => 'K1']);
+        $this->assertArrayHasKey('art', $errors);
+
+        $archive = [
+            'schluessel' => [['kennung' => 'K1']],
+            'zusammenfassung' => 'Schlüssel vollständig.',
+            'pruefung' => ['Schlüsselbestand fehlt.', 'Besucherabmeldung fehlt.'],
+            'eintraege' => [
+                ['id' => 1, 'art' => 'schluessel'],
+                ['id' => 2, 'art' => 'berichtigung', 'ref_id' => 1],
+                ['id' => 3, 'art' => 'notiz'],
+            ],
+        ];
+        $view = WachbuchTagesbericht::ohneSchluessel($archive);
+        $this->assertSame([3], array_column($view['eintraege'], 'id'));
+        $this->assertSame(['Besucherabmeldung fehlt.'], $view['pruefung']);
+        $this->assertStringNotContainsString('Schlüssel', $view['zusammenfassung']);
+        $this->assertArrayHasKey('schluessel', $archive);
     }
 }

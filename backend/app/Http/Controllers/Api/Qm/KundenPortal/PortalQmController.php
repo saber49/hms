@@ -24,7 +24,7 @@ use Illuminate\Http\Request;
 class PortalQmController extends Controller
 {
     /** Arten the customer sees in the Wachbuch. */
-    private const WB_ARTEN = ['dienstbeginn', 'dienstende', 'notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'schluessel', 'foto', 'hinweis', 'berichtigung'];
+    private const WB_ARTEN = ['dienstbeginn', 'dienstende', 'notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'foto', 'hinweis', 'berichtigung'];
 
     /** GET /api/kunden-portal/wachbuch?datum=&obj_id= — one Wachbuch day (06:00–06:00) of own objects. */
     public function wachbuch(Request $request)

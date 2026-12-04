@@ -44,7 +44,7 @@ class QmAutomation extends Command
     public const ALARM_MIN = 15;
 
     /** Arten a customer may read (same whitelist as the Kundenportal). */
-    private const BERICHT_ARTEN = ['dienstbeginn', 'dienstende', 'notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'schluessel', 'foto', 'hinweis', 'berichtigung'];
+    private const BERICHT_ARTEN = ['dienstbeginn', 'dienstende', 'notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'foto', 'hinweis', 'berichtigung'];
 
     protected $signature = 'qm:automation
                             {--tenant= : Limit to one tenant slug}
