@@ -93,28 +93,65 @@
     .qm-monat-action { grid-column: 2; justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) { .qm-monat-chevron { transition: none; } }
-.qm-tag + .qm-tag { border-top: 1px solid var(--md-sys-color-outline-variant); }
-.qm-tag-toggle {
-    appearance: none; display: grid; grid-template-columns: minmax(5.5rem, auto) minmax(0, 1fr) auto 24px;
-    align-items: center; gap: 6px 16px; width: 100%; min-height: 58px; padding: 12px 18px;
-    border: 0; background: var(--white); color: inherit; font: inherit; text-align: start; cursor: pointer;
+.qm-kalender { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; padding: 12px; }
+.qm-kalender-wochentag { padding: 4px 0; text-align: center; color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-label-medium-size); }
+.qm-kalender-leer, .qm-kalender-tag {
+    min-height: 48px; padding: 6px 8px; border-radius: var(--md-sys-shape-corner-small);
+    font: inherit; font-variant-numeric: tabular-nums; text-align: start;
 }
-.qm-tag-toggle:hover, .qm-tag-toggle[aria-expanded="true"] { background: var(--md-sys-color-surface-container-low); }
-.qm-tag-toggle:focus-visible, .qm-kv-grid a:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: -2px; }
-.qm-tag-copy { display: grid; gap: 3px; overflow-wrap: anywhere; }
-.qm-tag-copy small { color: var(--md-sys-color-on-surface-variant); font-size: var(--md-sys-typescale-body-small-size); }
-.qm-tag-chevron { display: flex; color: var(--md-sys-color-primary); }
-.qm-tag-toggle[aria-expanded="true"] .qm-tag-chevron { transform: rotate(180deg); }
-.qm-tag-body { padding: 12px 14px; background: var(--gray-50); }
-.qm-wb-panel .qm-bericht { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.qm-kalender-leer { background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant); }
+.qm-kalender-tag {
+    display: grid; grid-template-columns: 1fr auto; align-content: start; align-items: center; gap: 2px;
+    background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);
+    border: 1px solid transparent; cursor: pointer;
+}
+.qm-kalender-tag:hover { border-color: var(--md-sys-color-primary); }
+.qm-kalender-tag small { grid-column: 1 / -1; font-size: var(--md-sys-typescale-body-small-size); }
+.qm-kalender-status { width: 6px; height: 6px; border-radius: 50%; background: var(--md-sys-color-primary); }
+.qm-kalender-status-ok { background: var(--md-ext-color-success); }
+.qm-kalender-status-normal { background: var(--md-sys-color-on-surface-variant); }
+.qm-kalender-tag:focus-visible, .qm-kv-grid a:focus-visible, .qm-wb-dialog-tabs button:focus-visible {
+    outline: 2px solid var(--md-sys-color-primary); outline-offset: -2px;
+}
+.qm-wb-dialog {
+    width: min(960px, calc(100% - 32px)); height: min(760px, calc(100dvh - 32px));
+    max-width: none; max-height: none; box-sizing: border-box;
+    margin: auto; padding: 0; border: 0; border-radius: var(--md-sys-shape-corner-large); overflow: hidden;
+    color: var(--md-sys-color-on-surface); background: var(--md-sys-color-surface); box-shadow: var(--md-sys-elevation-level3);
+    --qm-wb-inset: 24px;
+}
+.qm-wb-dialog[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.qm-wb-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.qm-wb-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px var(--qm-wb-inset); }
+.qm-wb-dialog-head h2 { margin: 2px 0 0; font-size: var(--md-sys-typescale-title-large-size); }
+.qm-wb-dialog-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+.qm-wb-dialog-tabs button {
+    display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 48px; padding: 6px;
+    border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--md-sys-color-on-surface-variant);
+    font: inherit; font-weight: 600; cursor: pointer;
+}
+.qm-wb-dialog-tabs button[aria-selected="true"] {
+    border-bottom-color: var(--md-sys-color-primary); color: var(--md-sys-color-primary); background: var(--md-sys-color-surface-container-low);
+}
+.qm-wb-dialog-pane { overflow-y: auto; overscroll-behavior: contain; padding: 16px var(--qm-wb-inset); overflow-wrap: anywhere; }
+.qm-wb-dialog-pane[hidden] { display: none; }
+.qm-wb-pdf-actions { display: flex; justify-content: flex-end; margin-bottom: 14px; }
 .qm-wb-shift-count { margin: 0 0 8px; font-size: var(--md-sys-typescale-title-medium-size); }
-.qm-wb-panel { margin-bottom: 8px; border: 1px solid var(--md-sys-color-outline-variant);
-    border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface); min-width: 0; }
-.qm-wb-panel > summary { padding: 12px; cursor: pointer; overflow-wrap: anywhere; }
+.qm-wb-panel { border-block-start: 1px solid var(--md-sys-color-outline-variant); }
+.qm-wb-panel > summary { padding: 12px 0; cursor: pointer; overflow-wrap: anywhere; }
 .qm-wb-panel > summary:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: -2px; }
-.qm-wb-panel-body { padding: 12px; border-top: 1px solid var(--md-sys-color-outline-variant); overflow-wrap: anywhere; }
+.qm-wb-panel-body { padding: 2px 0 12px; }
 .qm-wb-panel-body > h4 { margin: 0 0 8px; }
-.qm-wb-shift-team { white-space: nowrap; }
+.qm-wb-panel-body > p { margin: 4px 0 10px; }
+.qm-wb-person { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 5px 0; }
+.qm-wb-person .qm-hinweis { flex-basis: 100%; }
+.qm-wb-dialog .qm-eintraege { gap: 0; margin-top: 8px; }
+.qm-wb-dialog .qm-eintrag {
+    background: transparent; border: 0; border-radius: 0; border-top: 1px solid var(--md-sys-color-outline-variant); padding: 10px 0;
+}
+.qm-wb-dialog .qm-eintrag-ziel { background: var(--md-sys-color-primary-container); }
+.qm-wb-dialog .qm-wichtig .qm-eintrag-icon .material-symbols-outlined { color: var(--md-ext-color-warning); }
+.qm-wb-dialog .qm-art-alarm .qm-eintrag-icon .material-symbols-outlined { color: var(--md-sys-color-error); }
 .qm-wb-writer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .qm-wb-writer select { max-width: 100%; }
 .qm-bericht-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -128,14 +165,12 @@
 .qm-bericht-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin: 12px 0 6px; }
 .qm-bericht-actions md-outlined-text-field { flex: 1 1 20rem; min-width: 0; }
 @media (max-width: 640px) {
-    .qm-tag-toggle { grid-template-columns: minmax(0, 1fr) auto 24px; padding: 10px 14px; gap: 6px 8px; }
-    .qm-tag-copy { grid-column: 1 / -1; grid-row: 2; }
-    .qm-tag-status { grid-column: 2; grid-row: 1; }
-    .qm-tag-chevron { grid-column: 3; grid-row: 1; }
+    .qm-kalender { gap: 3px; padding: 8px; }
+    .qm-kalender-leer, .qm-kalender-tag { min-height: 42px; padding: 5px 3px; }
+    .qm-kalender-tag small { display: none; }
+    .qm-wb-dialog { width: calc(100% - 12px); height: calc(100dvh - 12px); --qm-wb-inset: 12px; }
     .qm-bericht-actions { justify-content: flex-start; }
 }
-.qm-blaetter { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
-.qm-blatt { flex: 1 1 260px; background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--md-sys-shape-corner-medium); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .qm-hinweis { font-size: var(--md-sys-typescale-body-medium-size); color: var(--gray-700); background: color-mix(in srgb, var(--md-ext-color-info) 8%, transparent); border-radius: var(--md-sys-shape-corner-small); padding: 6px 8px; }
 
 .qm-eintraege { display: flex; flex-direction: column; gap: 6px; }
@@ -222,7 +257,7 @@
 
 /* Spacing: the shared .crm-page gap only reaches direct children — the QM
    frames render one level deeper (#qmBody, #qmWbBody, #qmStBody). */
-#qmBody, #qmWbBody, #qmStBody, .qm-tag-body { display: flex; flex-direction: column; gap: 14px; }
+#qmBody, #qmWbBody, #qmStBody { display: flex; flex-direction: column; gap: 14px; }
 #qmBody > *, #qmWbBody > *, #qmStBody > * { margin-top: 0; margin-bottom: 0; }
 #qmBody .crm-grid .crm-card { margin-bottom: 14px; }
 .bento-foot-pill[onclick] { cursor: pointer; }

@@ -13,6 +13,7 @@ const QM_WB_ART_ICON = {
 let _qmWbTimer = null;
 
 async function renderQmWachbuch() {
+    qmTagDialogSchliessen();
     const content = document.getElementById('content');
     try { await qmLoadOpt(true); } catch (e) {
         content.innerHTML = qmEmpty('error', e.message, `<md-filled-button onclick="renderQmWachbuch()">Erneut versuchen</md-filled-button>`);
@@ -36,6 +37,7 @@ async function renderQmWachbuch() {
 }
 
 function qmWbSetTab(v) {
+    qmTagDialogSchliessen();
     qm.wb.tab = v;
     document.querySelectorAll('[data-qm-tabs="qmWbSetTab"] md-primary-tab').forEach(t => { t.active = t.dataset.v === v; });
     qmWbRender();
@@ -44,6 +46,7 @@ function qmWbRender() { return qm.wb.tab === 'blaetter' ? qmBlaetterRender() : q
 
 /** From the Leitstand / a notification straight to one Objekt + day. */
 function qmWbOeffne(objId, datum) {
+    qmTagDialogSchliessen();
     qm.wb.obj = objId; qm.wb.tag = datum || ''; qm.wb.monat = qm.wb.tag.slice(0, 7);
     if (currentPage !== 'qm_wachbuch') {
         window._pageParams = new URLSearchParams({ obj: objId });
@@ -136,18 +139,24 @@ function qmBlaetterRender() {
         </div>
         <div id="qmWbSteckbrief"></div>
         <div id="qmWbMonate">${qm.wb.obj ? qmLoading() : qmEmpty('domain', 'Keine Objekte im Zugriff.')}</div>`;
-    document.getElementById('qmWbObj')?.addEventListener('change', e => { qm.wb.obj = e.target.value; qm.wb.tag = ''; qm.wb.monat = ''; qmBlaetterRender(); });
+    document.getElementById('qmWbObj')?.addEventListener('change', e => {
+        qmTagDialogSchliessen();
+        qm.wb.obj = e.target.value; qm.wb.tag = ''; qm.wb.monat = '';
+        qmBlaetterRender();
+    });
     if (qm.wb.obj) qmObjektLaden();
 }
 
 async function qmObjektLaden() {
     const obj = qm.wb.obj;
-    const r = await qmGet(QM_API + '/wachbuch/objekte/' + encodeURIComponent(obj));
-    if (obj !== qm.wb.obj) return;
     const box = document.getElementById('qmWbMonate');
+    if (!box) return;
+    const r = await qmGet(QM_API + '/wachbuch/objekte/' + encodeURIComponent(obj));
+    if (obj !== qm.wb.obj || box !== document.getElementById('qmWbMonate')) return;
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, 'qmObjektLaden()'); return; }
     const d = r.data, o = d.objekt || {}, cfg = d.einstellung || {}, da = d.dienstanweisung;
     qm.cache.wbCfg = cfg;
+    qm.cache.wbObjName = o.objektname || 'Objekt';
     const adresse = [o.adresse, [o.plz, o.stadt].filter(Boolean).join(' ')].filter(Boolean).join(', ');
     const kontakt = [o.ansprechpartner, o.kontakt_telefon].filter(Boolean).join(' · ');
     document.getElementById('qmWbSteckbrief').innerHTML = `
@@ -218,61 +227,135 @@ async function qmTageLaden(monat) {
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, `qmTageLaden('${monat}')`); return; }
     const tage = r.data.tage || [];
     box.dataset.loaded = '1';
-    box.innerHTML = tage.length ? tage.map(t => `
-        <div class="qm-tag">
-            <button type="button" class="qm-tag-toggle" id="qmTagToggle_${t.datum}" aria-expanded="${t.datum === qm.wb.tag}" aria-controls="qmTag_${t.datum}" onclick="qmTagToggle('${t.datum}')">
-                <strong>${qmE(new Date(t.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</strong>
-                <span class="qm-tag-copy">
-                    <small>${t.eintraege} ${+t.eintraege === 1 ? 'Eintrag' : 'Einträge'} · ${t.fotos} ${+t.fotos === 1 ? 'Foto' : 'Fotos'} · ${t.vorkommnisse} ${+t.vorkommnisse === 1 ? 'Vorkommnis' : 'Vorkommnisse'}</small>
-                </span>
-                <span class="qm-tag-status">${qmBadge(...(QM_TAG_STATUS[t.status] || [t.status]))}</span>
-                <span class="qm-tag-chevron" aria-hidden="true">${qmIcon('expand_more')}</span>
-            </button>
-            <div class="qm-tag-row" id="qmTag_${t.datum}" ${t.datum === qm.wb.tag ? '' : 'hidden'}><div class="qm-tag-body"></div></div>
-        </div>`).join('') : `<div class="crm-muted crm-pad">Für ${qmE(qmMonatName(monat))} sind für dieses Objekt keine Wachbuchblätter vorhanden. Andere Monate bleiben davon unberührt.</div>`;
-    if (qm.wb.tag && qm.wb.tag.startsWith(monat)) qmTagLaden(qm.wb.tag);
+    box.innerHTML = tage.length ? qmKalenderHtml(monat, tage)
+        : `<div class="crm-muted crm-pad">Für ${qmE(qmMonatName(monat))} sind für dieses Objekt keine Wachbuchblätter vorhanden. Andere Monate bleiben davon unberührt.</div>`;
+    if (qm.wb.tag.startsWith(monat)) {
+        if (qmTagDialog()?.open) qmTagLaden(qm.wb.tag, true);
+        else qmTagOeffnen(qm.wb.tag);
+    }
 }
 
-function qmTagToggle(datum) {
-    const row = document.getElementById('qmTag_' + datum);
-    if (!row) return;
-    document.querySelectorAll('.qm-tag-toggle[aria-expanded="true"]').forEach(button => {
-        document.getElementById(button.getAttribute('aria-controls')).hidden = true;
-        button.setAttribute('aria-expanded', 'false');
+function qmKalenderHtml(monat, tage) {
+    const [jahr, monatNr] = monat.split('-').map(Number);
+    const offset = (new Date(jahr, monatNr - 1, 1).getDay() + 6) % 7;
+    const byDate = new Map(tage.map(t => [t.datum, t]));
+    const cells = Array.from({ length: new Date(jahr, monatNr, 0).getDate() }, (_, i) => {
+        const datum = `${monat}-${String(i + 1).padStart(2, '0')}`;
+        const t = byDate.get(datum);
+        if (!t) return `<span class="qm-kalender-leer" aria-hidden="true">${i + 1}</span>`;
+        const [label, tone = 'normal'] = QM_TAG_STATUS[t.status] || [''];
+        const counts = `${+t.eintraege || 0} ${+t.eintraege === 1 ? 'Eintrag' : 'Einträge'}`;
+        const summary = `${qmTagTitel(datum)} · ${counts}${label ? ' · ' + label : ''} · ${+t.fotos || 0} ${+t.fotos === 1 ? 'Foto' : 'Fotos'} · ${+t.vorkommnisse || 0} ${+t.vorkommnisse === 1 ? 'Vorkommnis' : 'Vorkommnisse'}`;
+        return `<button type="button" class="qm-kalender-tag" id="qmKalenderTag_${datum}" aria-haspopup="dialog"
+            aria-label="${qmE(summary)}" title="${qmE(summary)}" onclick="qmTagOeffnen('${datum}')">
+            <strong>${i + 1}</strong>
+            <span class="qm-kalender-status qm-kalender-status-${tone || 'normal'}" aria-hidden="true"></span>
+            <small>${counts}</small>
+        </button>`;
     });
-    if (qm.wb.tag === datum) { qm.wb.tag = ''; return; }
+    return `<div class="qm-kalender" role="group" aria-label="${qmE(qmMonatName(monat))}">
+        ${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(w => `<span class="qm-kalender-wochentag" aria-hidden="true">${w}</span>`).join('')}
+        ${'<span aria-hidden="true"></span>'.repeat(offset)}${cells.join('')}
+    </div>`;
+}
+
+function qmTagTitel(datum) {
+    return new Date(datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function qmTagDialog() { return document.getElementById('qmWbTagDialog'); }
+
+function qmTagDialogSchliessen() {
+    const dlg = qmTagDialog();
+    if (!dlg?.open) return;
+    dlg.close();
+    qmTagDialogAufraeumen(dlg);
+}
+
+function qmTagDialogAufraeumen(dlg) {
+    dlg.remove();
+    if (qm.wb.obj !== dlg.dataset.obj || qm.wb.tag !== dlg.dataset.tag) return;
+    qm.wb.tag = '';
+    qm.cache.tag = null;
+    document.getElementById('qmKalenderTag_' + dlg.dataset.tag)?.focus({ preventScroll: true });
+}
+
+function qmTagOeffnen(datum) {
+    qmTagDialogSchliessen();
+    const objId = qm.wb.obj;
     qm.wb.tag = datum;
-    qmTagLaden(datum);
+    qm.wb.monat = datum.slice(0, 7);
+    const cfg = qm.cache.wbCfg || {};
+    const mitBericht = cfg.bericht_pflicht && cfg.bericht_ab && datum >= cfg.bericht_ab.slice(0, 10);
+    const dlg = document.createElement('dialog');
+    dlg.id = 'qmWbTagDialog';
+    dlg.className = 'qm-wb-dialog';
+    Object.assign(dlg.dataset, { obj: objId, tag: datum });
+    dlg.setAttribute('aria-labelledby', 'qmWbTagTitel');
+    const tab = (id, label, icon, aktiv) => `<button type="button" role="tab" id="qmWbTab_${id}" aria-controls="qmWbPane_${id}"
+        aria-selected="${aktiv}" tabindex="${aktiv ? 0 : -1}" data-wb-tab="${id}">${qmIcon(icon)} ${label}</button>`;
+    const pdfUrl = `${QM_API}/wachbuch/objekte/${encodeURIComponent(objId)}/tag/${datum}/pdf`;
+    dlg.innerHTML = `
+        <header class="qm-wb-dialog-head">
+            <div><span class="qm-wb-label">${qmE(qm.cache.wbObjName || 'Objekt')}</span><h2 id="qmWbTagTitel">${qmE(qmTagTitel(datum))}</h2></div>
+            <md-icon-button aria-label="Schließen" autofocus onclick="qmTagDialogSchliessen()"><md-icon>close</md-icon></md-icon-button>
+        </header>
+        <div class="qm-wb-dialog-tabs" role="tablist" aria-label="Tagesansicht">
+            ${tab('log', 'Schichten &amp; Einträge', 'menu_book', true)}
+            ${tab('pdf', 'Tagesbericht &amp; PDF', 'picture_as_pdf', false)}
+        </div>
+        <section class="qm-wb-dialog-pane" id="qmWbPane_log" role="tabpanel" aria-labelledby="qmWbTab_log" tabindex="0">${qmLoading()}</section>
+        <section class="qm-wb-dialog-pane" id="qmWbPane_pdf" role="tabpanel" aria-labelledby="qmWbTab_pdf" tabindex="0" hidden>
+            <div class="qm-wb-pdf-actions"><md-outlined-button data-pdf="${qmE(pdfUrl)}" onclick="qmOpenPdf(this.dataset.pdf)"><md-icon slot="icon">picture_as_pdf</md-icon>PDF herunterladen</md-outlined-button></div>
+            ${mitBericht ? `<div id="qmBericht_${datum}" class="qm-bericht" data-obj="${qmE(objId)}">${qmLoading()}</div>`
+                : '<p class="crm-muted">Für diesen Tag ist kein Tagesbericht vorgesehen. Das Tages-PDF steht zum Download bereit.</p>'}
+        </section>`;
+    const tabs = [...dlg.querySelectorAll('[role="tab"]')];
+    tabs.forEach((el, i) => {
+        el.onclick = () => qmTagTabWaehlen(dlg, el.dataset.wbTab);
+        el.onkeydown = event => {
+            const next = { ArrowLeft: 1 - i, ArrowRight: 1 - i, Home: 0, End: 1 }[event.key];
+            if (next == null) return;
+            event.preventDefault();
+            tabs[next].click();
+            tabs[next].focus();
+        };
+    });
+    dlg.addEventListener('close', () => { if (dlg.isConnected) qmTagDialogAufraeumen(dlg); });
+    document.getElementById('qmWbBody').appendChild(dlg);
+    dlg.showModal();
+    return qmTagLaden(datum);
+}
+
+function qmTagTabWaehlen(dlg, tab) {
+    for (const el of dlg.querySelectorAll('[role="tab"]')) {
+        const aktiv = el.dataset.wbTab === tab;
+        el.setAttribute('aria-selected', String(aktiv));
+        el.tabIndex = aktiv ? 0 : -1;
+        dlg.querySelector('#' + el.getAttribute('aria-controls')).hidden = !aktiv;
+    }
+    const grund = dlg.querySelector('#qmBerichtGrund_' + dlg.dataset.tag);
+    if (tab === 'pdf' && !dlg.dataset.reportLoaded && !grund?.value && dlg.querySelector('.qm-bericht')) {
+        dlg.dataset.reportLoaded = '1';
+        qmBerichtLaden(dlg.dataset.obj, dlg.dataset.tag);
+    }
 }
 
 async function qmTagLaden(datum, still = false) {
-    if (qm.wb.tag !== datum) return;
+    const dlg = qmTagDialog();
     const objId = qm.wb.obj;
-    const row = document.getElementById('qmTag_' + datum);
-    const box = row?.querySelector('.qm-tag-body');
-    if (!box) return;
-    row.hidden = false;
-    document.getElementById('qmTagToggle_' + datum)?.setAttribute('aria-expanded', 'true');
+    if (!dlg?.open || dlg.dataset.tag !== datum || qm.wb.tag !== datum || dlg.dataset.obj !== objId) return;
+    const box = dlg.querySelector('#qmWbPane_log');
+    const req = dlg._logRequest = {};
     if (!still) box.innerHTML = qmLoading();
     const r = await qmGet(QM_API + '/wachbuch/objekte/' + encodeURIComponent(objId) + '/tag/' + datum);
-    if (qm.wb.obj !== objId || qm.wb.tag !== datum || !row.isConnected) return;
-    if (!r.ok) { box.innerHTML = qmFehlerBox(r, `qmTagLaden('${datum}')`); return; }
-    const { blaetter, eintraege } = r.data;
+    if (dlg !== qmTagDialog() || !dlg.open || qm.wb.obj !== objId || qm.wb.tag !== datum || dlg._logRequest !== req) return;
+    if (!r.ok) { if (!still || !qm.cache.tag) box.innerHTML = qmFehlerBox(r, `qmTagLaden('${datum}')`); return; }
+    const offen = qm.cache.tag ? new Set([...box.querySelectorAll('details[open][data-wb-panel]')].map(el => el.dataset.wbPanel)) : null;
     qm.cache.tag = r.data;
-    const offen = new Set([...box.querySelectorAll('details[open][data-wb-panel]')].map(el => el.dataset.wbPanel));
-    const cfg = qm.cache.wbCfg || {};
-    const mitBericht = cfg.bericht_pflicht && cfg.bericht_ab && datum >= cfg.bericht_ab.slice(0, 10);
-    box.innerHTML = `
-        ${qmSchichtenHtml(blaetter, eintraege, datum, offen, r.data.schichten, r.data.darf_schreiber_waehlen)}
-        <details class="qm-wb-panel" data-wb-panel="report" ${offen.has('report') ? 'open' : ''}>
-            <summary>${mitBericht ? 'Tagesbericht & PDF' : 'Tages-PDF'}</summary>
-            <div class="qm-wb-panel-body">
-                <div class="crm-form-actions"><md-outlined-button onclick="qmOpenPdf(QM_API + '/wachbuch/objekte/' + encodeURIComponent('${qmE(objId)}') + '/tag/${datum}/pdf')"><md-icon slot="icon">picture_as_pdf</md-icon>PDF herunterladen</md-outlined-button></div>
-                ${mitBericht ? `<div id="qmBericht_${datum}" class="crm-card qm-bericht" data-obj="${qmE(objId)}">${qmLoading()}</div>` : ''}
-            </div>
-        </details>`;
+    if (dlg.querySelector('#qmWbPane_pdf').hidden) delete dlg.dataset.reportLoaded;
+    box.innerHTML = qmSchichtenHtml(r.data.blaetter, r.data.eintraege, datum, offen, r.data.schichten, r.data.darf_schreiber_waehlen);
     qmLoadImages(box);
-    if (mitBericht) qmBerichtLaden(objId, datum);
 }
 
 function qmSchichtName(von) {
@@ -298,8 +381,8 @@ function qmSchichtenHtml(blaetter, eintraege, datum, offen, plan = [], darfWaehl
     }
     const zeitVon = ([id, team]) => (planProId.get(id) || team[0]).plan_von || '99:99';
     const karten = [...schichten].sort((a, b) => zeitVon(a).localeCompare(zeitVon(b)));
-    const inhalt = team => `<div class="qm-blaetter">${team.map(b => `
-            <div class="qm-blatt">
+    const inhalt = team => `${team.length ? `<div class="qm-wb-personen">${team.map(b => `
+            <div class="qm-wb-person">
                 <div><strong>${qmE(b.name)}</strong></div>
                 <div class="crm-sub">${b.geoeffnet_am ? 'ab ' + qmE(qmTime(b.geoeffnet_am)) : ''}${b.geschlossen_am ? ' · bis ' + qmE(qmTime(b.geschlossen_am)) : (b.dienst_nr ? ' · läuft' : '')}</div>
                 <div>${b.kette_ok ? qmBadge('Prüfkette ok', 'ok') : qmBadge('Prüfkette verletzt!', 'err')}
@@ -307,28 +390,28 @@ function qmSchichtenHtml(blaetter, eintraege, datum, offen, plan = [], darfWaehl
                     ${b.gegengezeichnet_am ? qmBadge('gegengezeichnet ' + (b.gegengezeichnet_von || ''), 'info')
                         : (qmCan('wachbuch_gegenzeichnen') && !b.laeuft ? `<md-text-button onclick="qmGegenzeichnen(${b.id},'${datum}')"><md-icon slot="icon">draw</md-icon>Gegenzeichnen</md-text-button>` : '')}</div>
                 ${b.hinweis_nachfolger ? `<div class="qm-hinweis">${qmIcon('sync_alt')} Übergabe: ${qmE(b.hinweis_nachfolger)}</div>` : ''}
-            </div>`).join('')}</div>
+            </div>`).join('')}</div>` : ''}
         <div class="qm-eintraege">${qmSchichtEintraege(team, byBlatt)}</div>`;
     return `
         <h3 class="qm-wb-shift-count">${karten.length} ${karten.length === 1 ? 'Schicht' : 'Schichten'}</h3>
-        ${karten.length ? karten.map(([id, team]) => {
+        ${karten.length ? karten.map(([id, team], i) => {
             const key = 'shift-' + id;
             const s = planProId.get(id);
             const { plan_von: von, plan_bis: bis } = s || team[0];
             const zeit = [von, bis].filter(Boolean).join(' – ');
             const anzahl = s?.team?.length ?? new Set(team.map(b => b.dienst_nr).filter(Boolean)).size;
-            return `<details class="qm-wb-panel" data-wb-panel="${qmE(key)}" ${offen.has(key) ? 'open' : ''}>
+            return `<details class="qm-wb-panel" data-wb-panel="${qmE(key)}" ${(offen?.has(key) ?? i === 0) ? 'open' : ''}>
                 <summary><strong>${qmSchichtName(von)}</strong>${zeit ? ` <span class="crm-muted">· ${qmE(zeit)} Uhr</span>` : ''}
                     <span class="qm-wb-shift-team crm-muted">· ${anzahl} ${anzahl === 1 ? 'Wachperson' : 'Wachpersonen'}</span></summary>
                 <div class="qm-wb-panel-body">
                     ${s ? qmWbSchreiberHtml(s, darfWaehlen) : ''}
-                    ${s?.team ? `<h4>Dokumentiertes Team</h4><ul>${s.team.map(n => `<li>${qmE(n)}</li>`).join('')}</ul>` : ''}
+                    ${s?.team ? `<p><strong>Dokumentiertes Team:</strong> ${s.team.map(qmE).join(' · ')}</p>` : ''}
                     ${team.length ? `<h4>${s?.team ? 'Schichtblätter' : 'Wachpersonen'}</h4>` : ''}
                     ${inhalt(team)}
                 </div>
             </details>`;
         }).join('') : '<p class="crm-muted">Für diesen Tag sind keine Schichten im Wachbuch erfasst.</p>'}
-        ${sonstige.length ? `<details class="qm-wb-panel" data-wb-panel="other" ${offen.has('other') ? 'open' : ''}>
+        ${sonstige.length ? `<details class="qm-wb-panel" data-wb-panel="other" ${(offen?.has('other') ?? !karten.length) ? 'open' : ''}>
             <summary>Einträge ohne Schicht</summary><div class="qm-wb-panel-body">${inhalt(sonstige)}</div>
         </details>` : ''}`;
 }
@@ -341,7 +424,7 @@ function qmWbSchreiberHtml(s, darfWaehlen) {
             <select class="crm-input" aria-label="Wachbuch: verantwortliche Person">
                 <option value="">Person auswählen</option>${kandidaten.map(p => `<option value="${qmE(p.dienst_nr)}"${p.dienst_nr === s.schreiber ? ' selected' : ''}>${qmE(p.name)}</option>`).join('')}
             </select>
-            <button type="button" onclick="qmWbSchreiberSpeichern(this)">Zuteilen</button>
+            <md-outlined-button onclick="qmWbSchreiberSpeichern(this)">Zuteilen</md-outlined-button>
         </div>` : (darfWaehlen ? '<p class="crm-muted">Keine aktiven Personen für diese Schicht geplant.</p>' : '')}`;
 }
 

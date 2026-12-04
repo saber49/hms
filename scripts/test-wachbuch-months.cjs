@@ -95,34 +95,43 @@ test('a month-level empty message names its month rather than implying the whole
     assert.match(node('qmTage_2026-12').innerHTML, /Andere Monate/);
 });
 
-test('each day offers a native button and toggling updates both its panel and expanded state', async () => {
-    const { context, qm, node } = harness();
+test('only days with data are buttons in the Monday-first calendar', async () => {
+    const { context, node } = harness();
     const datum = '2026-11-30';
     context.qmGet = async () => ({ ok: true, data: { tage: [
         { datum, wachpersonen: ['Max Test'], eintraege: 1, fotos: 0, vorkommnisse: 0, status: 'abgeschlossen' },
     ] } });
     await context.qmTageLaden('2026-11');
-    assert.match(node('qmTage_2026-11').innerHTML, /<button type="button"[^>]*aria-expanded="false" aria-controls="qmTag_2026-11-30"/);
+    const html = node('qmTage_2026-11').innerHTML;
+    assert.match(html, /qm-kalender-wochentag[^>]*>Mo<\/span>.*qm-kalender-wochentag[^>]*>So<\/span>/);
+    assert.equal((html.match(/<button /g) || []).length, 1);
+    assert.match(html, /id="qmKalenderTag_2026-11-30" aria-haspopup="dialog"[\s\S]*onclick="qmTagOeffnen\('2026-11-30'\)"/);
+    assert.match(html, /class="qm-kalender-leer" aria-hidden="true">29<\/span>/);
+    assert.doesNotMatch(html, /tabpanel|qm-eintrag-body/);
+});
 
-    const panel = node('qmTag_' + datum);
-    const attrs = { 'aria-controls': 'qmTag_' + datum, 'aria-expanded': 'false' };
-    const button = node('qmTagToggle_' + datum);
-    button.getAttribute = name => attrs[name];
-    button.setAttribute = (name, value) => { attrs[name] = value; };
-    context.document.querySelectorAll = () => attrs['aria-expanded'] === 'true' ? [button] : [];
-    context.qmTagLaden = date => {
-        assert.equal(date, datum);
-        panel.hidden = false;
-        button.setAttribute('aria-expanded', 'true');
-    };
-    context.qmTagToggle(datum);
-    assert.equal(qm.wb.tag, datum);
-    assert.equal(panel.hidden, false);
-    assert.equal(attrs['aria-expanded'], 'true');
-    context.qmTagToggle(datum);
-    assert.equal(qm.wb.tag, '');
-    assert.equal(panel.hidden, true);
-    assert.equal(attrs['aria-expanded'], 'false');
+test('the report tab swaps panels in place and preserves the draft', () => {
+    const { context } = harness();
+    const tabs = ['log', 'pdf'].map(key => ({
+        dataset: { wbTab: key }, setAttribute(_, value) { this.selected = value === 'true'; },
+        getAttribute: () => 'pane_' + key,
+    }));
+    const log = {}, pdf = {}, field = { value: '' };
+    const parts = { '#pane_log': log, '#pane_pdf': pdf, '.qm-bericht': {}, '#qmBerichtGrund_2026-12-04': field };
+    const dlg = { dataset: { obj: 'A', tag: '2026-12-04' }, querySelectorAll: () => tabs, querySelector: key => parts[key] };
+    const calls = [];
+    context.qmBerichtLaden = (...args) => calls.push(args);
+    context.qmTagTabWaehlen(dlg, 'pdf');
+    assert.equal(log.hidden, true);
+    assert.equal(pdf.hidden, false);
+    assert.equal(tabs[0].tabIndex, -1);
+    assert.equal(tabs[1].selected, true);
+    field.value = 'Details being entered';
+    context.qmTagTabWaehlen(dlg, 'log');
+    delete dlg.dataset.reportLoaded;
+    context.qmTagTabWaehlen(dlg, 'pdf');
+    assert.deepEqual(calls, [['A', '2026-12-04']]);
+    assert.equal(field.value, 'Details being entered');
 });
 
 test('late day responses cannot modify another Objekt or a replaced view', async () => {
@@ -169,11 +178,12 @@ test('one shift card groups its workers by Einsatz and keeps office and historic
 test('a response from the previous day cannot overwrite the current day state', async () => {
     const { context, qm, node } = harness();
     const date = '2026-12-04';
-    const row = node('qmTag_' + date);
+    const row = node('qmWbTagDialog');
     const box = node('day-body');
-    row.isConnected = true;
+    row.open = true;
+    row.dataset = { obj: 'A', tag: date };
     row.querySelector = () => box;
-    node('qmTagToggle_' + date).setAttribute = () => {};
+    box.innerHTML = 'previous dialog';
     qm.wb.tag = date;
     let resolve;
     context.qmGet = () => new Promise(r => { resolve = r; });
