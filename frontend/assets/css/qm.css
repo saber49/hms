@@ -125,9 +125,17 @@
 .qm-kurz-row .qm-kurz-in { flex: 1; }
 
 /* settings */
-.qm-frage { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--gray-100); }
-.qm-frage > div { flex: 1; }
-.qm-frage select, .qm-frage input { max-width: 200px; }
+.qm-frage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
+    gap: 8px 16px;
+    align-items: center;
+    padding: 12px 0;
+    border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.qm-frage:last-child { padding-bottom: 0; }
+.qm-frage .crm-fld { width: 100%; min-width: 0; }
+.qm-frage .crm-sub { line-height: 1.45; }
 .qm-geheim { display: flex; flex-direction: column; gap: 10px; }
 .qm-geheim-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; border: 1px solid var(--gray-200); border-radius: var(--md-sys-shape-corner-medium); padding: 8px 12px; }
 .qm-geheim-row strong { font-size: var(--md-sys-typescale-title-large-size); letter-spacing: .08em; font-family: ui-monospace, monospace; }
@@ -136,17 +144,16 @@
     .qm-eintrag { grid-template-columns: 48px 1fr; }
     .qm-eintrag-icon { display: none; }
     .qm-eintrag-akt { grid-column: 1 / -1; justify-content: flex-end; }
-    .qm-frage { flex-direction: column; align-items: stretch; }
-    .qm-frage select, .qm-frage input { max-width: none; }
+    .qm-frage { grid-template-columns: minmax(0, 1fr); }
     .qm-obj-select { min-width: 0; width: 100%; }
 }
 
 /* Einstellungen › Qualität › Allgemein: wide question cards (2 columns, 1 on phones) */
-.qm-fragen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 14px; align-items: start; }
-.qm-fragen-grid .crm-settings-card { margin: 0; }
+.qm-fragen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 14px; align-items: start; }
+.qm-fragen-grid .crm-settings-card { min-width: 0; margin: 0; }
+.qm-fragen-grid .crm-card-title { margin-top: 0; }
 .qm-frage strong { font-size: var(--md-sys-typescale-body-medium-size); }
 .qm-name { font-weight: 600; }
-@media (max-width: 640px) { .qm-fragen-grid { grid-template-columns: 1fr; } }
 
 /* Spacing: the shared .crm-page gap only reaches direct children — the QM
    frames render one level deeper (#qmBody, #qmWbBody, #qmStBody). */

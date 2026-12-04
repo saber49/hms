@@ -602,7 +602,7 @@ const QM_MODULE_SCRIPTS = [
 ].map(f => 'assets/js/qm/' + f + '.js?v=' + ({
     '02-qm-wachbuch': '20261130wbmonths1',
     '04-qm-objekte': '20261204objektlayout1',
-    '07-qm-einstellungen': '20261204workeronly1',
+    '07-qm-einstellungen': '20261204qmsettings1',
 }[f] || '20261129sweep1'));
 
 const PAGE_MODULE_SCRIPTS = {

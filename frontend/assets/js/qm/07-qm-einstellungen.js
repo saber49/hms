@@ -8,22 +8,29 @@ const QM_FRAGEN = [
     ['Wachbuch', [
         ['modul_wachbuch', 'Soll das digitale Wachbuch genutzt werden?', 'Mitarbeiter führen das Wachbuch mit ihrem eigenen Konto in der App oder im Browser. Je Objekt wird es zusätzlich unter „Objekte & Dienstanweisungen" aktiviert. Vorhandene Blätter bleiben im Büro lesbar.', { 0: 'Nein', 1: 'Ja' }],
         ['tag_beginn', 'Wann beginnt der Wachbuch-Tag?', 'Büro-Einträge und Kundenhinweise vor dieser Uhrzeit zählen noch zum Vortag; der Tagesbericht wird zu dieser Uhrzeit versendet.', { '00:00': '00:00 Uhr', '05:00': '05:00 Uhr', '06:00': '06:00 Uhr', '07:00': '07:00 Uhr' }],
-    ]],
-    ['Qualität', [
-        ['modul_qm', 'Sollen Dienstanweisungen vor dem Check-in bestätigt werden müssen?', 'Ohne Bestätigung der aktuellen Version ist kein Check-in am Objekt möglich (Nachweis DIN 77200).', { 0: 'Nein', 1: 'Ja' }],
+    ], 'menu_book', 'wachbuch'],
+    ['Dienstanweisungen', [
+        ['modul_qm', 'Müssen Dienstanweisungen vor dem Check-in bestätigt werden?', 'In aktuellen App- und Browser-Versionen ist vor dem Check-in die Bestätigung der gültigen Anweisung nötig. Ältere App-Versionen protokollieren eine fehlende Bestätigung.', { 0: 'Nein', 1: 'Ja' }],
         ['da_freigabe_pflicht', 'Muss der QMB Dienstanweisungen der Objektleiter freigeben?', 'Ohne Freigabe sieht niemand außer Büro und Objektleitung den Entwurf.', { 0: 'Nein', 1: 'Ja' }],
-        ['portal_dienstanweisungen', 'Sollen Kunden im Kundenportal Dienstanweisungen sehen?', 'Nein = auch PDF und Bestätigung sind für alle Kundenzugänge gesperrt.', { 0: 'Nein', 1: 'Ja' }],
-        ['portal_reklamationen', 'Sollen Kunden im Kundenportal Reklamationen sehen?', 'Nein = auch das Melden von Reklamationen und freigegebene Maßnahmen sind gesperrt.', { 0: 'Nein', 1: 'Ja' }],
-        ['portal_fotos', 'Sollen Kunden im Kundenportal Fotos aus dem Mitarbeiter-Chat sehen?', 'Nein = die Foto-Rubrik und der direkte Zugriff auf diese Bilder sind gesperrt. Fotos im Wachbuch bleiben beim Wachbuch.', { 0: 'Nein', 1: 'Ja' }],
         ['da_pruefung_monate', 'Wie oft wird jede Dienstanweisung geprüft?', 'Gezählt ab „Gültig ab". Ab dem Fälligkeitstag bekommt die Objektleitung (sonst der QMB) eine Erinnerung. Gilt für Versionen, die ab jetzt freigegeben werden.', { 6: 'alle 6 Monate', 12: 'jährlich', 24: 'alle 2 Jahre' }],
+    ], 'description', 'anweisungen'],
+    ['Kundenportal', [
+        ['portal_dienstanweisungen', 'Dienstanweisungen im Portal anzeigen?', 'Bei Nein sind auch PDF und Bestätigung für alle Kundenzugänge gesperrt.', { 0: 'Nein', 1: 'Ja' }],
+        ['portal_reklamationen', 'Reklamationen im Portal anzeigen?', 'Bei Nein sind auch das Melden von Reklamationen und freigegebene Maßnahmen gesperrt.', { 0: 'Nein', 1: 'Ja' }],
+        ['portal_fotos', 'Fotos aus dem Mitarbeiter-Chat im Portal anzeigen?', 'Bei Nein sind Foto-Rubrik und direkter Zugriff gesperrt. Wachbuch-Fotos sind davon nicht betroffen.', { 0: 'Nein', 1: 'Ja' }],
+    ], 'badge', 'portal'],
+    ['Reklamationsfristen', [
         ['rek_bestaetigung_std', 'Wie schnell muss der Eingang einer Reklamation bestätigt sein?', 'Danach erscheint sie als „Bestätigung überfällig" und Zuständiger und QMB werden benachrichtigt. Gilt für neue Reklamationen.', { 4: 'in 4 Stunden', 8: 'in 8 Stunden', 24: 'in 24 Stunden', 48: 'in 2 Tagen' }],
-        ['rek_frist_kritisch', 'Wie schnell muss eine kritische Reklamation erledigt sein?', 'Alle Erledigungsfristen zählen in Kalendertagen ab Eingang (Wochenenden zählen mit) und gelten für neue Reklamationen. Bei Überschreitung werden Zuständiger und QMB benachrichtigt.', { 1: 'in 1 Tag', 2: 'in 2 Tagen' }],
-        ['rek_frist_hoch', 'Wie schnell muss eine Reklamation mit hoher Schwere erledigt sein?', '', { 1: 'in 1 Tag', 2: 'in 2 Tagen', 3: 'in 3 Tagen', 5: 'in 5 Tagen' }],
-        ['rek_frist_mittel', 'Wie schnell muss eine Reklamation mittlerer Schwere erledigt sein?', '', { 3: 'in 3 Tagen', 5: 'in 5 Tagen', 7: 'in 1 Woche', 14: 'in 2 Wochen' }],
-        ['rek_frist_gering', 'Wie schnell muss eine geringe Reklamation erledigt sein?', '', { 7: 'in 1 Woche', 14: 'in 2 Wochen', 30: 'in 1 Monat' }],
+        ['rek_frist_kritisch', 'Erledigungsfrist: kritisch', 'Die Erledigungsfristen für neue Reklamationen zählen in Kalendertagen ab Eingang. Wird die Frist überschritten, werden Zuständiger und QMB benachrichtigt.', { 1: 'in 1 Tag', 2: 'in 2 Tagen' }],
+        ['rek_frist_hoch', 'Erledigungsfrist: hoch', '', { 1: 'in 1 Tag', 2: 'in 2 Tagen', 3: 'in 3 Tagen', 5: 'in 5 Tagen' }],
+        ['rek_frist_mittel', 'Erledigungsfrist: mittel', '', { 3: 'in 3 Tagen', 5: 'in 5 Tagen', 7: 'in 1 Woche', 14: 'in 2 Wochen' }],
+        ['rek_frist_gering', 'Erledigungsfrist: gering', '', { 7: 'in 1 Woche', 14: 'in 2 Wochen', 30: 'in 1 Monat' }],
+    ], 'forum', 'reklamationen'],
+    ['Maßnahmen', [
         ['mn_wirksam_tage', 'Wann wird die Wirksamkeit einer Maßnahme geprüft?', 'Gezählt ab der Erledigung. Am Fälligkeitstag wird der QMB erinnert.', { 14: 'nach 2 Wochen', 30: 'nach 30 Tagen', 60: 'nach 60 Tagen', 90: 'nach 90 Tagen' }],
         ['mn_max_verlaengerung', 'Wie oft darf eine Frist verlängert werden?', 'Danach muss eine Folgemaßnahme angelegt werden.', { 1: '1-mal', 2: '2-mal', 3: '3-mal' }],
-    ]],
+    ], 'task_alt', 'massnahmen'],
+    ['E-Mail', [], 'mail', 'email'],
 ];
 
 const QM_ST_TABS = [['allgemein', 'tune', 'Allgemein', 'einstellungen_lesen'], ['rechte', 'admin_panel_settings', 'Zuständigkeit & Rechte', 'einstellungen_lesen'],
@@ -56,21 +63,24 @@ async function qmStAllgemein() {
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, 'qmStAllgemein()'); return; }
     qm.cache.st = r.data;
     const w = r.data.werte, darf = r.data.darf_aendern;
+    const standard = qmE(r.data.objektbuch_standard || 'Wachbuch');
+    const extra = {
+        wachbuch: `<div class="qm-frage"><div><strong>Name des Wachbuchs</strong><div class="crm-sub">Erscheint im Menü, in der Mitarbeiter-App und im Kundenportal. Ohne eigenen Namen gilt „${standard}“.</div></div>
+            <md-outlined-text-field aria-label="Name des Wachbuchs" class="crm-fld is-sm" type="text" maxlength="30" placeholder="${standard}" value="${qmE(w.objektbuch_label || '')}" ${darf ? '' : 'disabled'} onchange="qmStSetzen('objektbuch_label', this.value)"></md-outlined-text-field></div>`,
+        email: `<div class="qm-frage"><div><strong>Antwortadresse für QM-E-Mails</strong><div class="crm-sub">An diese Adresse gehen Antworten von Kunden. Ohne eigene Adresse gilt der Systemstandard.</div></div>
+            <md-outlined-text-field aria-label="Antwortadresse für QM-E-Mails" class="crm-fld is-sm" type="email" value="${qmE(w.absender_email || '')}" ${darf ? '' : 'disabled'} onchange="qmStSetzen('absender_email', this.value)"></md-outlined-text-field></div>`,
+    };
     box.innerHTML = `
-        <div class="crm-banner">${qmIcon('lightbulb')} <strong>Kurz erklärt:</strong> Jede Einstellung ist eine Frage. Änderungen werden sofort gespeichert und im Verlauf protokolliert. ${darf ? '' : 'Ändern darf nur der QMB.'}</div>
-        <div class="qm-fragen-grid">${QM_FRAGEN.map(([gruppe, fragen]) => `
-            <div class="crm-card crm-settings-card"><div class="crm-card-title">${qmIcon(gruppe === 'Wachbuch' ? 'menu_book' : 'verified')} ${qmE(gruppe)}</div>
+        <div class="crm-banner">${qmIcon(darf ? 'info' : 'lock')} ${darf ? 'Änderungen werden automatisch gespeichert und im Verlauf protokolliert.' : 'Sie können die Einstellungen einsehen. Änderungen nimmt der QMB vor.'}</div>
+        <div class="qm-fragen-grid">${QM_FRAGEN.map(([gruppe, fragen, icon, id]) => `
+            <section class="crm-card crm-settings-card" aria-labelledby="qm-st-${id}">
+                <h3 class="crm-card-title" id="qm-st-${id}">${qmIcon(icon)} ${qmE(gruppe)}</h3>
                 ${fragen.map(([k, frage, hilfe, wahl]) => `<div class="qm-frage">
                     <div><strong>${qmE(frage)}</strong>${hilfe ? `<div class="crm-sub">${qmE(hilfe)}</div>` : ''}</div>
-                    <md-outlined-select class="crm-fld is-sm" ${darf ? '' : 'disabled'} onchange="qmStSetzen('${k}', this.value)">${Object.entries(wahl).map(([v, l]) => `<md-select-option value="${v}" ${String(w[k]) === String(v) ? 'selected' : ''}><div slot="headline">${qmE(l)}</div></md-select-option>`).join('')}</md-outlined-select>
+                    <md-outlined-select aria-label="${qmE(frage)}" class="crm-fld is-sm" ${darf ? '' : 'disabled'} onchange="qmStSetzen('${k}', this.value)">${Object.entries(wahl).map(([v, l]) => `<md-select-option value="${v}" ${String(w[k]) === String(v) ? 'selected' : ''}><div slot="headline">${qmE(l)}</div></md-select-option>`).join('')}</md-outlined-select>
                 </div>`).join('')}
-            </div>`).join('')}
-            <div class="crm-card crm-settings-card"><div class="crm-card-title">${qmIcon('mail')} System</div>
-                <div class="qm-frage"><div><strong>Wie heißt das Schichtbuch in Ihrer Firma?</strong><div class="crm-sub">Erscheint im Menü, in der Mitarbeiter-App und im Kundenportal. Leer = „${qmE(r.data.objektbuch_standard || 'Wachbuch')}" (Standard Ihrer Branche).</div></div>
-                    <md-outlined-text-field class="crm-fld is-sm" type="text" maxlength="30" placeholder="${qmE(r.data.objektbuch_standard || 'Wachbuch')}" value="${qmE(w.objektbuch_label || '')}" ${darf ? '' : 'disabled'} onchange="qmStSetzen('objektbuch_label', this.value)"></md-outlined-text-field></div>
-                <div class="qm-frage"><div><strong>An welche Adresse sollen Kunden auf QM-E-Mails antworten?</strong><div class="crm-sub">Leer = Standard-Absender des Systems.</div></div>
-                    <md-outlined-text-field class="crm-fld is-sm" type="email" value="${qmE(w.absender_email || '')}" ${darf ? '' : 'disabled'} onchange="qmStSetzen('absender_email', this.value)"></md-outlined-text-field></div>
-            </div>
+                ${extra[id] || ''}
+            </section>`).join('')}
         </div>
         <details class="crm-card qm-mt"><summary class="crm-card-title">${qmIcon('receipt_long')} Verlauf der Einstellungen</summary>
             <table class="crm-proto"><tbody>${(r.data.verlauf || []).map(v => { const a = JSON.parse(v.alt || '{}'), n = JSON.parse(v.neu || '{}');
