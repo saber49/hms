@@ -128,53 +128,11 @@ class ObjektController extends Controller
         return response()->json(['success' => true, 'einstellung' => Qm::objektEinstellung($objId)]);
     }
 
-    /** Physical key register; a key is only counted after its stock is checked. */
+    /** Read existing key identifiers for Wachbuch entries. */
     public function schluessel(Request $request, string $objId)
     {
         if ($e = $this->nichtBereit() ?? $this->objektOderFehler($request->user(), $objId)) return $e;
         return response()->json(['schluessel' => Qm::t('qm_wb_schluessel')->where('obj_id', $objId)
             ->orderBy('kennung')->get()]);
-    }
-
-    public function schluesselAnlegen(Request $request, string $objId)
-    {
-        $u = $request->user();
-        if ($e = $this->nichtBereit() ?? $this->objektOderFehler($u, $objId) ?? $this->rechtOderFehler($u, 'objekt_einstellungen')) return $e;
-        [$d, $err] = Qm::pruefe($request->all(), [
-            'kennung' => 'required|string|max:80', 'bezeichnung' => 'required|string|max:200',
-        ]);
-        if ($err) return Qm::fehler($err);
-        $d['kennung'] = trim($d['kennung']);
-        $d['bezeichnung'] = trim($d['bezeichnung']);
-        if ($d['kennung'] === '' || $d['bezeichnung'] === '') return Qm::fehler(['kennung' => ['Kennung und Bezeichnung sind Pflicht.']]);
-        if (Qm::t('qm_wb_schluessel')->where('obj_id', $objId)->where('kennung', $d['kennung'])->exists()) {
-            return response()->json(['error' => 'Schlüssel ist bereits registriert.'], 409);
-        }
-        $id = Qm::t('qm_wb_schluessel')->insertGetId([
-            'obj_id' => $objId, 'kennung' => $d['kennung'], 'bezeichnung' => $d['bezeichnung'],
-            'aktiv' => true, 'created_at' => now(), 'updated_at' => now(),
-        ]);
-        Qm::log('wachbuch_schluessel', $id, 'registriert', null, ['obj_id' => $objId, 'kennung' => $d['kennung']], $u);
-        return response()->json(['success' => true, 'id' => $id], 201);
-    }
-
-    /** A named QM manager attests actual physical presence, never inferred from a note. */
-    public function bestandPruefen(Request $request, string $objId, int $id)
-    {
-        $u = $request->user();
-        if ($e = $this->nichtBereit() ?? $this->objektOderFehler($u, $objId) ?? $this->rechtOderFehler($u, 'objekt_einstellungen')) return $e;
-        $key = Qm::t('qm_wb_schluessel')->where('id', $id)->where('obj_id', $objId)->where('aktiv', 1)->first();
-        if (!$key) return response()->json(['error' => 'Schlüssel nicht gefunden.'], 404);
-        $last = Qm::t('qm_wb_eintraege')->where('obj_id', $objId)->where('art', 'schluessel')
-            ->where('details->schluessel', $key->kennung)
-            ->whereIn('details->aktion', ['ausgabe', 'ruecknahme'])->orderByDesc('id')->first();
-        if ($last && (json_decode((string) $last->details, true)['aktion'] ?? null) === 'ausgabe') {
-            return response()->json(['error' => 'Schlüssel ist noch ausgegeben. Bitte zuerst die Rücknahme dokumentieren.'], 409);
-        }
-        Qm::t('qm_wb_schluessel')->where('id', $id)->where('obj_id', $objId)->update([
-            'bestand_geprueft_am' => now(), 'bestand_geprueft_von' => $u->id, 'updated_at' => now(),
-        ]);
-        Qm::log('wachbuch_schluessel', $id, 'bestand_geprueft', null, ['obj_id' => $objId, 'kennung' => $key->kennung], $u);
-        return response()->json(['success' => true]);
     }
 }

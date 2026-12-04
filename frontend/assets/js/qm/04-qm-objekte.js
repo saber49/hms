@@ -60,91 +60,67 @@ async function qmObjDetail(objId) {
                 ${qmCan('da_anlegen') ? `<md-filled-button onclick="qmDaDialog('${qmE(objId)}')"><md-icon slot="icon">upload_file</md-icon>Neue Dienstanweisung (PDF)</md-filled-button>` : ''}
             </div></div>
         <div class="crm-head"><div><div class="crm-head-firma">${qmE(o.kundenname || '')}</div><h2 class="crm-head-title">${qmE(o.objektname || objId)}</h2></div></div>
-        <div class="crm-grid">
-            <div>
-                <div class="crm-card"><div class="crm-card-title">${qmIcon('description')} Dienstanweisungen</div>
-                    ${d.versionen.length ? `<table class="crm-proto"><tbody>${d.versionen.map(v => `<tr>
-                        <td>${v.version ? '<strong>v' + v.version + '</strong>' : 'Entwurf'}</td>
-                        <td>${qmBadge(v.status, statusTon[v.status])}</td>
-                        <td>gültig ab ${qmE(qmDate(v.gueltig_ab))} ${v.status === 'freigegeben' && v.gueltig_ab > qmHeute() ? qmBadge('noch nicht gültig', 'warn') : ''}<div class="crm-sub">${qmE(v.erstellt_von || '')} · ${qmE(qmDT(v.created_at))}${v.zurueckgewiesen_grund ? ' · Grund: ' + qmE(v.zurueckgewiesen_grund) : ''}</div>
-                            <ul class="qm-kurz">${v.kurz.map(k => `<li>${qmE(k)}</li>`).join('')}</ul></td>
-                        <td class="crm-actions"><md-icon-button title="PDF öffnen (${v.seiten} Seiten)" onclick="qmOpenPdf('${QM_API}/dienstanweisungen/${v.id}/pdf')"><md-icon>picture_as_pdf</md-icon></md-icon-button>
-                            ${v.status === 'entwurf' && qmCan('da_freigeben') ? `<md-filled-tonal-button onclick="qmDaFreigabe(${v.id},'${qmE(objId)}')">Freigeben…</md-filled-tonal-button>` : ''}</td>
-                    </tr>`).join('')}</tbody></table>` : '<div class="crm-muted crm-pad">Noch keine Dienstanweisung hochgeladen.</div>'}
-                </div>
-                ${akt ? `<div class="crm-card"><div class="crm-card-title">${qmIcon('fact_check')} Bestätigungen Version ${akt.version}</div>
-                    <table class="crm-proto"><tbody>${d.bestaetigungen.map(b => `<tr><td>${qmE(b.name)}</td>
-                        <td>${b.bestaetigt_am ? qmBadge('bestätigt ' + qmDT(b.bestaetigt_am) + (b.quelle ? ' (' + b.quelle + ')' : ''), 'ok') : (b.pdf_geoeffnet_am ? qmBadge('geöffnet, nicht bestätigt', 'warn') : qmBadge('offen'))}</td></tr>`).join('') || '<tr><td class="crm-muted">Keine eingeplanten Mitarbeiter</td></tr>'}
-                    ${(d.kunde || []).map(k => `<tr><td>Kunde · ${qmE(k.name || k.username || '')}</td><td>${k.aktion === 'bestaetigt' ? qmBadge('bestätigt ' + qmDT(k.created_at), 'ok') : qmBadge('Änderung gewünscht', 'err') + ' ' + qmE(k.text || '')}</td></tr>`).join('')}
-                    </tbody></table></div>` : ''}
+        <div class="qm-objekt-detail">
+            <div class="crm-card"><div class="crm-card-title">${qmIcon('description')} Dienstanweisungen</div>
+                ${d.versionen.length ? `<table class="crm-proto"><tbody>${d.versionen.map(v => `<tr>
+                    <td>${v.version ? '<strong>v' + v.version + '</strong>' : 'Entwurf'}</td>
+                    <td>${qmBadge(v.status, statusTon[v.status])}</td>
+                    <td>gültig ab ${qmE(qmDate(v.gueltig_ab))} ${v.status === 'freigegeben' && v.gueltig_ab > qmHeute() ? qmBadge('noch nicht gültig', 'warn') : ''}<div class="crm-sub">${qmE(v.erstellt_von || '')} · ${qmE(qmDT(v.created_at))}${v.zurueckgewiesen_grund ? ' · Grund: ' + qmE(v.zurueckgewiesen_grund) : ''}</div>
+                        <ul class="qm-kurz">${v.kurz.map(k => `<li>${qmE(k)}</li>`).join('')}</ul></td>
+                    <td class="crm-actions"><md-icon-button title="PDF öffnen (${v.seiten} Seiten)" onclick="qmOpenPdf('${QM_API}/dienstanweisungen/${v.id}/pdf')"><md-icon>picture_as_pdf</md-icon></md-icon-button>
+                        ${v.status === 'entwurf' && qmCan('da_freigeben') ? `<md-filled-tonal-button onclick="qmDaFreigabe(${v.id},'${qmE(objId)}')">Freigeben…</md-filled-tonal-button>` : ''}</td>
+                </tr>`).join('')}</tbody></table>` : '<div class="crm-muted crm-pad">Noch keine Dienstanweisung hochgeladen.</div>'}
             </div>
-            <div>
-                <div class="crm-card"><div class="crm-card-title">${qmIcon('tune')} QM-Einstellung des Objekts</div>
-                    <div class="crm-form crm-pad">
-                        <label class="crm-switch-row"><md-checkbox id="qo_wb" ${cfg.wachbuch_aktiv ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> ${qmE(qmLabel())} aktiv</label>
-                        <label class="crm-switch-row"><md-checkbox id="qo_foto" ${cfg.fotopflicht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Fotopflicht bei Vorkommnissen</label>
-                        <label class="crm-switch-row"><md-checkbox id="qo_kpdf" ${cfg.kunde_pdf ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Kundenportal: ${qmE(qmLabel())} als PDF herunterladen</label>
-                        <div class="crm-sub">Der Kunde sieht im Portal einen „PDF herunterladen"-Button je Tag — mit derselben gefilterten Kundenfassung wie seine Online-Ansicht.</div>
-                        <div class="crm-sec">Tagesbericht · objektbezogene Nachweise</div>
-                        <label class="crm-switch-row"><md-checkbox id="qo_bericht" ${cfg.bericht_pflicht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Tagesbericht-Freigabe aktivieren</label>
-                        <div class="crm-sub">Der Start wird revisionssicher auf den nächsten vollständigen Wachbuch-Tag gesetzt. Ab dann kann das Büro den Tagesbericht freigeben; Kunden-PDFs dieses Zeitraums werden erst nach Freigabe verfügbar.</div>
-                        <label class="crm-switch-row"><md-checkbox id="qo_24h" ${cfg.durchgehend_bewacht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Bewachung rund um die Uhr vereinbart (06:00–06:00)</label>
-                        <label class="crm-switch-row"><md-checkbox id="qo_ausweis" ${cfg.besucher_ausweis_pflicht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Ausweiskontrolle bei Besuchern verpflichtend</label>
-                        <label class="crm-switch-row"><md-checkbox id="qo_freigabe" ${cfg.lieferung_freigabe_pflicht ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Freigabe für Lieferungen verpflichtend</label>
-                        <label class="crm-switch-row"><md-checkbox id="qo_uebergabe" ${cfg.uebergabe_checkliste ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Übernahme-Checkliste bei Schichtwechsel</label>
-                        <md-outlined-text-field class="crm-fld" label="Besuchszeit endet (HH:MM, optional)" id="qo_besuch_ende" value="${qmE(cfg.besuchszeit_ende || '')}" ${darfCfg ? '' : 'disabled'}></md-outlined-text-field>
-                        <div class="crm-sub">Aussagen zur lückenlosen Besetzung oder zum Schlüsselbestand nur nach Prüfung der tatsächlichen Daten.</div>
-                        <div class="crm-sub">Die Mitarbeiter-App verlangt das Foto bereits beim Speichern; im Büro bleibt ein fehlendes Pflichtfoto rot markiert.</div>
-                        <md-outlined-text-field class="crm-fld" label="GPS-Grenze für Fotos (m)" type="number" min="20" max="2000" step="10" id="qo_gps" value="${qmE(cfg.gps_grenze_m || 150)}" ${darfCfg ? '' : 'disabled'}></md-outlined-text-field>
-                        <div class="crm-sub">Fotos außerhalb dieser Entfernung zum Einsatz- bzw. Objektort werden als „nicht am Objekt“ markiert.</div>
-                        <md-outlined-select class="crm-fld" label="Zuständiger Objektleiter" id="qo_ol" ${darfCfg ? '' : 'disabled'}>${qmUserOptions(cfg.objektleiter_id, '— keiner —')}</md-outlined-select>
-                        <md-outlined-text-field class="crm-fld" label="Empfänger der Tagesberichte (E-Mail, mehrere mit Komma)" type="text" id="qo_mail" data-f="bericht_empfaenger" value="${qmE(cfg.bericht_empfaenger || '')}" ${darfCfg ? '' : 'disabled'}></md-outlined-text-field>
-                        <div class="crm-sub">Jeden Morgen zum Beginn des Wachbuch-Tags (${qmE(qm.opt.einstellungen?.tag_beginn || '06:00')} Uhr) geht der Bericht des Vortags per E-Mail raus — nur wenn es Einträge gab, in der Kundenfassung.</div>
-                        <md-outlined-text-field class="crm-fld" label="Notfallkontakte" type="textarea" id="qo_notfall" rows="3" ${darfCfg ? '' : 'disabled'} value="${qmE(cfg.notfallkontakte || '')}"></md-outlined-text-field>
-                        <div class="crm-sub">Wird der Wachperson in der App und im Browser im Dienst angezeigt.</div>
-                        ${darfCfg ? `<div class="crm-form-actions"><md-filled-button onclick="qmObjCfgSpeichern('${qmE(objId)}')"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button></div>` : '<div class="crm-muted">Nur der QMB ändert diese Einstellung.</div>'}
-                    </div></div>
-                <div class="crm-card qm-mt"><div class="crm-card-title">${qmIcon('key')} Schlüsselregister</div>
-                    <div id="qmKeys" data-obj="${qmE(objId)}" class="crm-pad">${qmLoading()}</div></div>
-            </div>
+            ${akt ? `<div class="crm-card"><div class="crm-card-title">${qmIcon('fact_check')} Bestätigungen Version ${akt.version}</div>
+                <table class="crm-proto"><tbody>${d.bestaetigungen.map(b => `<tr><td>${qmE(b.name)}</td>
+                    <td>${b.bestaetigt_am ? qmBadge('bestätigt ' + qmDT(b.bestaetigt_am) + (b.quelle ? ' (' + b.quelle + ')' : ''), 'ok') : (b.pdf_geoeffnet_am ? qmBadge('geöffnet, nicht bestätigt', 'warn') : qmBadge('offen'))}</td></tr>`).join('') || '<tr><td class="crm-muted">Keine eingeplanten Mitarbeiter</td></tr>'}
+                ${(d.kunde || []).map(k => `<tr><td>Kunde · ${qmE(k.name || k.username || '')}</td><td>${k.aktion === 'bestaetigt' ? qmBadge('bestätigt ' + qmDT(k.created_at), 'ok') : qmBadge('Änderung gewünscht', 'err') + ' ' + qmE(k.text || '')}</td></tr>`).join('')}
+                </tbody></table></div>` : ''}
+            ${qmObjEinstellungen(objId, cfg, darfCfg)}
         </div>`;
-    qmKeysLoad(objId);
 }
 
-async function qmKeysLoad(objId) {
-    const r = await qmGet(QM_API + '/objekte/' + encodeURIComponent(objId) + '/schluessel');
-    const box = document.getElementById('qmKeys');
-    if (!box || box.dataset.obj !== objId) return;
-    if (!r.ok) { box.innerHTML = qmFehlerBox(r, `qmKeysLoad('${qmE(objId)}')`); return; }
-    const keys = r.data.schluessel || [];
-    box.innerHTML = `<div class="crm-sub">Nur physisch geprüfte, registrierte Schlüssel dürfen als Bestand im Tagesbericht gelten.</div>
-        ${keys.length ? `<table class="crm-proto"><tbody>${keys.map(k => `<tr><td><strong>${qmE(k.kennung)}</strong> · ${qmE(k.bezeichnung)}</td>
-            <td>${k.bestand_geprueft_am ? qmBadge('geprüft ' + qmDT(k.bestand_geprueft_am), 'ok') : qmBadge('Bestand nicht geprüft', 'warn')}</td>
-            <td>${qmCan('objekt_einstellungen') && !k.bestand_geprueft_am ? `<md-text-button onclick="qmKeyPruefen('${qmE(objId)}',${k.id})">Physisch geprüft</md-text-button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="crm-muted">Noch keine Schlüssel registriert. Kein Bestand kann als vollständig bestätigt werden.</div>'}
-        ${qmCan('objekt_einstellungen') ? `<div class="crm-form-actions">
-            <md-outlined-text-field label="Kennung" id="qmKeyId"></md-outlined-text-field>
-            <md-outlined-text-field label="Bezeichnung" id="qmKeyName"></md-outlined-text-field>
-            <md-filled-tonal-button onclick="qmKeyAnlegen('${qmE(objId)}')">Registrieren</md-filled-tonal-button>
-        </div>` : ''}`;
-}
-
-async function qmKeyAnlegen(objId) {
-    const r = await qmReq('POST', QM_API + '/objekte/' + encodeURIComponent(objId) + '/schluessel', {
-        kennung: qmV('qmKeyId'), bezeichnung: qmV('qmKeyName'),
-    });
-    if (qmFehler(r)) return;
-    showToast('Schlüssel registriert. Physische Bestandsprüfung noch offen.');
-    qmKeysLoad(objId);
-}
-
-async function qmKeyPruefen(objId, id) {
-    if (!(await mdConfirm('Schlüssel physisch vorhanden und persönlich geprüft? Diese Bestätigung wird protokolliert.', {
-        title: 'Bestand bestätigen', confirmLabel: 'Bestätigen',
-    }))) return;
-    const r = await qmReq('POST', QM_API + '/objekte/' + encodeURIComponent(objId) + '/schluessel/' + id + '/bestand', {});
-    if (qmFehler(r)) return;
-    showToast('Bestand protokolliert');
-    qmKeysLoad(objId);
+function qmObjEinstellungen(objId, cfg, darfCfg) {
+    const disabled = darfCfg ? '' : 'disabled';
+    const tagBeginn = qmE(qm.opt.einstellungen?.tag_beginn || '06:00');
+    const check = (id, key, label, help = '') => `
+        <label class="crm-switch-row">
+            <md-checkbox id="${id}" aria-label="${label}" ${help ? `aria-describedby="${id}_help"` : ''} ${cfg[key] ? 'checked' : ''} ${disabled}></md-checkbox>
+            <span>${label}${help ? `<span class="crm-sub" id="${id}_help">${help}</span>` : ''}</span>
+        </label>`;
+    return `<section class="crm-card" aria-labelledby="qmObjCfgTitle">
+        <h3 class="crm-card-title" id="qmObjCfgTitle">${qmIcon('tune')} QM-Einstellungen des Objekts</h3>
+        <div class="qm-objekt-settings crm-pad">
+            <section class="crm-form qm-objekt-setting-group" aria-labelledby="qmObjCfgBook">
+                <h4 id="qmObjCfgBook">${qmIcon('menu_book')} ${qmE(qmLabel())} &amp; Fotos</h4>
+                ${check('qo_wb', 'wachbuch_aktiv', `${qmE(qmLabel())} aktiv`)}
+                ${check('qo_foto', 'fotopflicht', 'Fotopflicht bei Vorkommnissen', 'Die Mitarbeiter-App verlangt das Foto beim Speichern. Fehlende Pflichtfotos werden im Büro markiert.')}
+                <md-outlined-text-field class="crm-fld" label="GPS-Grenze für Fotos (m)" type="number" min="20" max="2000" step="10" id="qo_gps" value="${qmE(cfg.gps_grenze_m || 150)}" supporting-text="Fotos außerhalb dieser Entfernung werden als nicht am Objekt markiert." ${disabled}></md-outlined-text-field>
+            </section>
+            <section class="crm-form qm-objekt-setting-group" aria-labelledby="qmObjCfgReport">
+                <h4 id="qmObjCfgReport">${qmIcon('summarize')} Tagesbericht &amp; Kundenportal</h4>
+                ${check('qo_bericht', 'bericht_pflicht', 'Tagesbericht-Freigabe aktivieren', 'Gilt ab dem nächsten vollständigen Wachbuch-Tag. Kunden-PDFs sind für diesen Zeitraum erst nach Freigabe verfügbar.')}
+                ${check('qo_24h', 'durchgehend_bewacht', 'Durchgehende Bewachung vereinbart', `Der Tagesbericht prüft die Besetzung von ${tagBeginn} Uhr bis ${tagBeginn} Uhr am Folgetag.`)}
+                ${check('qo_kpdf', 'kunde_pdf', 'PDF-Download im Kundenportal erlauben', 'Der Download enthält dieselben gefilterten Informationen wie die Online-Ansicht.')}
+                <md-outlined-text-field class="crm-fld" label="E-Mail-Empfänger der Tagesberichte" type="text" id="qo_mail" data-f="bericht_empfaenger" value="${qmE(cfg.bericht_empfaenger || '')}" supporting-text="Mehrere Adressen mit Komma trennen. Versand um ${tagBeginn} Uhr für den Vortag, falls Einträge vorliegen." ${disabled}></md-outlined-text-field>
+            </section>
+            <section class="crm-form qm-objekt-setting-group" aria-labelledby="qmObjCfgShift">
+                <h4 id="qmObjCfgShift">${qmIcon('checklist')} Abläufe im Dienst</h4>
+                ${check('qo_ausweis', 'besucher_ausweis_pflicht', 'Ausweiskontrolle bei Besuchern verpflichtend')}
+                ${check('qo_freigabe', 'lieferung_freigabe_pflicht', 'Freigabe für Lieferungen verpflichtend')}
+                ${check('qo_uebergabe', 'uebergabe_checkliste', 'Übernahme-Checkliste bei Schichtwechsel')}
+                <md-outlined-text-field class="crm-fld" label="Besuchszeit endet (HH:MM, optional)" id="qo_besuch_ende" value="${qmE(cfg.besuchszeit_ende || '')}" ${disabled}></md-outlined-text-field>
+            </section>
+            <section class="crm-form qm-objekt-setting-group" aria-labelledby="qmObjCfgContacts">
+                <h4 id="qmObjCfgContacts">${qmIcon('contacts')} Zuständigkeit &amp; Notfallkontakte</h4>
+                <md-outlined-select class="crm-fld" label="Zuständiger Objektleiter" id="qo_ol" ${disabled}>${qmUserOptions(cfg.objektleiter_id, '— keiner —')}</md-outlined-select>
+                <md-outlined-text-field class="crm-fld" label="Notfallkontakte" type="textarea" rows="3" id="qo_notfall" value="${qmE(cfg.notfallkontakte || '')}" supporting-text="Für die Wachperson in der App und im Browser unter Dienst sichtbar." ${disabled}></md-outlined-text-field>
+            </section>
+        </div>
+        <div class="qm-objekt-settings-footer crm-pad">
+            ${darfCfg ? `<md-filled-button onclick="qmObjCfgSpeichern('${qmE(objId)}')"><md-icon slot="icon">save</md-icon>Einstellungen speichern</md-filled-button>` : '<span class="crm-muted">Keine Berechtigung zum Ändern der Einstellungen.</span>'}
+        </div>
+    </section>`;
 }
 
 async function qmObjCfgSpeichern(objId) {

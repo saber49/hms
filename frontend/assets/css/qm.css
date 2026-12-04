@@ -10,6 +10,40 @@
 .qm-pre { white-space: pre-line; }
 .qm-obj-select { min-width: 280px; }
 
+.qm-objekt-detail { display: grid; gap: 14px; min-width: 0; }
+.qm-objekt-detail > .crm-card { min-width: 0; margin: 0; overflow-x: auto; }
+.qm-objekt-settings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+.qm-objekt-setting-group {
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-shape-corner-medium);
+    background: var(--md-sys-color-surface-container-low);
+}
+.qm-objekt-setting-group h4 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 4px;
+    font-size: var(--md-sys-typescale-title-small-size);
+}
+.qm-objekt-setting-group h4 .material-symbols-outlined { color: var(--md-sys-color-primary); font-size: 20px; }
+.qm-objekt-setting-group .crm-switch-row { align-items: flex-start; }
+.qm-objekt-setting-group md-checkbox { flex: none; margin-top: 1px; }
+.qm-objekt-setting-group .crm-switch-row .crm-sub { display: block; margin-top: 3px; }
+.qm-objekt-settings-footer {
+    display: flex;
+    justify-content: flex-end;
+    border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+@media (max-width: 760px) {
+    .qm-objekt-settings { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* badges (same pill shape as crm-chip, own tones) */
 .qm-badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: var(--md-sys-shape-corner-full); font-size: var(--md-sys-typescale-body-small-size); font-weight: 600;
     background: var(--gray-100); color: var(--gray-700); white-space: nowrap; vertical-align: middle; }
