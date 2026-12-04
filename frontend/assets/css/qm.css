@@ -148,9 +148,15 @@
     .qm-obj-select { min-width: 0; width: 100%; }
 }
 
-/* Einstellungen › Qualität › Allgemein: wide question cards (2 columns, 1 on phones) */
-.qm-fragen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 14px; align-items: start; }
-.qm-fragen-grid .crm-settings-card { min-width: 0; margin: 0; }
+/* Stack cards independently so a taller neighbor never leaves an empty row. */
+.qm-fragen-grid { columns: 27rem 2; column-gap: 14px; }
+.qm-fragen-grid .crm-settings-card {
+    display: flow-root;
+    break-inside: avoid;
+    min-width: 0;
+    margin: 0 0 14px;
+}
+.qm-fragen-grid .crm-settings-card:last-child { margin-bottom: 0; }
 .qm-fragen-grid .crm-card-title { margin-top: 0; }
 .qm-frage strong { font-size: var(--md-sys-typescale-body-medium-size); }
 .qm-name { font-weight: 600; }
