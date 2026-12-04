@@ -591,7 +591,7 @@ const TASKS_MODULE_SCRIPTS = [
     '05-ma-overview', '06-ma-actions', '07-ma-analytics', '08-ma-pdf',
     '09-dispo-nu', '10-dispo-live',
 ].map(f => 'assets/js/tasks/' + f + '.js?v=' + (f === '05-ma-overview' ? '20261130masimplify1'
-    : (f === '03-dispo-detail' ? '20261123wx1'
+    : (f === '03-dispo-detail' ? '20261204wbteam1'
     : (f === '09-dispo-nu' ? '20261117nupicker1' : (f === '06-ma-actions' ? '20261129dlg5' : '20261118sboff1')))));
 
 // Qualitätsmanagement & Wachbuch: ordered parts, ONE global scope (like
@@ -600,7 +600,7 @@ const QM_MODULE_SCRIPTS = [
     '01-qm-core', '02-qm-wachbuch', '03-qm-uebersicht', '04-qm-objekte',
     '05-qm-reklamationen', '06-qm-massnahmen', '07-qm-einstellungen', '99-qm-live',
 ].map(f => 'assets/js/qm/' + f + '.js?v=' + ({
-    '02-qm-wachbuch': '20261204wbaccess1',
+    '02-qm-wachbuch': '20261204wbteam1',
     '04-qm-objekte': '20261204objektlayout1',
     '07-qm-einstellungen': '20261204qmsettings1',
 }[f] || '20261129sweep1'));

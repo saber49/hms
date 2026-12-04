@@ -23,7 +23,7 @@ class WachbuchService
         'dienstbeginn' => 'Dienstbeginn', 'dienstende' => 'Dienstende', 'notiz' => 'Notiz',
         'vorkommnis' => 'Vorkommnis', 'alarm' => 'Alarm', 'besucher' => 'Besucher',
         'lieferung' => 'Lieferung / Fremdfirma', 'foto' => 'Foto',
-        'uebergabe' => 'Übergabe', 'hinweis' => 'Hinweis', 'berichtigung' => 'Berichtigung',
+        'uebergabe' => 'Übergabe', 'hinweis' => 'Hinweis', 'berichtigung' => 'Berichtigung', 'teamliste' => 'Teamliste',
     ];
 
     /** Arten a guard may write by hand (the rest is automatic). */
@@ -43,8 +43,9 @@ class WachbuchService
     /** Sheet of a worker's shift (created on first use). */
     public static function blattFuerSchicht(string $einsatzId, string $dienstNr): ?object
     {
-        $e = Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->first(['einsatz_id', 'obj_id', 'datum']);
+        $e = Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->first();
         if (!$e || !$e->obj_id) return null;
+        if (!empty($e->wachbuch_schreiber) && $e->wachbuch_schreiber !== $dienstNr) return null;
         $b = Qm::t('qm_wb_blaetter')->where('einsatz_id', $einsatzId)->where('dienst_nr', $dienstNr)->first();
         if ($b) return $b;
         try {
@@ -57,6 +58,16 @@ class WachbuchService
             return Qm::t('qm_wb_blaetter')->where('einsatz_id', $einsatzId)->where('dienst_nr', $dienstNr)->first();
         }
         return Qm::t('qm_wb_blaetter')->find($id);
+    }
+
+    public static function teamListe(object $blatt): array
+    {
+        $saved = Qm::t('qm_wb_eintraege')->where('blatt_id', $blatt->id)->where('art', 'teamliste')->orderByDesc('nr')->first(['details']);
+        if ($saved) return json_decode($saved->details, true, 512, JSON_THROW_ON_ERROR)['team'];
+
+        return Qm::t('einsatz_mitarbeiter as em')->join('mitarbeiter as m', 'm.dienst_nr', '=', 'em.dienst_nr')
+            ->where('em.einsatz_id', $blatt->einsatz_id)->orderBy('m.vorname')->orderBy('m.name')->orderBy('m.dienst_nr')
+            ->get(['m.vorname', 'm.name'])->map(fn ($m) => ['name' => trim($m->vorname . ' ' . $m->name), 'beginn' => null])->all();
     }
 
     /** Office sheet of an Objekt and day (entries written without a shift). */
@@ -123,6 +134,7 @@ class WachbuchService
             // corrections, offline catch-ups and status edits must create a
             // NEW sheet/record elsewhere — never change what was signed.
             if ($b->gegengezeichnet_am) throw new \DomainException('Das Blatt ist bereits gegengezeichnet und darf nicht mehr geändert werden.');
+            if ($e['art'] === 'teamliste' && $b->geschlossen_am) throw new \DomainException('Die Teamliste ist geschlossen.');
             if (!empty($b->objektbuch_tag)) throw new \DomainException('Dieses historische Objektwachbuch ist schreibgeschützt.');
             if (empty($ctx['auto'])) {
                 [$e, $error] = self::pruefeObjektEintrag($b, $e, true);
@@ -285,10 +297,16 @@ class WachbuchService
     public static function nachCheckIn(string $einsatzId, string $dienstNr, Carbon $counted, Carbon $real, string $quelle = 'app'): void
     {
         try {
-            $e = Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->first(['obj_id', 'datum', 'ist_start']);
+            $e = Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->first();
             if (!$e || !self::aktiv((string) $e->obj_id)) return;
             $blatt = self::blattFuerSchicht($einsatzId, $dienstNr);
             if (!$blatt) return;
+            if (!empty($e->wachbuch_schreiber)) {
+                Qm::t('qm_wb_blaetter')->where('id', $blatt->id)->whereNull('geoeffnet_am')
+                    ->update(['geoeffnet_am' => $real, 'updated_at' => now()]);
+                Qm::changed('wachbuch', (string) $blatt->obj_id);
+                return;
+            }
             $name = Qm::workerName($dienstNr);
             $plan = $e->ist_start ? substr((string) $e->ist_start, 0, 5) : null;
             $abw = null;
@@ -329,7 +347,10 @@ class WachbuchService
             if ($uebergabe !== '') {
                 self::append($blatt, ['art' => 'uebergabe', 'text' => mb_substr($uebergabe, 0, 2000), 'details' => ['an' => 'folgeschicht']], $ctx);
             }
-            self::append($blatt, ['art' => 'dienstende', 'text' => 'Dienstende ' . $real->copy()->setTimezone('Europe/Berlin')->format('H:i')], $ctx);
+            $einsatz = Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->first();
+            if (empty($einsatz->wachbuch_schreiber)) {
+                self::append($blatt, ['art' => 'dienstende', 'text' => 'Dienstende ' . $real->copy()->setTimezone('Europe/Berlin')->format('H:i')], $ctx);
+            }
             Qm::t('qm_wb_blaetter')->where('id', $blatt->id)->update([
                 'geschlossen_am' => now(), 'hinweis_nachfolger' => $uebergabe !== '' ? mb_substr($uebergabe, 0, 2000) : null,
                 'updated_at' => now(),
@@ -518,6 +539,6 @@ class WachbuchService
     {
         if (!$refId) return true;
         $ref = Qm::t('qm_wb_eintraege')->find($refId);
-        return $ref && $ref->obj_id === $blatt->obj_id && !in_array($ref->art, ['berichtigung', 'schluessel'], true);
+        return $ref && $ref->obj_id === $blatt->obj_id && !in_array($ref->art, ['berichtigung', 'schluessel', 'teamliste'], true);
     }
 }

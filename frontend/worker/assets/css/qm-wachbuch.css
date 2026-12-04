@@ -1,3 +1,8 @@
+.wqm-team-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 0; }
+.wqm-team-row button { justify-self: start; }
+@media (min-width: 480px) {
+    .wqm-team-row { grid-template-columns: minmax(0, 1fr) minmax(0, 7rem) auto; align-items: end; gap: 8px; }
+}
 /* Clood-X — Wachbuch + Dienstanweisungen (shared by worker app and Objekt-Terminal) */
 .wqm-loading, .wqm-empty { text-align: center; padding: 40px 16px; color: var(--text-secondary, #6b7280); }
 .wqm-empty i { font-size: 2rem; margin-bottom: 10px; opacity: .6; }

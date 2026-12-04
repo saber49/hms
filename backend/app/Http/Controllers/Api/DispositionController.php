@@ -340,6 +340,10 @@ class DispositionController extends Controller
         }
 
         $workerIds = array_values(array_unique(array_filter($data['worker_ids'] ?? [])));
+        $writerInput = $data['wachbuch_schreiber'] ?? null;
+        if ($writerInput !== null && (!is_string($writerInput) || strlen($writerInput) > 10)) {
+            return response()->json(['error' => 'Ungültige Wachbuch-Zuweisung.'], 422);
+        }
         $nuId = $data['nu_id'] ?? null;
         $note = array_key_exists('bemerkung', $data) ? $data['bemerkung'] : $task->bemerkung;
         $beschreibung = array_key_exists('beschreibung', $data) ? $data['beschreibung'] : $task->beschreibung;
@@ -423,6 +427,26 @@ class DispositionController extends Controller
 
         DB::connection('tenant')->beginTransaction();
         try {
+            $db = DB::connection('tenant');
+            $current = $db->table('einsaetze')->where('einsatz_id', $einsatzId)->lockForUpdate()->first();
+            if (!$current || ($current->hms_bestaetigt ?? null) === 'ja' || ($current->bestell_storno_at ?? null) !== null) {
+                $db->rollBack();
+                return response()->json(['error' => 'Einsatz kann nicht mehr bearbeitet werden.'], 409);
+            }
+            $oldWriter = $current->wachbuch_schreiber ?? null;
+            $writer = array_key_exists('wachbuch_schreiber', $data) ? ($writerInput ?: null) : $oldWriter;
+            if ($writer !== null && !in_array($writer, array_map('strval', $workerIds), true)) {
+                $db->rollBack();
+                return response()->json(['error' => 'Der Wachbuch-Schreiber muss dem Team zugewiesen sein.'], 422);
+            }
+            if ($writer !== $oldWriter && (
+                ($writer !== null && !\App\Services\Qm\WachbuchService::aktiv((string) ($current->obj_id ?? '')))
+                || $db->table('qm_wb_blaetter')->where('einsatz_id', $einsatzId)->exists()
+                || $db->table('zeiterfassung')->where('einsatz_id', $einsatzId)->exists()
+            )) {
+                $db->rollBack();
+                return response()->json(['error' => 'Die Wachbuch-Zuweisung erfordert ein aktives Wachbuch und muss vor Dienstbeginn erfolgen.'], 409);
+            }
             // Sync worker assignments — only add/remove what changed (preserves existing row data)
             $currentIds = DB::connection('tenant')->table('einsatz_mitarbeiter')
                 ->where('einsatz_id', $einsatzId)->pluck('dienst_nr')->toArray();
@@ -501,6 +525,7 @@ class DispositionController extends Controller
                 'ist_start' => $istStart,
                 'ist_ende' => $istEnde,
             ];
+            if ($writer !== $oldWriter) $update['wachbuch_schreiber'] = $writer;
             // Only revoke the planning state when NO workers remain at all —
             // neither internal nor NU. Previously an NU-only planned shift lost
             // its 'geplant' state on every plain save (worker_ids always empty).

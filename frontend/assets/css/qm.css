@@ -126,6 +126,7 @@
 }
 .qm-blaetter { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
 .qm-blatt { flex: 1 1 260px; background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--md-sys-shape-corner-medium); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.qm-team-liste { margin: 4px 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
 .qm-hinweis { font-size: var(--md-sys-typescale-body-medium-size); color: var(--gray-700); background: color-mix(in srgb, var(--md-ext-color-info) 8%, transparent); border-radius: var(--md-sys-shape-corner-small); padding: 6px 8px; }
 
 .qm-eintraege { display: flex; flex-direction: column; gap: 6px; }

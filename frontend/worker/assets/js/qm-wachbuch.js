@@ -340,6 +340,9 @@
                 <div><strong>${esc(s.objektname)}</strong><div class="wqm-muted">Plan ${esc(s.plan_von)}–${esc(s.plan_bis)} · ${s.status === 'pause' ? 'Pause' : 'im Dienst'}</div></div>
                 ${pending || offline ? `<span class="wqm-pending"><i class="fas fa-cloud-arrow-up"></i> ${pending} wartet auf Netz</span>` : ''}
             </div>
+            ${Array.isArray(d.team) ? `<div class="wqm-hinweis"><i class="fas fa-users" aria-hidden="true"></i><div><strong>Team-Wachbuch</strong>
+                <ul>${d.team.map(m => `<li>${esc(m.name)}${m.beginn ? ' · Beginn ' + esc(m.beginn) : ''}</li>`).join('')}</ul></div>
+                ${schreibbar ? '<button type="button" onclick="WQm.teamBearbeiten()">Team bearbeiten</button>' : ''}</div>` : ''}
             ${d.notfallkontakte ? `<details class="wqm-notfall"><summary><i class="fas fa-phone"></i> Notfallkontakte</summary><div>${esc(d.notfallkontakte).replace(/\n/g, '<br>')}</div></details>` : ''}
             ${offeneHinweise.map(h => `<div class="wqm-hinweis"><i class="fas fa-bullhorn"></i><div><strong>Hinweis vom Kunden · ${zeit(h.zeit)}</strong><div>${esc(h.text)}</div></div>
                 ${schreibbar ? `<button onclick="WQm.umgesetzt(${h.id})">Umgesetzt</button>` : ''}</div>`).join('')}
@@ -351,7 +354,7 @@
             ${schreibbar ? `<div class="wqm-grid">${ARTEN_BUTTONS.map(([a, l, i]) => `<button class="wqm-art wqm-art-${a}" onclick="WQm.neu('${a}')"><i class="fas ${i}"></i><span>${l}</span></button>`).join('')}</div>` : '<p class="wqm-muted">Dieses Schichtblatt ist gegengezeichnet und schreibgeschützt.</p>'}
             ${cfg.uebergabe ? `<label class="wqm-label">Hinweis an die Folgeschicht (wird beim Check-out übergeben)</label>
                 <textarea class="wqm-input" rows="2" maxlength="2000" oninput="WQm.hinweis(this.value)">${esc(localStorage.getItem('cx_qm_uebergabe:' + ctx.owner) || '')}</textarea>` : ''}
-            <div class="wqm-list">${d.eintraege.slice().reverse().map(e => `
+            <div class="wqm-list">${d.eintraege.filter(e => e.art !== 'teamliste').reverse().map(e => `
                 <div class="wqm-e wqm-e-${esc(e.art)}${struck.has(e.id) ? ' wqm-struck' : ''}">
                     <div class="wqm-e-time">${zeit(e.zeit)}<small>#${e.nr}</small></div>
                     <div class="wqm-e-body">
@@ -492,6 +495,54 @@
         mount(state.root, cfg);
     }
 
+    function teamZeile(member = {}) {
+        return `<div class="wqm-team-row">
+            <label class="wqm-label">Name <input class="wqm-input" data-team-name maxlength="200" value="${esc(member.name || '')}"></label>
+            <label class="wqm-label">Beginn <input type="time" class="wqm-input" data-team-start value="${esc(member.beginn || '')}"></label>
+            <button type="button" onclick="WQm.teamEntfernen(this)" aria-label="Person aus der Liste entfernen">Entfernen</button>
+        </div>`;
+    }
+
+    function teamBearbeiten() {
+        const d = state.data;
+        if (!current(session) || !Array.isArray(d?.team) || d.schreibbar === false) return;
+        oeffne('Teamliste bearbeiten', `<div class="wqm-sheet-body">
+            <p class="wqm-muted">Namen und Beginn gelten nur für dieses Wachbuch. Einsatzplanung und Zeiterfassung bleiben unverändert.</p>
+            <div id="wqmTeamRows">${(d.team.length ? d.team : [{}]).map(teamZeile).join('')}</div>
+            <button type="button" onclick="WQm.teamHinzufuegen()">Person hinzufügen</button>
+            <p id="wqmTeamError" role="alert"></p>
+            <button type="button" data-wqm-submit id="wqmTeamSave" onclick="WQm.teamSpeichern()">Teamliste speichern</button>
+        </div>`);
+    }
+
+    async function teamSpeichern() {
+        const ctx = session;
+        if (!current(ctx) || !Array.isArray(state.data?.team) || state.data.schreibbar === false) return;
+        const rows = document.getElementById('wqmTeamRows');
+        const btn = document.getElementById('wqmTeamSave');
+        const error = document.getElementById('wqmTeamError');
+        if (!rows || !btn || btn.disabled || !error) return;
+        const team = [...rows.querySelectorAll('.wqm-team-row')].map(row => ({
+            name: row.querySelector('[data-team-name]').value.trim(),
+            beginn: row.querySelector('[data-team-start]').value || null,
+        }));
+        if (!team.length || team.some(m => !m.name)) {
+            error.textContent = 'Bitte für jede Person einen Namen eingeben.';
+            return;
+        }
+        btn.disabled = true;
+        const r = await req('PUT', '/wachbuch/team', { einsatz_id: state.data.schicht.einsatz_id, team }, false, ctx);
+        if (!current(ctx)) return;
+        btn.disabled = false;
+        if (!r.ok) {
+            error.textContent = r.data.error || Object.values(r.data.errors || {}).flat()[0] || 'Teamliste konnte nicht gespeichert werden. Bitte bei bestehender Verbindung erneut versuchen.';
+            return;
+        }
+        zu(true);
+        toast('Teamliste gespeichert');
+        await mount(state.root, cfg);
+    }
+
     let sheetState = null;
     function oeffne(titel, inhalt) {
         if (document.getElementById('wqmSheet') && !zu()) return false;
@@ -591,6 +642,20 @@
 
     window.WQm = {
         mount, flush, reset, neu, speichern, oeffne, zu, umgesetzt, pdf, bestaetigen, ladeDa, _verkleinern: verkleinern,
+        teamBearbeiten, teamSpeichern,
+        teamHinzufuegen() {
+            const rows = document.getElementById('wqmTeamRows');
+            if (!sheetState || !rows || rows.children.length >= 100) return;
+            rows.insertAdjacentHTML('beforeend', teamZeile());
+            rows.lastElementChild.querySelector('input').focus();
+            sheetState.dirty = true;
+        },
+        teamEntfernen(button) {
+            if (!sheetState) return;
+            button.closest('.wqm-team-row')?.remove();
+            document.getElementById('wqmTeamSave')?.focus();
+            sheetState.dirty = true;
+        },
         hinweis(value) {
             if (!current(session) || !session.owner) return null;
             const key = 'cx_qm_uebergabe:' + session.owner;

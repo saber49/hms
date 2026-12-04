@@ -268,8 +268,11 @@ async function qmTagLaden(datum, still = false) {
         ${mitBericht ? `<div id="qmBericht_${datum}" class="crm-card qm-bericht" data-obj="${qmE(objId)}">${qmLoading()}</div>` : ''}
         <div class="qm-blaetter">${blaetter.map(b => `
             <div class="qm-blatt">
-                <div><strong>${qmE(b.name)}</strong>${b.plan_von ? ` <span class="crm-muted">Plan ${qmE(b.plan_von)}–${qmE(b.plan_bis)}</span>` : ''}</div>
-                <div class="crm-sub">${b.geoeffnet_am ? 'ab ' + qmE(qmTime(b.geoeffnet_am)) : ''}${b.geschlossen_am ? ' · bis ' + qmE(qmTime(b.geschlossen_am)) : (b.dienst_nr ? ' · läuft' : '')}</div>
+                <div><strong>${b.teamblatt ? 'Team-Wachbuch' : qmE(b.name)}</strong>${b.plan_von ? ` <span class="crm-muted">Plan ${qmE(b.plan_von)}–${qmE(b.plan_bis)}</span>` : ''}</div>
+                ${b.teamblatt ? `<div class="crm-sub">Schreiber: ${qmE(b.name)}</div>${b.team?.length
+                    ? `<ul class="qm-team-liste">${b.team.map(m => `<li>${qmE(m.name)} <span class="crm-muted">${m.beginn ? '· Beginn ' + qmE(m.beginn) : '· kein Beginn dokumentiert'}</span></li>`).join('')}</ul>`
+                    : '<div class="crm-sub">Noch keine Teamliste dokumentiert.</div>'}`
+                    : `<div class="crm-sub">${b.geoeffnet_am ? 'ab ' + qmE(qmTime(b.geoeffnet_am)) : ''}${b.geschlossen_am ? ' · bis ' + qmE(qmTime(b.geschlossen_am)) : (b.dienst_nr ? ' · läuft' : '')}</div>`}
                 <div>${b.kette_ok ? qmBadge('Prüfkette ok', 'ok') : qmBadge('Prüfkette verletzt!', 'err')}
                     ${b.gegenzeichnung_aufgehoben_am ? qmBadge('Gegenzeichnung aufgehoben (neuer Eintrag ' + qmDT(b.gegenzeichnung_aufgehoben_am) + ')', 'warn') : ''}
                     ${b.gegengezeichnet_am ? qmBadge('gegengezeichnet ' + (b.gegengezeichnet_von || ''), 'info')
@@ -323,6 +326,7 @@ function qmDetailsText(e) {
             d.freigabe_durch && 'Freigabe: ' + d.freigabe_durch, ja(d.ausweis_geprueft) && 'Ausweis geprüft: ' + ja(d.ausweis_geprueft)],
         vorkommnis: [d.massnahmen && 'Maßnahmen: ' + d.massnahmen, (d.benachrichtigt || []).length && 'Benachrichtigt: ' + d.benachrichtigt.map(b => b.stelle + (b.zeit ? ' ' + b.zeit : '')).join(', ')],
         uebergabe: [d.von && 'von ' + d.von],
+        teamliste: (d.team || []).map(m => `${m.name}${m.beginn ? ' · ' + m.beginn : ''}`),
     };
     parts.alarm = parts.vorkommnis;
     return (parts[e.art] || []).filter(Boolean).join(' · ');

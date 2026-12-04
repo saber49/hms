@@ -50,7 +50,11 @@ class WaLegacyController extends Controller
         }
         if (!Qm::ready()) return response()->json(['error' => 'Wachbuch nicht verfügbar'], 409);
         // Same switch as the current app: company setting + Objekt setting.
-        $objId = (string) Qm::t('einsaetze')->where('einsatz_id', $eid)->value('obj_id');
+        $einsatz = Qm::t('einsaetze')->where('einsatz_id', $eid)->first();
+        if (!empty($einsatz->wachbuch_schreiber)) {
+            return response()->json(['error' => 'Bitte das Team-Wachbuch im aktuellen Dienst-Tab oder im Browser öffnen.', 'locked' => true], 409);
+        }
+        $objId = (string) ($einsatz->obj_id ?? '');
         if ($objId === '' || !WachbuchService::aktiv($objId)) return response()->json(['error' => 'Für dieses Objekt ist das Wachbuch nicht aktiv.', 'locked' => true], 409);
         $blatt = WachbuchService::blattFuerSchicht($eid, $dn);
         if (!$blatt) return response()->json(['error' => 'Einsatz nicht gefunden'], 404);
