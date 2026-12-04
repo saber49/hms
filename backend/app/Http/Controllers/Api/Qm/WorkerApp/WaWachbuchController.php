@@ -31,10 +31,6 @@ class WaWachbuchController extends Controller
         if (!$schicht) {
             return response()->json($scope + ['aktiv' => false, 'label' => $label, 'arten' => WachbuchService::ARTEN, 'freigabe_durch' => WachbuchService::FREIGABE_DURCH]);
         }
-        if ($schicht->wachbuch_schreiber && $schicht->wachbuch_schreiber !== $dn) {
-            return response()->json($scope + ['aktiv' => false, 'label' => $label,
-                'hinweis' => 'Das Team-Wachbuch führt ' . Qm::workerName($schicht->wachbuch_schreiber) . '.']);
-        }
         $blatt = WachbuchService::blattFuerSchicht($schicht->einsatz_id, $dn);
         if (!$blatt) return response()->json($scope + ['aktiv' => false, 'label' => $label]);
         $cfg = Qm::objektEinstellung($schicht->obj_id);
@@ -70,7 +66,6 @@ class WaWachbuchController extends Controller
                 'status' => $schicht->status,
             ],
             'blatt_id' => (int) $blatt->id,
-            'team' => $schicht->wachbuch_schreiber ? WachbuchService::teamListe($blatt) : null,
             'fotopflicht' => (bool) $cfg->fotopflicht, 'gps_grenze_m' => (int) ($cfg->gps_grenze_m ?? 150),
             'notfallkontakte' => trim((string) ($cfg->notfallkontakte ?? '')) ?: null,
             'bericht_pflicht' => (bool) $cfg->bericht_pflicht,
@@ -83,33 +78,6 @@ class WaWachbuchController extends Controller
             'hinweise' => $hinweise,
             'arten' => WachbuchService::ARTEN, 'freigabe_durch' => WachbuchService::FREIGABE_DURCH,
         ]);
-    }
-
-    /** Save an attributed team snapshot without changing assignments or clock records. */
-    public function teamSpeichern(Request $request)
-    {
-        $dn = (string) $request->attributes->get('worker_dienst_nr');
-        [$d, $errors] = Qm::pruefe($request->all(), [
-            'einsatz_id' => 'required|string|max:30', 'team' => 'required|array|min:1|max:100',
-            'team.*.name' => 'required|string|max:200',
-            'team.*.beginn' => 'nullable|date_format:H:i',
-        ]);
-        if ($errors) return Qm::fehler($errors);
-        $schicht = Qm::ready() ? $this->laufendeSchicht($dn) : null;
-        if (!$schicht || $schicht->einsatz_id !== $d['einsatz_id'] || $schicht->wachbuch_schreiber !== $dn) {
-            return response()->json(['error' => 'Nur die eingeteilte Person kann die Teamliste im laufenden Dienst bearbeiten.'], 403);
-        }
-        $blatt = WachbuchService::blattFuerSchicht($schicht->einsatz_id, $dn);
-        if (!$blatt) return response()->json(['error' => 'Wachbuchblatt nicht gefunden.'], 404);
-        $team = array_values(array_map(fn ($m) => ['name' => trim($m['name']), 'beginn' => $m['beginn'] ?? null], $d['team']));
-        if (in_array('', array_column($team, 'name'), true)) return Qm::fehler(['team' => ['Bitte für jede Person einen Namen eingeben.']]);
-        try {
-            WachbuchService::append($blatt, ['art' => 'teamliste', 'text' => 'Teamliste dokumentiert', 'details' => ['team' => $team]],
-                ['quelle' => 'app', 'dienst_nr' => $dn, 'erfasst_von' => Qm::workerName($dn)]);
-        } catch (\DomainException $e) {
-            return response()->json(['error' => $e->getMessage()], 409);
-        }
-        return response()->json(['team' => $team]);
     }
 
     /** POST /api/worker-app/qm/wachbuch/eintraege {art, text, details, client_uuid, erfasst_am, einsatz_id?} */
@@ -224,7 +192,7 @@ class WaWachbuchController extends Controller
     {
         $dn = (string) $request->attributes->get('worker_dienst_nr');
         $schicht = $this->laufendeSchicht($dn);
-        if (!$schicht || ($schicht->wachbuch_schreiber && $schicht->wachbuch_schreiber !== $dn)) return response()->json(['error' => 'Hinweis nicht gefunden'], 404);
+        if (!$schicht) return response()->json(['error' => 'Hinweis nicht gefunden'], 404);
         try {
             return DB::connection('tenant')->transaction(function () use ($id, $dn, $schicht) {
                 $h = Qm::t('qm_wb_eintraege')->where('id', $id)->where('obj_id', $schicht->obj_id)
@@ -252,11 +220,7 @@ class WaWachbuchController extends Controller
         $q = Qm::t('zeiterfassung as z')->join('einsaetze as e', 'e.einsatz_id', '=', 'z.einsatz_id')
             ->join('objekte as o', 'o.obj_id', '=', 'e.obj_id')
             ->where('z.dienst_nr', $dn)->whereIn('z.status', ['aktiv', 'pause'])->orderByDesc('z.clock_in');
-        $s = $q->first(['e.*', 'z.status as zeit_status', 'o.objektname']);
-        if ($s) {
-            $s->status = $s->zeit_status;
-            $s->wachbuch_schreiber = $s->wachbuch_schreiber ?? null;
-        }
+        $s = $q->first(['z.einsatz_id', 'z.status', 'e.obj_id', 'e.ist_start', 'e.ist_ende', 'o.objektname']);
         return $s && WachbuchService::aktiv((string) $s->obj_id) ? $s : null;
     }
 

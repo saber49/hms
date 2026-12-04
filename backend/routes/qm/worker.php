@@ -18,7 +18,6 @@ Route::prefix('qm')->group(function () {
     Route::get('/live/config', [\App\Http\Controllers\Api\Qm\Live\LiveController::class, 'config']);
     Route::post('/live/auth', [\App\Http\Controllers\Api\Qm\Live\LiveController::class, 'auth'])->middleware('throttle:qm-worker');
     Route::get('/wachbuch', [WaWachbuchController::class, 'show']);
-    Route::put('/wachbuch/team', [WaWachbuchController::class, 'teamSpeichern'])->middleware('throttle:qm-worker');
     Route::post('/wachbuch/eintraege', [WaWachbuchController::class, 'store'])->middleware('throttle:qm-worker');
     Route::post('/wachbuch/eintraege/{id}/fotos', [WaWachbuchController::class, 'foto'])->whereNumber('id')->middleware('throttle:qm-worker');
     Route::get('/wachbuch/fotos/{id}', [WaWachbuchController::class, 'fotoAnzeigen'])->whereNumber('id');

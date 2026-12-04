@@ -95,7 +95,6 @@ class WachbuchWorkerFlowTest extends TestCase
             '2026_11_09_100200_qm_03_dienstanweisungen.php', '2026_11_09_100300_qm_04_terminal_pin.php',
             '2026_11_23_100000_qm_08_tagesberichte.php', '2026_12_01_010000_qm_objektbuch_terminal.php',
             '2026_12_02_010000_qm_terminal_leitungen.php',
-            '2026_12_04_010000_add_wachbuch_schreiber_to_einsaetze.php',
         ] as $file) (require database_path('migrations/tenant/' . $file))->up();
         Qm::t('kunden')->insert(['kunde_id' => 'K1', 'kundenname' => 'Kunde']);
         foreach (['OA', 'OB'] as $obj) {
@@ -260,48 +259,5 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertSame(['Besucherabmeldung fehlt.'], $view['pruefung']);
         $this->assertStringNotContainsString('Schlüssel', $view['zusammenfassung']);
         $this->assertArrayHasKey('schluessel', $archive);
-    }
-
-    public function test_only_the_assigned_writer_documents_the_editable_team_on_one_sheet(): void
-    {
-        $day = Qm::wachbuchTag();
-        $shift = 'OA-TEAM';
-        Qm::t('einsaetze')->insert(['einsatz_id' => $shift, 'obj_id' => 'OA', 'datum' => $day, 'wachbuch_schreiber' => 'W2']);
-        foreach (['W1', 'W2'] as $id) {
-            Qm::t('einsatz_mitarbeiter')->insert(['einsatz_id' => $shift, 'dienst_nr' => $id]);
-            Qm::t('zeiterfassung')->insert(['einsatz_id' => $shift, 'dienst_nr' => $id, 'status' => 'aktiv', 'clock_in' => now()]);
-            WachbuchService::nachCheckIn($shift, $id, now(), now());
-        }
-        $worker = new WaWachbuchController();
-        $data = $worker->show($this->workerRequest([], 'GET'))->getData(true);
-        $this->assertSame(['Leitung W1', 'Leitung W2'], array_column($data['team'], 'name'));
-        $this->assertSame([], $data['eintraege']);
-        $this->assertSame(1, Qm::t('qm_wb_blaetter')->where('einsatz_id', $shift)->count());
-
-        $payload = ['einsatz_id' => $shift, 'team' => [['name' => 'Vertretung', 'beginn' => '10:17']]];
-        $other = $this->workerRequest($payload, 'PUT');
-        $other->attributes->set('worker_dienst_nr', 'W1');
-        $this->assertSame(403, $worker->teamSpeichern($other)->getStatusCode());
-        $note = $this->workerRequest(['einsatz_id' => $shift, 'art' => 'notiz', 'text' => 'Eintrag']);
-        $note->attributes->set('worker_dienst_nr', 'W1');
-        $this->assertSame(409, $worker->store($note)->getStatusCode());
-
-        $assignments = Qm::t('einsatz_mitarbeiter')->orderBy('dienst_nr')->get()->toArray();
-        $clockRecords = Qm::t('zeiterfassung')->orderBy('dienst_nr')->get()->toArray();
-        $this->assertSame(200, $worker->teamSpeichern($this->workerRequest($payload, 'PUT'))->getStatusCode());
-        $payload['team'][0]['name'] = 'Vertretung (korrigiert)';
-        $this->assertSame(200, $worker->teamSpeichern($this->workerRequest($payload, 'PUT'))->getStatusCode());
-        $this->assertSame($payload['team'], $worker->show($this->workerRequest([], 'GET'))->getData(true)['team']);
-        $this->assertEquals($assignments, Qm::t('einsatz_mitarbeiter')->orderBy('dienst_nr')->get()->toArray());
-        $this->assertEquals($clockRecords, Qm::t('zeiterfassung')->orderBy('dienst_nr')->get()->toArray());
-
-        $office = new CentralUser(['tenant_id' => 1, 'name' => 'Office', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
-        $office->id = 1;
-        $request = $this->workerRequest([], 'GET');
-        $request->setUserResolver(fn () => $office);
-        $log = (new WachbuchblattController())->tag($request, 'OA', $day)->getData(true);
-        $this->assertSame($payload['team'], $log['blaetter'][0]['team']);
-        $this->assertSame(['teamliste', 'teamliste'], array_column($log['eintraege'], 'art'));
-        $this->assertNull(WachbuchService::pruefeKette($data['blatt_id']));
     }
 }

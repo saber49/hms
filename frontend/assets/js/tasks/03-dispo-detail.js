@@ -280,11 +280,6 @@ async function openPlannerTaskDetail(einsatzId) {
                         <button type="button" class="planner-bulk-task-btn" onclick="plannerApplyTaskToAll()"><span class="material-symbols-outlined">arrow_downward</span> Für alle</button>
                     </div>
                     <div class="planner-team-list planner-team-list-assigned" id="plannerAssignedList">${assignedWorkers.map(worker => plannerWorkerOption(worker, true)).join('') || '<div class="planner-empty-list">Noch kein Team ausgewählt</div>'}</div>
-                    <label for="plannerWachbuchSchreiber">Wer führt das Team-Wachbuch?</label>
-                    <select id="plannerWachbuchSchreiber" class="form-control" data-original="${escapeHtml(task.wachbuch_schreiber || '')}">
-                        <option value="">Nicht zugewiesen (Einzelblätter)</option>
-                        ${assignedWorkers.map(w => `<option value="${escapeHtml(w.dienst_nr)}" ${String(w.dienst_nr) === String(task.wachbuch_schreiber) ? 'selected' : ''}>${escapeHtml(plannerWorkerName(w))}</option>`).join('')}
-                    </select>
                 </div>
                 <div class="planner-team-column">
                     <div class="planner-team-header">Mitarbeiter <span id="plannerWorkerCount">${availableWorkers.length}</span></div>
@@ -799,13 +794,6 @@ function plannerRefreshAssignmentLists() {
 
     const assignedItems = [...assignedList.querySelectorAll('.planner-worker-item')];
     const workerItems = [...workerList.querySelectorAll('.planner-worker-item')];
-    const writer = document.getElementById('plannerWachbuchSchreiber');
-    if (writer) {
-        const selected = writer.value;
-        writer.length = 1;
-        assignedItems.forEach(item => writer.add(new Option(item.querySelector('.planner-worker-name')?.textContent.trim() || item.dataset.workerId, item.dataset.workerId)));
-        writer.value = [...writer.options].some(o => o.value === selected) ? selected : '';
-    }
 
     const assignedCount = document.getElementById('plannerAssignedCount');
     if (assignedCount) assignedCount.textContent = assignedItems.length;
@@ -1042,7 +1030,6 @@ async function plannerConfirmSingleShift(einsatzId, confirmShort = false) {
         worker_ids: workerIds,
         worker_hours: collectWorkerHours(),
         worker_tasks: collectWorkerTasks(),
-        wachbuch_schreiber: document.getElementById('plannerWachbuchSchreiber')?.value || null,
         nu_id: nuId,
         confirm: true,
         confirm_short: confirmShort
@@ -1166,8 +1153,7 @@ async function plannerMarkSingleShiftPlanned(einsatzId, button) {
             .every(t => t.value === t.defaultValue);
         const bulkEl = document.getElementById('plannerBulkTask');
         const bulkUnchanged = !bulkEl || bulkEl.value === bulkEl.defaultValue;
-        const writer = document.getElementById('plannerWachbuchSchreiber');
-        if (sameTeam && nuUnchanged && tasksUnchanged && bulkUnchanged && (!writer || writer.value === writer.dataset.original)) {
+        if (sameTeam && nuUnchanged && tasksUnchanged && bulkUnchanged) {
             showToast('Bereits geplant — nichts geändert');
             return;
         }
@@ -1179,7 +1165,6 @@ async function plannerMarkSingleShiftPlanned(einsatzId, button) {
         einsatz_id: einsatzId,
         worker_ids: workerIds,
         worker_tasks: collectWorkerTasks(),
-        wachbuch_schreiber: document.getElementById('plannerWachbuchSchreiber')?.value || null,
         nu_id: nuId
     });
     if (!saveResult || !saveResult.success) {
@@ -1249,7 +1234,6 @@ async function savePlannerAssignment(einsatzId) {
         worker_ids: workerIds,
         worker_hours: collectWorkerHours(),
         worker_tasks: collectWorkerTasks(),
-        wachbuch_schreiber: document.getElementById('plannerWachbuchSchreiber')?.value || null,
         nu_id: nuId
     });
     if (result.success) {

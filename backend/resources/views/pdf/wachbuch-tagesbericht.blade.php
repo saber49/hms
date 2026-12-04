@@ -220,11 +220,6 @@
     @forelse($daten['eintraege'] as $e)
         <tr><td>{{ $e['nr'] }}</td><td>{{ $zeit($e['zeit']) }}</td><td>{{ $e['art_label'] }}</td>
             <td>{{ $e['text'] }} @if($e['ort']) · {{ $e['ort'] }} @endif
-                @if(!$kunde && $e['art'] === 'teamliste')
-                    @foreach($e['details']['team'] ?? [] as $mitglied)
-                        <div>{{ $mitglied['name'] }}@if(!empty($mitglied['beginn'])) · {{ $mitglied['beginn'] }}@endif</div>
-                    @endforeach
-                @endif
                 @if(!empty($fotos[$e['id']]))
                     <div class="photos">@foreach($fotos[$e['id']] as $foto)<img src="{{ $foto }}" alt="">@endforeach</div>
                 @endif</td>

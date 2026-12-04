@@ -191,7 +191,6 @@ class WachbuchPdf
                 $has('freigabe_durch') ? 'Freigabe: ' . ($freigabe[$d['freigabe_durch']] ?? $d['freigabe_durch']) : null,
                 isset($d['ausweis_geprueft']) ? 'Ausweis geprüft: ' . $ja($d['ausweis_geprueft']) : null,
             ],
-            'teamliste' => array_map(fn ($m) => $m['name'] . (!empty($m['beginn']) ? ' · ' . $m['beginn'] : ''), $d['team'] ?? []),
             default => [],
         };
         return implode(' · ', array_filter($parts));

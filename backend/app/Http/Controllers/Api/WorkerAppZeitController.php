@@ -334,8 +334,6 @@ class WorkerAppZeitController extends Controller
         // (uq_zeit_einsatz_dienst) is the last line of defence.
         try {
             $conflict = DB::connection('tenant')->transaction(function () use ($einsatzId, $dienstNr, $insert, $countedIn) {
-                // Serialize the first check-in with the planner's writer assignment.
-                DB::connection('tenant')->table('einsaetze')->where('einsatz_id', $einsatzId)->lockForUpdate()->first(['einsatz_id']);
                 DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $dienstNr)->lockForUpdate()->first();
                 if ($conflict = $this->clockInConflict($einsatzId, $dienstNr)) return $conflict;
 
