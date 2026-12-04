@@ -291,12 +291,12 @@ class WorkerAppZeitController extends Controller
         if ($conflict) return $conflict;
 
         // QM: the current Dienstanweisung of this Objekt must be confirmed first.
-        // Only clients that can show it (qm_client=1: current worker app,
-        // Objekt-Terminal) are blocked — older installed native/desktop apps
+        // Only clients that can show it in the Dienst tab (qm_client=1) are
+        // blocked — older installed native/desktop apps
         // would otherwise be stuck without a way to read it; for them the
         // missing confirmation is logged instead.
         $daSperre = $check->obj_id ? \App\Services\Qm\DienstanweisungService::sperre($dienstNr, (string) $check->obj_id) : null;
-        if ($daSperre && ($request->boolean('qm_client') || $request->attributes->get('qm_terminal_obj'))) {
+        if ($daSperre && $request->boolean('qm_client')) {
             return response()->json([
                 'error' => 'Check-in noch nicht möglich: Bitte zuerst die Dienstanweisung lesen und bestätigen.',
                 'da_sperre' => ['id' => (int) $daSperre->id, 'obj_id' => $daSperre->obj_id, 'version' => (int) $daSperre->version],
@@ -309,12 +309,8 @@ class WorkerAppZeitController extends Controller
 
         // Strict, always-on location verification: a worker can only clock in
         // when their GPS position is confirmed within the object's radius.
-        // On the Objekt-Terminal of this very Objekt the device is on site.
-        $amTerminal = $request->attributes->get('qm_terminal_obj') && $request->attributes->get('qm_terminal_obj') === (string) $check->obj_id;
-        if (!$amTerminal) {
-            $geoError = $this->verifyGeoAgainstEinsatz($einsatzId, $geo, $request->input('geo_accuracy'));
-            if ($geoError) return $geoError;
-        }
+        $geoError = $this->verifyGeoAgainstEinsatz($einsatzId, $geo, $request->input('geo_accuracy'));
+        if ($geoError) return $geoError;
 
         // Early start counts from the planned start: a worker tapping "Start"
         // at 06:45 for a 07:00 shift is recorded (and paid) from 07:00. A late
@@ -364,7 +360,7 @@ class WorkerAppZeitController extends Controller
         }
         if ($conflict) return $conflict;
 
-        \App\Services\Qm\WachbuchService::nachCheckIn($einsatzId, $dienstNr, $countedIn, $now, $amTerminal ? 'terminal' : 'app');
+        \App\Services\Qm\WachbuchService::nachCheckIn($einsatzId, $dienstNr, $countedIn, $now);
 
         \App\Helpers\Realtime::changed('workers');
         \App\Helpers\Realtime::changed('dispo');
@@ -453,12 +449,8 @@ class WorkerAppZeitController extends Controller
 
         // Same strict location verification as clock-in: the worker must be
         // on site (within the object's radius) to end the shift.
-        $terminalObj = $request->attributes->get('qm_terminal_obj');
-        $amTerminal = $terminalObj && $terminalObj === (string) DB::connection('tenant')->table('einsaetze')->where('einsatz_id', $record->einsatz_id)->value('obj_id');
-        if (!$amTerminal) {
-            $geoError = $this->verifyGeoAgainstEinsatz($record->einsatz_id, $geo, $request->input('geo_accuracy'));
-            if ($geoError) return $geoError;
-        }
+        $geoError = $this->verifyGeoAgainstEinsatz($record->einsatz_id, $geo, $request->input('geo_accuracy'));
+        if ($geoError) return $geoError;
 
         // Counted end: the tap rounded to the nearest quarter hour, capped
         // at the planned (or extended) end — never beyond it, never before
@@ -493,7 +485,7 @@ class WorkerAppZeitController extends Controller
 
         $workedHours = self::writeWorkerActuals($record->einsatz_id, $dienstNr, $clockIn, $countedOut, $pauseTotal);
 
-        \App\Services\Qm\WachbuchService::nachCheckOut($record->einsatz_id, $dienstNr, $now, $request->input('uebergabe'), $amTerminal ? 'terminal' : 'app');
+        \App\Services\Qm\WachbuchService::nachCheckOut($record->einsatz_id, $dienstNr, $now, $request->input('uebergabe'));
 
         \App\Helpers\Realtime::changed('workers');
         \App\Helpers\Realtime::changed('dispo');

@@ -68,7 +68,6 @@ class Kernel extends HttpKernel
         'worker.auth' => \App\Http\Middleware\ResolveWorkerToken::class,
         'nu.auth' => \App\Http\Middleware\ResolveNuPortalToken::class,
         'kunden.auth' => \App\Http\Middleware\ResolveKundenPortalToken::class,
-        'qm.terminal' => \App\Http\Middleware\QmTerminalAuth::class,
         'super_admin' => \App\Http\Middleware\EnsureSuperAdmin::class,
         'tenant.owner' => \App\Http\Middleware\EnsureTenantOwner::class,
         'subscription.active' => \App\Http\Middleware\EnsureActiveSubscription::class,

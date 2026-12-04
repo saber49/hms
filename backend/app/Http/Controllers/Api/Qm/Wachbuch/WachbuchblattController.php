@@ -191,7 +191,7 @@ class WachbuchblattController extends Controller
             $ref = Qm::t('qm_wb_eintraege')->find((int) $d['ref_id']);
             if (!$ref || $ref->obj_id !== $objId || $ref->art === 'berichtigung') return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
             $blatt = Qm::t('qm_wb_blaetter')->find($ref->blatt_id);
-            if ($blatt && $blatt->gegengezeichnet_am) {
+            if ($blatt && ($blatt->gegengezeichnet_am || !empty($blatt->objektbuch_tag))) {
                 $datum = substr((string) $blatt->datum, 0, 10);
                 $blatt = WachbuchService::bueroBlatt($objId, $datum);
             }

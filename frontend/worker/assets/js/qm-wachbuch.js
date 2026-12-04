@@ -1,7 +1,6 @@
 /* ============================================
    Clood-X — Wachbuch + Dienstanweisungen (QM module), shared UI
-   ONE source for the worker app (base …/worker-app/qm) and the
-   Objekt-Terminal (base …/qm-terminal) — both APIs share these sub-paths:
+   One worker account flow in the app and browser (base …/worker-app/qm):
      GET  /wachbuch · POST /wachbuch/eintraege · POST /wachbuch/eintraege/{id}/fotos
      GET  /wachbuch/fotos/{id} · POST /wachbuch/hinweise/{id}/umgesetzt
      GET  /dienstanweisungen · GET /dienstanweisungen/{id}/link · POST …/bestaetigen
@@ -28,9 +27,9 @@
     function contextKey(options) {
         const h = options?.headers(false) || {};
         const auth = h.Authorization || h.authorization;
-        const guard = h['X-QM-Wachperson'] || '';
-        if (!auth || /^Bearer (null|undefined)?$/.test(auth) || (options.base.includes('qm-terminal') && !guard)) return null;
-        return JSON.stringify([options.base, auth, guard]);
+        if (!auth || /^Bearer (null|undefined)?$/.test(auth)) return null;
+        // Keep the existing worker cache key; the empty slot was reserved for terminal guards.
+        return JSON.stringify([options.base, auth, '']);
     }
     const current = ctx => !!ctx && session === ctx && contextKey(ctx.options) === ctx.key;
     const stale = () => ({ ok: false, status: -1, stale: true, data: {} });
@@ -61,7 +60,7 @@
             if (!current(ctx)) return stale();
             const data = await res.json().catch(() => ({}));
             if (!current(ctx)) return stale();
-            if (res.status === 401 || data.code === 'qm_context_changed' || data.wachperson_noetig) {
+            if (res.status === 401) {
                 const onAuthLost = ctx.options.onAuthLost;
                 reset();
                 onAuthLost && onAuthLost();
@@ -301,7 +300,7 @@
         root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>';
         flush();
         if (state.view === 'dienstanweisungen') return renderDa();
-        const r = await req('GET', '/wachbuch' + (state.tag ? '?datum=' + encodeURIComponent(state.tag) : ''));
+        const r = await req('GET', '/wachbuch');
         if (!current(ctx) || turn !== mountTurn || r.stale) return;
         if (r.status === 0 && state.data) return render(true);
         state.data = r.ok ? r.data : null;
@@ -337,10 +336,8 @@
         const struck = new Set(d.eintraege.filter(e => e.berichtigt_durch).map(e => e.id));
         state.root.innerHTML = tabs() + `
             <div class="wqm-head">
-                <div><strong>${esc(s.objektname)}</strong><div class="wqm-muted">${d.objektbuch ? 'Gemeinsames Objektwachbuch · ' + esc(d.objektbuch_datum) + (schreibbar ? '' : ' · Nur lesen') : 'Plan ' + esc(s.plan_von) + '–' + esc(s.plan_bis) + ' · ' + (s.status === 'pause' ? 'Pause' : 'im Dienst')}</div></div>
-                ${d.objektbuch ? `<label class="wqm-label">Buchtag<input type="date" class="wqm-input" value="${esc(d.objektbuch_datum)}" max="${esc(d.objektbuch_heute)}" onchange="WQm.tag(this.value)"></label>` : ''}
+                <div><strong>${esc(s.objektname)}</strong><div class="wqm-muted">Plan ${esc(s.plan_von)}–${esc(s.plan_bis)} · ${s.status === 'pause' ? 'Pause' : 'im Dienst'}</div></div>
                 ${pending || offline ? `<span class="wqm-pending"><i class="fas fa-cloud-arrow-up"></i> ${pending} wartet auf Netz</span>` : ''}
-                ${cfg.wachbuchPdf ? `<button type="button" class="wqm-export" id="wqmExport" ${pending || offline ? 'disabled' : ''}><i class="fas fa-file-pdf"></i> ${pending ? 'PDF nach Synchronisierung' : (offline ? 'PDF nur online verfügbar' : d.objektbuch ? 'Tagesbuch als PDF' : 'Schicht als PDF')}</button>` : ''}
             </div>
             ${d.notfallkontakte ? `<details class="wqm-notfall"><summary><i class="fas fa-phone"></i> Notfallkontakte</summary><div>${esc(d.notfallkontakte).replace(/\n/g, '<br>')}</div></details>` : ''}
             ${offeneHinweise.map(h => `<div class="wqm-hinweis"><i class="fas fa-bullhorn"></i><div><strong>Hinweis vom Kunden · ${zeit(h.zeit)}</strong><div>${esc(h.text)}</div></div>
@@ -350,7 +347,7 @@
                     ${schreibbar ? `<button onclick="WQm.neu('besucher',null,${v.id})">Abmelden</button>` : ''}</div>`).join('')}</div></div>` : ''}
             ${d.uebergabe_checkliste && (d.offene_uebergaben || []).length ? `<div class="wqm-hinweis"><i class="fas fa-right-left"></i>
                 <div><strong>Übergabe zur Übernahme</strong> · ${esc(d.offene_uebergaben.map(h => h.von).join(', '))}</div></div>` : ''}
-            ${schreibbar ? `<div class="wqm-grid">${ARTEN_BUTTONS.map(([a, l, i]) => `<button class="wqm-art wqm-art-${a}" onclick="WQm.neu('${a}')"><i class="fas ${i}"></i><span>${l}</span></button>`).join('')}</div>` : '<p class="wqm-muted">Historische Einträge und Signaturen bleiben unverändert. Neue Einträge bitte am aktuellen Buchtag erfassen.</p>'}
+            ${schreibbar ? `<div class="wqm-grid">${ARTEN_BUTTONS.map(([a, l, i]) => `<button class="wqm-art wqm-art-${a}" onclick="WQm.neu('${a}')"><i class="fas ${i}"></i><span>${l}</span></button>`).join('')}</div>` : '<p class="wqm-muted">Dieses Schichtblatt ist gegengezeichnet und schreibgeschützt.</p>'}
             ${cfg.uebergabe ? `<label class="wqm-label">Hinweis an die Folgeschicht (wird beim Check-out übergeben)</label>
                 <textarea class="wqm-input" rows="2" maxlength="2000" oninput="WQm.hinweis(this.value)">${esc(localStorage.getItem('cx_qm_uebergabe:' + ctx.owner) || '')}</textarea>` : ''}
             <div class="wqm-list">${d.eintraege.slice().reverse().map(e => `
@@ -360,13 +357,10 @@
                         <div class="wqm-e-head"><i class="fas ${ICON[e.art] || 'fa-pen'}"></i> <strong>${esc(e.art_label)}</strong>${e.ort ? ' · ' + esc(e.ort) : ''}
                             ${e.nachgereicht ? '<span class="wqm-chip">nachgereicht</span>' : ''}${e.ref_id ? '<span class="wqm-chip">Berichtigung</span>' : ''}</div>
                         ${e.text ? `<div class="wqm-e-text">${esc(e.text)}</div>` : ''}
-                        ${d.objektbuch && e.erfasst_von ? `<small class="wqm-muted">Erfasst von ${esc(e.erfasst_von)}</small>` : ''}
                         ${e.fotos.length ? `<div class="wqm-e-fotos">${e.fotos.map(f => `<img data-wqm-foto="${f.id}" alt="">`).join('')}</div>` : ''}
                     </div>
-                    ${schreibbar && !e.auto && e.art !== 'berichtigung' && !struck.has(e.id) && (e.dienst_nr || d.objektbuch) ? `<button class="wqm-e-fix" title="Berichtigen" onclick="WQm.neu('berichtigung', ${e.id})"><i class="fas fa-eraser"></i></button>` : ''}
+                    ${schreibbar && !e.auto && e.art !== 'berichtigung' && !struck.has(e.id) && e.dienst_nr ? `<button class="wqm-e-fix" title="Berichtigen" onclick="WQm.neu('berichtigung', ${e.id})"><i class="fas fa-eraser"></i></button>` : ''}
                 </div>`).join('')}</div>`;
-        const exportBtn = state.root.querySelector('#wqmExport');
-        if (exportBtn) exportBtn.addEventListener('click', () => cfg.wachbuchPdf(exportBtn, d.objektbuch_datum));
         state.root.querySelectorAll('img[data-wqm-foto]').forEach(async img => {
             try {
                 const res = await fetch(ctx.options.base + '/wachbuch/fotos/' + img.dataset.wqmFoto, { headers: ctx.headers, cache: 'no-store' });
@@ -471,7 +465,6 @@
             art: refId ? 'berichtigung' : (art === 'foto' ? 'foto' : art), text, ort: wert('wq_ort'), ref_id: refId,
             details: details[art] || {}, client_uuid: uuid(), erfasst_am: new Date().toISOString(),
             einsatz_id: state.data?.schicht?.einsatz_id,
-            objektbuch_datum: state.data?.objektbuch ? state.data.objektbuch_datum : undefined,
         };
         const btn = document.getElementById('wq_save'); btn.disabled = true;
         const meta = file ? await gps() : null;
@@ -611,19 +604,13 @@
             return localStorage.getItem(key) || null;
         },
         konfig,
-        tag(value) {
-            if (!current(session) || !state.data?.objektbuch || document.getElementById('wqmSheet')) return;
-            if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-            state.tag = value || null;
-            return mount(state.root, cfg);
-        },
         /** Live update (Reverb): re-fetch the open view without spinner; never while a form is open. */
         async refresh() {
             const ctx = session;
             if (!cfg || !state.root || !document.body.contains(state.root) || document.getElementById('wqmSheet')) return;
             if (state.view === 'dienstanweisungen') return renderDa();
             const turn = ++mountTurn;
-            const r = await req('GET', '/wachbuch' + (state.tag ? '?datum=' + encodeURIComponent(state.tag) : ''));
+            const r = await req('GET', '/wachbuch');
             if (current(ctx) && turn === mountTurn && r.ok && state.view === 'wachbuch') { state.data = r.data; return render(); }
         },
         zeige(v, fokusId) { state.view = v; return v === 'dienstanweisungen' ? (state.root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>', renderDa(fokusId)) : mount(state.root, cfg); },

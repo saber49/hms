@@ -871,8 +871,7 @@ Route::middleware(['kunden.auth', 'tenant.boundary', 'throttle:120,1'])->prefix(
     require __DIR__ . '/qm/portal.php';
 });
 
-// Objekt-Terminal of the QM module (own token auth) + signed PDF links.
-require __DIR__ . '/qm/terminal.php';
+// Signed worker PDF links.
 require __DIR__ . '/qm/public.php';
 
 /*

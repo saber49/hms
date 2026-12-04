@@ -36,9 +36,6 @@ class EinstellungenController extends Controller
         'rek_frist_kritisch'   => ['1', '2'],
         'mn_wirksam_tage'      => ['14', '30', '60', '90'],
         'mn_max_verlaengerung' => ['1', '2', '3'],
-        'terminal_sitzung_std' => ['8', '12', '24'],
-        'terminal_max_fehl'    => ['3', '5', '10'],
-        'pin_max_fehl'         => ['3', '5'],
     ];
 
     /** GET /api/qm/einstellungen */

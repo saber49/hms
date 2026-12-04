@@ -12,7 +12,7 @@ actual repository scripts take precedence.
 
 | Local repo | GitHub | Owns | Production target |
 | --- | --- | --- | --- |
-| `hms/` | `saber49/hms` | Laravel backend, office frontend, worker PWA, terminal, deploy scripts | `/var/www/hms-backend`, `/var/www/hms-frontend` |
+| `hms/` | `saber49/hms` | Laravel backend, office frontend, worker PWA, deploy scripts | `/var/www/hms-backend`, `/var/www/hms-frontend` |
 | `clood-x-1/` | `saber49/clood-x-1` | Canonical worker UI `www/`, Capacitor iOS/Android projects | Native app builds; NOT the live server by itself |
 | `clood-x-desktop/` | `saber49/clood-x-desktop` | Electron wrapper, synced `renderer/`, Windows/macOS release | `/var/www/hms-frontend/desktop/` binary downloads |
 
@@ -32,8 +32,8 @@ Do not call a source commit a deployed mobile/desktop release.
   bundle that directory during `npx cap sync`; the website cannot update
   the worker UI already bundled inside installed apps.
 - Worker PWA: `hms/frontend/worker/index.php` is PWA-only; assets and
-  `sw.js` are copies under `hms/frontend/worker/`. Terminal entry points
-  are `hms/frontend/wachbuch/index.php` and `index.html`.
+  `sw.js` are copies under `hms/frontend/worker/`. The former terminal
+  entry points under `hms/frontend/wachbuch/` redirect to the worker PWA.
 - Desktop: `clood-x-desktop/renderer/` must mirror `clood-x-1/www/`.
   Run `cd clood-x-desktop && npm run sync`, then
   `diff -rq renderer ../clood-x-1/www` from that repo. Codemagic builds
@@ -87,7 +87,7 @@ Do not call a source commit a deployed mobile/desktop release.
   service restart over `octane:reload`. Caddy config is outside the Git
   deploy; validate separately and do not alter it incidentally.
 - Cloudflare caches static URLs. For worker asset changes, use a NEW
-  query version in `worker/index.php`, terminal links, and the SW
+  query version in `worker/index.php` and the SW
   precache list; bump `CACHE_NAME` in both native and PWA SW and the
   PWA `register('sw.js?v=N')` to the same N. Never reuse a `?v=` value.
   Verify public asset bytes after deploy. Keep special PWA forms intact.

@@ -27,7 +27,7 @@ function qmObjekteZeichnen() {
     if (!box) return;
     if (!list.length) { box.innerHTML = qmEmpty('domain', qm.opt.ich.alle_objekte ? 'Keine Objekte gefunden.' : 'Ihnen sind noch keine Objekte zugeordnet. Die Zuordnung macht der QMB je Objekt.'); return; }
     qmPaint(box, `<div class="table-container"><table class="crm-table qm-table">
-        <thead><tr><th>Objekt</th><th>${qmE(qmLabel())}</th><th>Im Dienst</th><th>Dienstanweisung</th><th>Bestätigt</th><th>Terminal</th><th></th></tr></thead>
+        <thead><tr><th>Objekt</th><th>${qmE(qmLabel())}</th><th>Im Dienst</th><th>Dienstanweisung</th><th>Bestätigt</th><th></th></tr></thead>
         <tbody>${list.map(o => {
             const da = o.dienstanweisung;
             return `<tr>
@@ -38,7 +38,6 @@ function qmObjekteZeichnen() {
                     ${o.entwuerfe ? qmBadge(o.entwuerfe + ' Entwurf zur Freigabe', 'warn') : ''}</td>
                 <td>${da ? `${qmBadge('MA ' + da.ma_bestaetigt + ' von ' + da.ma_soll, da.ma_bestaetigt >= da.ma_soll ? 'ok' : 'warn')}
                     ${da.kunde ? qmBadge(da.kunde.aktion === 'bestaetigt' ? 'Kunde bestätigt' : 'Kunde: Änderung gewünscht', da.kunde.aktion === 'bestaetigt' ? 'ok' : 'err') : qmBadge('Kunde: offen')}` : ''}</td>
-                <td>${o.terminal ? (o.terminal.gesperrt ? qmBadge('gesperrt', 'err') : qmBadge(o.terminal.kennung, o.terminal.aktiv ? 'info' : '')) : '<span class="crm-muted">–</span>'}</td>
                 <td class="crm-actions">
                     <md-icon-button title="Details" onclick="qmObjDetail('${qmE(o.obj_id)}')"><md-icon>chevron_right</md-icon></md-icon-button>
                 </td></tr>`;
@@ -95,14 +94,14 @@ async function qmObjDetail(objId) {
                         <label class="crm-switch-row"><md-checkbox id="qo_uebergabe" ${cfg.uebergabe_checkliste ? 'checked' : ''} ${darfCfg ? '' : 'disabled'}></md-checkbox> Übernahme-Checkliste bei Schichtwechsel</label>
                         <md-outlined-text-field class="crm-fld" label="Besuchszeit endet (HH:MM, optional)" id="qo_besuch_ende" value="${qmE(cfg.besuchszeit_ende || '')}" ${darfCfg ? '' : 'disabled'}></md-outlined-text-field>
                         <div class="crm-sub">Aussagen zur lückenlosen Besetzung oder zum Schlüsselbestand nur nach Prüfung der tatsächlichen Daten.</div>
-                        <div class="crm-sub">App und Terminal verlangen das Foto bereits beim Speichern; im Büro bleibt ein fehlendes Pflichtfoto rot markiert.</div>
+                        <div class="crm-sub">Die Mitarbeiter-App verlangt das Foto bereits beim Speichern; im Büro bleibt ein fehlendes Pflichtfoto rot markiert.</div>
                         <md-outlined-text-field class="crm-fld" label="GPS-Grenze für Fotos (m)" type="number" min="20" max="2000" step="10" id="qo_gps" value="${qmE(cfg.gps_grenze_m || 150)}" ${darfCfg ? '' : 'disabled'}></md-outlined-text-field>
                         <div class="crm-sub">Fotos außerhalb dieser Entfernung zum Einsatz- bzw. Objektort werden als „nicht am Objekt“ markiert.</div>
                         <md-outlined-select class="crm-fld" label="Zuständiger Objektleiter" id="qo_ol" ${darfCfg ? '' : 'disabled'}>${qmUserOptions(cfg.objektleiter_id, '— keiner —')}</md-outlined-select>
                         <md-outlined-text-field class="crm-fld" label="Empfänger der Tagesberichte (E-Mail, mehrere mit Komma)" type="text" id="qo_mail" data-f="bericht_empfaenger" value="${qmE(cfg.bericht_empfaenger || '')}" ${darfCfg ? '' : 'disabled'}></md-outlined-text-field>
                         <div class="crm-sub">Jeden Morgen zum Beginn des Wachbuch-Tags (${qmE(qm.opt.einstellungen?.tag_beginn || '06:00')} Uhr) geht der Bericht des Vortags per E-Mail raus — nur wenn es Einträge gab, in der Kundenfassung.</div>
                         <md-outlined-text-field class="crm-fld" label="Notfallkontakte" type="textarea" id="qo_notfall" rows="3" ${darfCfg ? '' : 'disabled'} value="${qmE(cfg.notfallkontakte || '')}"></md-outlined-text-field>
-                        <div class="crm-sub">Wird der Wachperson im Dienst angezeigt (App und Terminal).</div>
+                        <div class="crm-sub">Wird der Wachperson in der App und im Browser im Dienst angezeigt.</div>
                         ${darfCfg ? `<div class="crm-form-actions"><md-filled-button onclick="qmObjCfgSpeichern('${qmE(objId)}')"><md-icon slot="icon">save</md-icon>Speichern</md-filled-button></div>` : '<div class="crm-muted">Nur der QMB ändert diese Einstellung.</div>'}
                     </div></div>
                 <div class="crm-card qm-mt"><div class="crm-card-title">${qmIcon('key')} Schlüsselregister</div>

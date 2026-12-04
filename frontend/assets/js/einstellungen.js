@@ -14,7 +14,7 @@ const EST_TABS = [
     { key: 'vertrieb', icon: 'person_search', label: 'Vertrieb', perm: 'stammdaten.interessenten.admin',
       text: 'Fristen, Listen, Zuweisungsregeln und Webformular des Lead-Moduls.' },
     { key: 'qualitaet', icon: 'verified', label: 'Qualität & Wachbuch', perm: 'qm.view',
-      text: 'Wachbuch, Reklamationen und Maßnahmen, Rechte, Objekt-Terminals, Mitarbeiter-PIN und Kundenzugänge.' },
+      text: 'Wachbuch, Reklamationen und Maßnahmen, Rechte und Kundenzugänge.' },
 ];
 let estTab = null;
 

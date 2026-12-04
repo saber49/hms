@@ -33,9 +33,6 @@ class Qm
         'rek_frist_kritisch'    => '1',
         'mn_wirksam_tage'       => '30',    // effectiveness check after N days
         'mn_max_verlaengerung'  => '2',
-        'terminal_sitzung_std'  => '12',
-        'terminal_max_fehl'     => '5',
-        'pin_max_fehl'          => '3',
         'tag_beginn'            => '06:00', // Wachbuch day 06:00–06:00
         'absender_email'        => '',
         'rechte'                => '',      // JSON override of QmRechte::STANDARD
@@ -48,15 +45,14 @@ class Qm
     }
 
     /** Stable offline namespace, issued only after authentication; never derived from client tenant IDs. */
-    public static function offlineOwner(string $dienstNr, ?string $terminalObj, ?int $terminalVersion = null): string
+    public static function offlineOwner(string $dienstNr): string
     {
         $tenant = TenantService::assertActive();
         if ($dienstNr === '') throw new \RuntimeException('Missing worker context');
         $key = config('app.key');
         if (!is_string($key) || $key === '') throw new \RuntimeException('Missing application key');
-        $scope = $terminalVersion === null
-            ? ['qm-offline-v1', (int) $tenant->id, $dienstNr, $terminalObj]
-            : ['qm-offline-terminal-v2', (int) $tenant->id, $dienstNr, $terminalObj, $terminalVersion];
+        // Preserve the worker namespace so existing offline entries can still sync.
+        $scope = ['qm-offline-v1', (int) $tenant->id, $dienstNr, null];
         return hash_hmac('sha256', json_encode($scope), $key);
     }
 
@@ -282,7 +278,7 @@ class Qm
         return response()->json(['errors' => $errors, 'error' => collect($errors)->flatten()->first()], $status);
     }
 
-    /** Office lists (private-tenant) + optional live signal for ONE Objekt (worker app, terminal, portal). */
+    /** Office lists (private-tenant) + optional live signal for one Objekt (worker app, portal). */
     public static function changed(string $hint = '', ?string $objId = null): void
     {
         self::forget();

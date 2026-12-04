@@ -1,5 +1,8 @@
 # Wachbuch / Terminal Isolation
 
+> Historical terminal verification. The terminal and Mitarbeiter-PIN are
+> retired; use [the worker-account cutover checks](WACHBUCH_WORKER_CUTOVER.md).
+
 ## Trust Boundaries
 
 - Terminal tokens resolve a tenant from the central token table, never from a

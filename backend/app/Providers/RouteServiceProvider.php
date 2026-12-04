@@ -45,15 +45,8 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(15)->by('crm-import:' . ($request->user()?->id ?: $request->ip()));
         });
 
-        // QM module: Objekt-Terminal login (public, per IP), PIN entry (per
-        // terminal session / worker token), Wachbuch writes incl. offline
-        // catch-up bursts. Named buckets — never a bare throttle:N.
-        RateLimiter::for('qm-terminal', fn (Request $request) => Limit::perMinute(10)->by('qm-terminal:' . $request->ip()));
-        RateLimiter::for('qm-pin', fn (Request $request) => Limit::perMinute(10)->by('qm-pin:' . hash('sha256', (string) $request->bearerToken())));
+        // Worker Wachbuch writes, including bursts when reconnecting.
         RateLimiter::for('qm-worker', fn (Request $request) => Limit::perMinute(120)->by('qm-worker:' . hash('sha256', (string) $request->bearerToken())));
-        RateLimiter::for('qm-pdf', fn (Request $request) => Limit::perMinute(10)->by(
-            'qm-pdf:' . $request->attributes->get('tenant_id') . ':' . hash('sha256', (string) $request->bearerToken())
-        ));
 
         // Public CRM webform (A2): hard IP limit — the endpoint is unauthenticated.
         RateLimiter::for('crm-form', function (Request $request) {

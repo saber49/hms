@@ -43,11 +43,10 @@ class LiveController extends Controller
         return response()->json(['auth' => $key . ':' . hash_hmac('sha256', $socket . ':' . $channel, $secret)]);
     }
 
-    /** Objekte of the caller: terminal → its Objekt; portal → access objects; worker → objects of his shifts. */
+    /** Objekte of the caller: portal access or the worker's shifts and instructions. */
     private function objekte(Request $request): array
     {
         if (!Qm::ready()) return [];
-        if ($obj = $request->attributes->get('qm_terminal_obj')) return [(string) $obj];
         if ($request->attributes->has('kp_objekte')) return array_slice($request->attributes->get('kp_objekte') ?: [], 0, self::MAX_KANAELE);
         $dn = (string) $request->attributes->get('worker_dienst_nr');
         if ($dn === '') return [];

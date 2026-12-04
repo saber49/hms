@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api\Qm\Wachbuch;
 
 use App\Http\Controllers\Api\Qm\Concerns\QmGuards;
 use App\Http\Controllers\Controller;
-use App\Services\Qm\TerminalService;
+use App\Services\Qm\WachbuchSchichtplan;
 use App\Services\Qm\WachbuchService;
 use App\Support\Qm\Qm;
 use App\Support\Qm\QmScope;
@@ -39,7 +39,7 @@ class LeitstandController extends Controller
             ->get(['e.obj_id', 'z.dienst_nr', 'z.status', 'z.clock_in', 'm.vorname', 'm.name'])->groupBy('obj_id');
 
         // Today's shifts plus yesterday's night shifts that are still running.
-        $plan = TerminalService::geplantJetzt($ids);
+        $plan = WachbuchSchichtplan::geplantJetzt($ids);
         $gestempelt = Qm::t('zeiterfassung')->whereIn('einsatz_id', $plan->pluck('einsatz_id')->unique())
             ->get(['einsatz_id', 'dienst_nr'])->mapWithKeys(fn ($z) => [$z->einsatz_id . '|' . $z->dienst_nr => true]);
         $geplant = $plan->map(function ($p) use ($gestempelt) {

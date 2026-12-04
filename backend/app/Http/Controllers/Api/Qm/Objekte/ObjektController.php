@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 /**
  * "Meine Objekte" / "Objekte & Dienstanweisungen" (spec §6.2): per Objekt the
  * Wachbuch switches, who is on duty, the current Dienstanweisung with
- * confirmation counts, pending drafts, terminal state.
+ * confirmation counts and pending drafts.
  */
 class ObjektController extends Controller
 {
@@ -37,16 +37,14 @@ class ObjektController extends Controller
             ->join('mitarbeiter as m', 'm.dienst_nr', '=', 'z.dienst_nr')
             ->whereIn('e.obj_id', $ids)->whereIn('z.status', ['aktiv', 'pause'])
             ->get(['e.obj_id', 'm.vorname', 'm.name'])->groupBy('obj_id');
-        $terminals = Qm::t('qm_terminals')->whereIn('obj_id', $ids)->get()->keyBy('obj_id');
         $users = Qm::userNames();
         $mitarbeiter = DienstanweisungService::mitarbeiterJeObjekt($aktuell->keys()->all());
 
-        return response()->json(['objekte' => $objekte->map(function ($o) use ($aktuell, $entwuerfe, $bestaetigt, $kunde, $imDienst, $terminals, $users, $mitarbeiter) {
+        return response()->json(['objekte' => $objekte->map(function ($o) use ($aktuell, $entwuerfe, $bestaetigt, $kunde, $imDienst, $users, $mitarbeiter) {
             $da = $aktuell[$o->obj_id] ?? null;
             $soll = $da ? ($mitarbeiter[$o->obj_id] ?? []) : [];
             $ist = $da ? collect($bestaetigt[$da->id] ?? [])->pluck('dienst_nr')->intersect($soll)->count() : 0;
             $k = $da ? collect($kunde[$da->id] ?? [])->last() : null;
-            $t = $terminals[$o->obj_id] ?? null;
             return [
                 'obj_id' => $o->obj_id, 'objektname' => $o->objektname, 'kundenname' => $o->kundenname,
                 'adresse' => trim(($o->adresse ?? '') . ', ' . trim(($o->plz ?? '') . ' ' . ($o->stadt ?? '')), ', '),
@@ -59,7 +57,6 @@ class ObjektController extends Controller
                     'kunde' => $k ? ['aktion' => $k->aktion, 'am' => $k->created_at, 'text' => $k->text] : null,
                 ] : null,
                 'entwuerfe' => (int) ($entwuerfe[$o->obj_id] ?? 0),
-                'terminal' => $t ? ['kennung' => $t->kennung, 'aktiv' => (bool) $t->aktiv && !$t->gesperrt_seit, 'gesperrt' => (bool) $t->gesperrt_seit, 'letzte_anmeldung' => $t->letzte_anmeldung] : null,
             ];
         })->values()]);
     }

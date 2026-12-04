@@ -5,7 +5,7 @@
 | QM — public signed links (required at top level of routes/api.php)
 |--------------------------------------------------------------------------
 | Dienstanweisung PDF for the native viewer / browser tab: 10-minute
-| temporary signed URL issued by an authenticated worker/terminal request.
+| temporary signed URL issued by an authenticated worker request.
 */
 
 use App\Http\Controllers\Api\Qm\WorkerApp\WaDienstanweisungController;

@@ -27,7 +27,4 @@ Route::prefix('qm')->group(function () {
     Route::get('/dienstanweisungen/{id}/pdf', [WaDienstanweisungController::class, 'pdf'])->whereNumber('id');
     Route::get('/dienstanweisungen/{id}/link', [WaDienstanweisungController::class, 'link'])->whereNumber('id');
     Route::post('/dienstanweisungen/{id}/bestaetigen', [WaDienstanweisungController::class, 'bestaetigen'])->whereNumber('id');
-
-    Route::get('/pin', [WaDienstanweisungController::class, 'pinStatus']);
-    Route::post('/pin', [WaDienstanweisungController::class, 'pinAendern'])->middleware('throttle:qm-pin');
 });

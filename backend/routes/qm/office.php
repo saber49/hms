@@ -10,7 +10,6 @@
 */
 
 use App\Http\Controllers\Api\Qm\Einstellungen\EinstellungenController;
-use App\Http\Controllers\Api\Qm\Einstellungen\ZugaengeController;
 use App\Http\Controllers\Api\Qm\KundenPortal\ZugangController;
 use App\Http\Controllers\Api\Qm\Massnahme\MassnahmeController;
 use App\Http\Controllers\Api\Qm\Objekte\DienstanweisungController;
@@ -48,8 +47,6 @@ Route::prefix('qm')->middleware('permission:qm.view')->group(function () {
 
     // Einstellungen (read: every QM role; writes are QMB-only in the controller)
     Route::get('/einstellungen', [EinstellungenController::class, 'show']);
-    Route::get('/terminals', [ZugaengeController::class, 'terminals']);
-    Route::get('/pins', [ZugaengeController::class, 'pins']);
     Route::get('/kundenzugaenge', [ZugangController::class, 'index']);
     Route::get('/kundenzugaenge/kunden', [ZugangController::class, 'kunden']);
 });
@@ -80,12 +77,6 @@ Route::prefix('qm')->middleware('permission:qm.view')->group(function () {
 
     Route::put('/einstellungen', [EinstellungenController::class, 'update']);
     Route::put('/einstellungen/rechte', [EinstellungenController::class, 'rechte']);
-    Route::post('/terminals/{objId}/pin', [ZugaengeController::class, 'terminalPin']);
-    Route::post('/terminals/{objId}/aktiv', [ZugaengeController::class, 'terminalAktiv']);
-    Route::post('/terminals/{objId}/modus', [ZugaengeController::class, 'terminalModus']);
-    Route::post('/terminals/{objId}/leitung', [ZugaengeController::class, 'leitungPin']);
-    Route::post('/terminals/{objId}/leitung/{dienstNr}/entfernen', [ZugaengeController::class, 'leitungEntfernen']);
-    Route::post('/pins/{dienstNr}/{aktion}', [ZugaengeController::class, 'pinAktion'])->whereIn('aktion', ['neu', 'sperren', 'entsperren']);
     Route::post('/kundenzugaenge', [ZugangController::class, 'store']);
     Route::put('/kundenzugaenge/{id}', [ZugangController::class, 'update'])->whereNumber('id');
     Route::post('/kundenzugaenge/{id}/{aktion}', [ZugangController::class, 'aktion'])->whereNumber('id')->whereIn('aktion', ['passwort', 'entsperren']);

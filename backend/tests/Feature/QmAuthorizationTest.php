@@ -8,7 +8,6 @@ use App\Http\Controllers\Api\Qm\WorkerApp\WaWachbuchController;
 use App\Models\CentralUser;
 use App\Services\Qm\WachbuchService;
 use App\Support\BereichScope;
-use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +15,6 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 /**
@@ -335,18 +333,6 @@ class QmAuthorizationTest extends TestCase
         $this->assertSame(409, $response->getStatusCode());
     }
 
-    public function test_photo_upload_rejected_for_terminal_of_other_object(): void
-    {
-        // Recent sheet at OB, but the terminal session is bound to OA.
-        $blattId = $this->blatt('OB', 1);
-        $eintragId = (int) DB::connection('tenant')->table('qm_wb_eintraege')->insertGetId([
-            'obj_id' => 'OB', 'blatt_id' => $blattId, 'art' => 'foto', 'zeit' => now(),
-        ]);
-        $request = $this->requestFor(null, ['worker_dienst_nr' => 'W1', 'qm_terminal_obj' => 'OA']);
-        $response = (new WaWachbuchController())->foto($request, $eintragId);
-        $this->assertSame(409, $response->getStatusCode());
-    }
-
     public function test_photo_upload_within_offline_window_passes_scope_checks(): void
     {
         Storage::fake('local');
@@ -365,112 +351,13 @@ class QmAuthorizationTest extends TestCase
         $this->assertNotSame(409, $response->getStatusCode());
     }
 
-    public function test_terminal_photo_view_limited_to_terminal_object(): void
+    public function test_photo_upload_does_not_accept_another_workers_sheet(): void
     {
-        $blattId = $this->blatt('OB');
+        $blattId = $this->blatt('OA', 1);
         $eintragId = (int) DB::connection('tenant')->table('qm_wb_eintraege')->insertGetId([
-            'obj_id' => 'OB', 'blatt_id' => $blattId, 'art' => 'foto', 'zeit' => now(),
+            'obj_id' => 'OA', 'blatt_id' => $blattId, 'art' => 'foto', 'zeit' => now(),
         ]);
-        $fotoId = (int) DB::connection('tenant')->table('qm_wb_fotos')->insertGetId(['eintrag_id' => $eintragId, 'pfad' => 'x.jpg']);
-        $request = $this->requestFor(null, ['worker_dienst_nr' => 'W1', 'qm_terminal_obj' => 'OA']);
-        try {
-            (new WaWachbuchController())->fotoAnzeigen($request, $fotoId);
-            $this->fail('expected 404 for foreign-object photo on terminal');
-        } catch (HttpException $e) {
-            $this->assertSame(404, $e->getStatusCode());
-        }
-    }
-
-    public function test_terminal_pdf_route_requires_authentication(): void
-    {
-        $this->getJson('/api/qm-terminal/wachbuch/pdf')->assertUnauthorized();
-    }
-
-    public function test_terminal_pdf_requires_both_worker_and_terminal_object(): void
-    {
-        foreach ([['worker_dienst_nr' => 'W1'], ['qm_terminal_obj' => 'OA']] as $attributes) {
-            try {
-                (new WaWachbuchController())->terminalPdf($this->requestFor(null, $attributes));
-                $this->fail('Missing terminal identity must fail closed');
-            } catch (HttpException $e) {
-                $this->assertSame(403, $e->getStatusCode());
-            }
-        }
-    }
-
-    public function test_terminal_pdf_rejects_shift_at_another_object_or_of_another_worker(): void
-    {
-        $db = DB::connection('tenant');
-        $db->table('einsaetze')->insert([
-            ['einsatz_id' => 'E-OB', 'obj_id' => 'OB'],
-            ['einsatz_id' => 'E-OA', 'obj_id' => 'OA'],
-        ]);
-        $db->table('zeiterfassung')->insert([
-            ['einsatz_id' => 'E-OB', 'dienst_nr' => 'W1', 'status' => 'aktiv'],
-            ['einsatz_id' => 'E-OA', 'dienst_nr' => 'W2', 'status' => 'aktiv'],
-        ]);
-        $request = $this->requestFor(null, ['worker_dienst_nr' => 'W1', 'qm_terminal_obj' => 'OA']);
-        $response = (new WaWachbuchController())->terminalPdf($request);
-        $this->assertSame(409, $response->getStatusCode());
-    }
-
-    public function test_terminal_pdf_exports_only_own_running_sheet_and_ignores_client_scope(): void
-    {
-        $schema = Schema::connection('tenant');
-        $schema->table('objekte', function (Blueprint $table) {
-            foreach (['adresse', 'plz', 'stadt', 'ansprechpartner', 'kontakt_telefon'] as $column) $table->string($column)->nullable();
-        });
-        $schema->table('qm_wb_blaetter', function (Blueprint $table) {
-            $table->date('datum')->default('2026-11-29');
-            $table->timestamp('geoeffnet_am')->nullable();
-            $table->text('hinweis_nachfolger')->nullable();
-            $table->integer('gegengezeichnet_von')->nullable();
-            $table->integer('letzte_nr')->default(0);
-            $table->string('letzter_hash')->nullable();
-        });
-        $schema->table('qm_wb_eintraege', function (Blueprint $table) {
-            foreach (['ort', 'details', 'quelle', 'dienst_nr', 'erfasst_von', 'status', 'hash', 'vorgaenger_hash'] as $column) $table->text($column)->nullable();
-            foreach (['wichtig', 'auto', 'nachgereicht'] as $column) $table->boolean($column)->default(false);
-            $table->integer('ref_id')->nullable();
-            $table->timestamp('erfasst_am')->nullable();
-        });
-        $db = DB::connection('tenant');
-        $db->table('einsaetze')->insert([
-            ['einsatz_id' => 'E1', 'obj_id' => 'OA', 'ist_start' => '22:00', 'ist_ende' => '06:00'],
-            ['einsatz_id' => 'E2', 'obj_id' => 'OA', 'ist_start' => '06:00', 'ist_ende' => '14:00'],
-        ]);
-        $db->table('zeiterfassung')->insert(['einsatz_id' => 'E1', 'dienst_nr' => 'W1', 'status' => 'aktiv', 'clock_in' => now()]);
-        $own = $db->table('qm_wb_blaetter')->insertGetId(['obj_id' => 'OA', 'dienst_nr' => 'W1', 'einsatz_id' => 'E1']);
-        foreach ([['OA', 'W2', 'E2'], ['OB', 'W1', 'E3'], ['OA', 'W1', 'E-old']] as [$obj, $worker, $einsatz]) {
-            $db->table('qm_wb_blaetter')->insert(['obj_id' => $obj, 'dienst_nr' => $worker, 'einsatz_id' => $einsatz]);
-        }
-        $entry = [
-            'obj_id' => 'OA', 'blatt_id' => $own, 'nr' => 1, 'art' => 'notiz', 'text' => 'Own shift only',
-            'zeit' => '2026-11-29 22:10:00', 'wichtig' => false, 'dienst_nr' => 'W1',
-        ];
-        $entry['hash'] = WachbuchService::hash($entry);
-        $db->table('qm_wb_eintraege')->insert($entry);
-        $db->table('qm_wb_blaetter')->where('id', $own)->update(['letzte_nr' => 1, 'letzter_hash' => $entry['hash']]);
-        $db->table('qm_wb_eintraege')->insert([
-            'obj_id' => 'OA', 'blatt_id' => $own + 1, 'nr' => 1, 'text' => 'FOREIGN-SHIFT-SECRET',
-        ]);
-
-        // Check the selected data AND render a real PDF with the existing branding pipeline.
-        $renderer = Pdf::getFacadeRoot();
-        Pdf::shouldReceive('loadView')->once()->withArgs(function ($view, $data) use ($own) {
-            $this->assertSame('pdf.wachbuch', $view);
-            $this->assertSame([$own], $data['blaetter']->pluck('id')->all());
-            $this->assertSame(['Own shift only'], $data['eintraege']->pluck('text')->all());
-            $this->assertSame('2026-11-29', $data['datum']);
-            $this->assertTrue($data['nurSchicht']);
-            return true;
-        })->andReturnUsing(fn ($view, $data) => $renderer->loadView($view, $data));
-        $request = $this->requestFor(null, ['worker_dienst_nr' => 'W1', 'qm_terminal_obj' => 'OA']);
-        $request->merge(['obj_id' => 'OB', 'blatt_id' => $own + 1, 'datum' => '2026-11-30']);
-        $response = (new WaWachbuchController())->terminalPdf($request);
-        $this->assertSame(200, $response->getStatusCode());
-        $this->assertStringStartsWith('%PDF-', $response->getContent());
-        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
-        $this->assertStringContainsString('_Schicht_' . $own . '.pdf', $response->headers->get('Content-Disposition'));
+        $request = $this->requestFor(null, ['worker_dienst_nr' => 'W2']);
+        $this->assertSame(404, (new WaWachbuchController())->foto($request, $eintragId)->getStatusCode());
     }
 }

@@ -1,3 +1,6 @@
+> Historical reference only. The terminal and Mitarbeiter-PIN are retired in
+> the worker-account release. See [the cutover guide](WACHBUCH_WORKER_CUTOVER.md).
+
 # Team-leader Objektwachbuch
 
 ## Operation

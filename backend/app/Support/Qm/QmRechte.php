@@ -34,7 +34,6 @@ class QmRechte
         'da_freigeben'             => ['Dienstanweisung freigeben', ['qmb']],
         'wachbuch_eintrag'         => ['Wachbuch: Eintrag / Berichtigung aus dem Büro', ['qmb', 'objektleiter', 'buero']],
         'wachbuch_gegenzeichnen'   => ['Wachbuch gegenzeichnen', ['qmb', 'objektleiter']],
-        'terminal_pin'             => ['Terminal-PIN und Mitarbeiter-PIN erzeugen / sperren', ['qmb', 'objektleiter']],
         'kundenzugaenge'           => ['Kundenzugänge verwalten', ['qmb', 'buero']],
         'objekt_einstellungen'     => ['QM-Einstellung je Objekt ändern', ['qmb']],
         'einstellungen'            => ['QM-Einstellungen ändern', ['qmb']],

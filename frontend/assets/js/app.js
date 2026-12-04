@@ -599,12 +599,12 @@ const TASKS_MODULE_SCRIPTS = [
 const QM_MODULE_SCRIPTS = [
     '01-qm-core', '02-qm-wachbuch', '03-qm-uebersicht', '04-qm-objekte',
     '05-qm-reklamationen', '06-qm-massnahmen', '07-qm-einstellungen', '99-qm-live',
-].map(f => 'assets/js/qm/' + f + '.js?v=' + (f === '02-qm-wachbuch' ? '20261130wbmonths1' : f === '04-qm-objekte' ? '20261202freigabe1' : f === '07-qm-einstellungen' ? '20261202leitungen1' : '20261129sweep1'));
+].map(f => 'assets/js/qm/' + f + '.js?v=' + (f === '02-qm-wachbuch' ? '20261130wbmonths1' : ['04-qm-objekte', '07-qm-einstellungen'].includes(f) ? '20261204workeronly1' : '20261129sweep1'));
 
 const PAGE_MODULE_SCRIPTS = {
     qm_wachbuch: QM_MODULE_SCRIPTS,
     qm: QM_MODULE_SCRIPTS,
-    einstellungen: ['assets/js/einstellungen.js?v=20261118qmfix1'],
+    einstellungen: ['assets/js/einstellungen.js?v=20261204workeronly1'],
     interessenten: ['assets/js/crm.js?v=20261129sweep1'],
     customers: ['assets/js/customers.js?v=20261129custdlg1'],
     objects: ['assets/js/objects.js?v=20261129objdlg1'],
