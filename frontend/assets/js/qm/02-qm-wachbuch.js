@@ -330,9 +330,11 @@ function qmDetailsText(e) {
 
 function qmEintragZeigen(id) {
     const target = document.getElementById('qmE_' + id);
-    if (!target) return;
+    if (!target) return showToast('Der ursprüngliche Eintrag ist in dieser Ansicht nicht verfügbar.', 'error');
+    target.closest('.qm-eintraege')?.querySelector('.qm-eintrag-ziel')?.classList.remove('qm-eintrag-ziel');
+    target.classList.add('qm-eintrag-ziel');
     target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'nearest' });
+    target.scrollIntoView({ block: 'center' });
 }
 
 function qmEintragHtml(e, wer = '') {
@@ -348,7 +350,7 @@ function qmEintragHtml(e, wer = '') {
                 ${e.auto ? qmBadge('automatisch') : ''}${e.nachgereicht ? qmBadge('nachgereicht · erfasst ' + qmTime(e.erfasst_am), 'warn') : ''}
                 ${qm.cache.tag?.fotopflicht && e.art === 'vorkommnis' && !e.fotos?.length ? qmBadge('Foto fehlt (Fotopflicht)', 'err') : ''}
                 ${e.status === 'offen' ? qmBadge('offen', 'err') : ''}${e.status === 'erledigt' && ['vorkommnis', 'alarm'].includes(e.art) ? qmBadge('erledigt', 'ok') : ''}
-                ${original ? `<md-text-button onclick="qmEintragZeigen(${Number(e.ref_id)})">berichtigt #${qmE(original.nr)}</md-text-button>` : (e.ref_id ? '<span class="crm-muted">Berichtigung</span>' : '')}</div>
+                ${original ? `<button type="button" class="qm-eintrag-verweis" aria-controls="qmE_${Number(e.ref_id)}" onclick="qmEintragZeigen(${Number(e.ref_id)})">Original #${qmE(original.nr)} anzeigen</button>` : (e.ref_id ? '<span class="crm-muted">Berichtigung · Original in dieser Ansicht nicht verfügbar</span>' : '')}</div>
             ${e.text ? `<div class="qm-eintrag-text">${qmE(e.text)}</div>` : ''}
             ${det ? `<div class="crm-sub">${qmE(det)}</div>` : ''}
             ${e.fotos?.length ? `<div class="qm-fotos">${e.fotos.map(f => `<img data-qm-src="${QM_API}/wachbuch/fotos/${f.id}" alt="Foto" onclick="qmFotoGross('${QM_API}/wachbuch/fotos/${f.id}', ${qmE(JSON.stringify((f.lat ? f.lat + ', ' + f.lng + ' ±' + (f.genauigkeit_m || 0) + ' m' : 'ohne GPS') + (f.entfernung_objekt_m != null ? ' · ' + f.entfernung_objekt_m + ' m vom Ort' : '') + (f.nicht_am_objekt ? ' · nicht am Objekt' : '')))})">`).join('')}</div>` : ''}

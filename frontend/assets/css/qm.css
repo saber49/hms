@@ -144,6 +144,10 @@
 .qm-art-hinweis, .qm-art-uebergabe { border-left-color: var(--md-ext-color-info); }
 .qm-art-berichtigung { border-left-color: var(--md-sys-color-primary); }
 .qm-berichtigt .qm-eintrag-text, .qm-berichtigt .qm-eintrag-head strong { text-decoration: line-through; color: var(--gray-500); }
+.qm-eintrag-verweis { border: 0; background: transparent; color: var(--md-sys-color-primary); font: inherit; text-decoration: underline; padding: 4px 6px; cursor: pointer; }
+.qm-eintrag-verweis:focus-visible, .qm-eintrag-ziel { outline: 2px solid var(--md-sys-color-primary); outline-offset: -2px; }
+.qm-eintrag-ziel { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.qm-eintrag-ziel .qm-eintrag-text, .qm-eintrag-ziel .qm-eintrag-head strong { color: inherit; }
 .qm-fotos { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
 .qm-fotos img { width: 84px; height: 84px; object-fit: cover; border-radius: var(--md-sys-shape-corner-small); cursor: zoom-in; background: var(--gray-100); }
 .qm-foto-gross img { max-width: 100%; border-radius: var(--md-sys-shape-corner-small); }

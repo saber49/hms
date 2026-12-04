@@ -51,9 +51,11 @@ test('a correction focuses the original entry without changing the page fragment
     assert.doesNotMatch(context.qmEintragHtml(correction), /href="#qmE_/);
     const events = [];
     node('qmE_8').focus = () => events.push('focus');
-    node('qmE_8').scrollIntoView = () => events.push('scroll');
+    node('qmE_8').closest = () => null;
+    node('qmE_8').classList = { add: name => events.push(name) };
+    node('qmE_8').scrollIntoView = options => events.push(options.block);
     context.qmEintragZeigen(8);
-    assert.deepEqual(events, ['focus', 'scroll']);
+    assert.deepEqual(events, ['qm-eintrag-ziel', 'focus', 'center']);
     assert.equal(context.window.location.hash, '#qm_wachbuch');
     qm.cache.tag.eintraege = [];
     assert.doesNotMatch(context.qmEintragHtml(correction), /qmEintragZeigen/);
