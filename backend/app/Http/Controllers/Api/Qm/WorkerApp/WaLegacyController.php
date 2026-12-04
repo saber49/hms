@@ -28,7 +28,8 @@ class WaLegacyController extends Controller
             'eintrag' => null,
             'label'   => \App\Support\TenantProfile::objektbuchLabel(\App\Services\TenantService::current()),
             'fenster' => [
-                'editable' => $now->gte($w[0]) && $now->lte($w[1]),
+                'editable' => $now->gte($w[0]) && $now->lte($w[1])
+                    && WachbuchService::darfSchreiben((string) $request->query('einsatz_id', ''), $dn),
                 'status'   => $now->lt($w[0]) ? 'vorher' : ($now->gt($w[1]) ? 'nachher' : 'offen'),
                 'von'      => $w[0]->copy()->setTimezone('Europe/Berlin')->format('Y-m-d H:i'),
                 'bis'      => $w[1]->copy()->setTimezone('Europe/Berlin')->format('Y-m-d H:i'),
@@ -49,6 +50,9 @@ class WaLegacyController extends Controller
             return response()->json(['error' => 'Die Schicht läuft nicht.', 'locked' => true, 'fenster' => ['status' => now()->lt($w[0]) ? 'vorher' : 'nachher']], 409);
         }
         if (!Qm::ready()) return response()->json(['error' => 'Wachbuch nicht verfügbar'], 409);
+        if (!WachbuchService::darfSchreiben($eid, $dn)) {
+            return response()->json(['error' => 'Nur die eingeteilte Person darf dieses Wachbuch führen.', 'locked' => true], 403);
+        }
         // Same switch as the current app: company setting + Objekt setting.
         $objId = (string) Qm::t('einsaetze')->where('einsatz_id', $eid)->value('obj_id');
         if ($objId === '' || !WachbuchService::aktiv($objId)) return response()->json(['error' => 'Für dieses Objekt ist das Wachbuch nicht aktiv.', 'locked' => true], 409);

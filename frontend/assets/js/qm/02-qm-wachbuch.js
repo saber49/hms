@@ -179,7 +179,8 @@ async function qmObjektLaden() {
     }
     if (!monate.some(m => m.monat === qm.wb.monat)) {
         const letzterMitDaten = monate.find(m => +m.tage > 0 || +m.eintraege > 0);
-        qm.wb.monat = zielMonat || letzterMitDaten?.monat || monate[0].monat;
+        const aktuell = monate.find(m => m.monat === qm.opt?.wachbuch_tag?.slice(0, 7));
+        qm.wb.monat = zielMonat || aktuell?.monat || letzterMitDaten?.monat || monate[0].monat;
     }
     box.innerHTML = monate.map(m => `
         <details class="crm-card qm-monat" data-monat="${m.monat}" ${m.monat === qm.wb.monat ? 'open' : ''}>
@@ -205,7 +206,7 @@ function qmMonatName(ym) {
     return new Date(y, m - 1, 1).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
 }
 
-const QM_TAG_STATUS = { laeuft: ['läuft', 'ok'], abgeschlossen: ['abgeschlossen', ''], gegengezeichnet: ['gegengezeichnet', 'info'] };
+const QM_TAG_STATUS = { geplant: ['geplant', 'info'], laeuft: ['läuft', 'ok'], abgeschlossen: ['abgeschlossen', ''], gegengezeichnet: ['gegengezeichnet', 'info'] };
 
 async function qmTageLaden(monat) {
     const obj = qm.wb.obj;
@@ -222,8 +223,7 @@ async function qmTageLaden(monat) {
             <button type="button" class="qm-tag-toggle" id="qmTagToggle_${t.datum}" aria-expanded="${t.datum === qm.wb.tag}" aria-controls="qmTag_${t.datum}" onclick="qmTagToggle('${t.datum}')">
                 <strong>${qmE(new Date(t.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }))}</strong>
                 <span class="qm-tag-copy">
-                    <span>${qmE(t.wachpersonen.join(', ') || 'Keine Wachpersonen zugeordnet')}</span>
-                    <small>${t.eintraege} ${+t.eintraege === 1 ? 'Eintrag' : 'Einträge'} · ${t.fotos} Fotos · ${t.vorkommnisse} ${+t.vorkommnisse === 1 ? 'Vorkommnis' : 'Vorkommnisse'}</small>
+                    <small>${t.eintraege} ${+t.eintraege === 1 ? 'Eintrag' : 'Einträge'} · ${t.fotos} ${+t.fotos === 1 ? 'Foto' : 'Fotos'} · ${t.vorkommnisse} ${+t.vorkommnisse === 1 ? 'Vorkommnis' : 'Vorkommnisse'}</small>
                 </span>
                 <span class="qm-tag-status">${qmBadge(...(QM_TAG_STATUS[t.status] || [t.status]))}</span>
                 <span class="qm-tag-chevron" aria-hidden="true">${qmIcon('expand_more')}</span>
@@ -246,6 +246,7 @@ function qmTagToggle(datum) {
 }
 
 async function qmTagLaden(datum, still = false) {
+    if (qm.wb.tag !== datum) return;
     const objId = qm.wb.obj;
     const row = document.getElementById('qmTag_' + datum);
     const box = row?.querySelector('.qm-tag-body');
@@ -254,32 +255,115 @@ async function qmTagLaden(datum, still = false) {
     document.getElementById('qmTagToggle_' + datum)?.setAttribute('aria-expanded', 'true');
     if (!still) box.innerHTML = qmLoading();
     const r = await qmGet(QM_API + '/wachbuch/objekte/' + encodeURIComponent(objId) + '/tag/' + datum);
-    if (qm.wb.obj !== objId || !row.isConnected) return;
+    if (qm.wb.obj !== objId || qm.wb.tag !== datum || !row.isConnected) return;
     if (!r.ok) { box.innerHTML = qmFehlerBox(r, `qmTagLaden('${datum}')`); return; }
     const { blaetter, eintraege } = r.data;
     qm.cache.tag = r.data;
-    const nameDesBlatts = id => blaetter.find(b => b.id === id)?.name || '';
+    const offen = new Set([...box.querySelectorAll('details[open][data-wb-panel]')].map(el => el.dataset.wbPanel));
     const cfg = qm.cache.wbCfg || {};
     const mitBericht = cfg.bericht_pflicht && cfg.bericht_ab && datum >= cfg.bericht_ab.slice(0, 10);
     box.innerHTML = `
-        <div class="crm-form-actions" style="justify-content:flex-end;margin-bottom:8px">
-            <md-outlined-button onclick="qmOpenPdf(QM_API + '/wachbuch/objekte/' + encodeURIComponent('${qmE(objId)}') + '/tag/${datum}/pdf')"><md-icon slot="icon">picture_as_pdf</md-icon>PDF herunterladen</md-outlined-button>
-        </div>
-        ${mitBericht ? `<div id="qmBericht_${datum}" class="crm-card qm-bericht" data-obj="${qmE(objId)}">${qmLoading()}</div>` : ''}
-        <div class="qm-blaetter">${blaetter.map(b => `
+        ${qmSchichtenHtml(blaetter, eintraege, datum, offen, r.data.schichten, r.data.darf_schreiber_waehlen)}
+        <details class="qm-wb-panel" data-wb-panel="report" ${offen.has('report') ? 'open' : ''}>
+            <summary>${mitBericht ? 'Tagesbericht & PDF' : 'Tages-PDF'}</summary>
+            <div class="qm-wb-panel-body">
+                <div class="crm-form-actions"><md-outlined-button onclick="qmOpenPdf(QM_API + '/wachbuch/objekte/' + encodeURIComponent('${qmE(objId)}') + '/tag/${datum}/pdf')"><md-icon slot="icon">picture_as_pdf</md-icon>PDF herunterladen</md-outlined-button></div>
+                ${mitBericht ? `<div id="qmBericht_${datum}" class="crm-card qm-bericht" data-obj="${qmE(objId)}">${qmLoading()}</div>` : ''}
+            </div>
+        </details>`;
+    qmLoadImages(box);
+    if (mitBericht) qmBerichtLaden(objId, datum);
+}
+
+function qmSchichtName(von) {
+    if (!von) return 'Schicht';
+    if (von < '05:00' || von >= '22:00') return 'Nachtschicht';
+    if (von < '12:00') return 'Frühschicht';
+    if (von < '17:00') return 'Nachmittagsschicht';
+    return 'Abendschicht';
+}
+
+function qmSchichtenHtml(blaetter, eintraege, datum, offen, plan = [], darfWaehlen = false) {
+    const schichten = new Map(), sonstige = [], byBlatt = new Map();
+    const planProId = new Map(plan.map(s => [s.einsatz_id, s]));
+    for (const s of plan) schichten.set(s.einsatz_id, []);
+    for (const b of blaetter) {
+        if (b.einsatz_id == null) { sonstige.push(b); continue; }
+        if (!schichten.has(b.einsatz_id)) schichten.set(b.einsatz_id, []);
+        schichten.get(b.einsatz_id).push(b);
+    }
+    for (const e of eintraege) {
+        if (!byBlatt.has(e.blatt_id)) byBlatt.set(e.blatt_id, []);
+        byBlatt.get(e.blatt_id).push(e);
+    }
+    const zeitVon = ([id, team]) => (planProId.get(id) || team[0]).plan_von || '99:99';
+    const karten = [...schichten].sort((a, b) => zeitVon(a).localeCompare(zeitVon(b)));
+    const inhalt = team => `<div class="qm-blaetter">${team.map(b => `
             <div class="qm-blatt">
-                <div><strong>${qmE(b.name)}</strong>${b.plan_von ? ` <span class="crm-muted">Plan ${qmE(b.plan_von)}–${qmE(b.plan_bis)}</span>` : ''}</div>
+                <div><strong>${qmE(b.name)}</strong></div>
                 <div class="crm-sub">${b.geoeffnet_am ? 'ab ' + qmE(qmTime(b.geoeffnet_am)) : ''}${b.geschlossen_am ? ' · bis ' + qmE(qmTime(b.geschlossen_am)) : (b.dienst_nr ? ' · läuft' : '')}</div>
                 <div>${b.kette_ok ? qmBadge('Prüfkette ok', 'ok') : qmBadge('Prüfkette verletzt!', 'err')}
                     ${b.gegenzeichnung_aufgehoben_am ? qmBadge('Gegenzeichnung aufgehoben (neuer Eintrag ' + qmDT(b.gegenzeichnung_aufgehoben_am) + ')', 'warn') : ''}
                     ${b.gegengezeichnet_am ? qmBadge('gegengezeichnet ' + (b.gegengezeichnet_von || ''), 'info')
                         : (qmCan('wachbuch_gegenzeichnen') && !b.laeuft ? `<md-text-button onclick="qmGegenzeichnen(${b.id},'${datum}')"><md-icon slot="icon">draw</md-icon>Gegenzeichnen</md-text-button>` : '')}</div>
                 ${b.hinweis_nachfolger ? `<div class="qm-hinweis">${qmIcon('sync_alt')} Übergabe: ${qmE(b.hinweis_nachfolger)}</div>` : ''}
-            </div>`).join('')}
-        </div>
-        <div class="qm-eintraege">${eintraege.length ? eintraege.map(e => qmEintragHtml(e, blaetter.length > 1 ? nameDesBlatts(e.blatt_id) : '')).join('') : '<div class="crm-muted crm-pad">Keine Einträge</div>'}</div>`;
-    qmLoadImages(box);
-    if (mitBericht) qmBerichtLaden(objId, datum);
+            </div>`).join('')}</div>
+        <div class="qm-eintraege">${qmSchichtEintraege(team, byBlatt)}</div>`;
+    return `
+        <h3 class="qm-wb-shift-count">${karten.length} ${karten.length === 1 ? 'Schicht' : 'Schichten'}</h3>
+        ${karten.length ? karten.map(([id, team]) => {
+            const key = 'shift-' + id;
+            const s = planProId.get(id);
+            const { plan_von: von, plan_bis: bis } = s || team[0];
+            const zeit = [von, bis].filter(Boolean).join(' – ');
+            const anzahl = s?.team?.length ?? new Set(team.map(b => b.dienst_nr).filter(Boolean)).size;
+            return `<details class="qm-wb-panel" data-wb-panel="${qmE(key)}" ${offen.has(key) ? 'open' : ''}>
+                <summary><strong>${qmSchichtName(von)}</strong>${zeit ? ` <span class="crm-muted">· ${qmE(zeit)} Uhr</span>` : ''}
+                    <span class="qm-wb-shift-team crm-muted">· ${anzahl} ${anzahl === 1 ? 'Wachperson' : 'Wachpersonen'}</span></summary>
+                <div class="qm-wb-panel-body">
+                    ${s ? qmWbSchreiberHtml(s, darfWaehlen) : ''}
+                    ${s?.team ? `<h4>Dokumentiertes Team</h4><ul>${s.team.map(n => `<li>${qmE(n)}</li>`).join('')}</ul>` : ''}
+                    ${team.length ? `<h4>${s?.team ? 'Schichtblätter' : 'Wachpersonen'}</h4>` : ''}
+                    ${inhalt(team)}
+                </div>
+            </details>`;
+        }).join('') : '<p class="crm-muted">Für diesen Tag sind keine Schichten im Wachbuch erfasst.</p>'}
+        ${sonstige.length ? `<details class="qm-wb-panel" data-wb-panel="other" ${offen.has('other') ? 'open' : ''}>
+            <summary>Einträge ohne Schicht</summary><div class="qm-wb-panel-body">${inhalt(sonstige)}</div>
+        </details>` : ''}`;
+}
+
+function qmWbSchreiberHtml(s, darfWaehlen) {
+    const kandidaten = s.kandidaten || [];
+    const name = kandidaten.find(p => p.dienst_nr === s.schreiber)?.name || s.schreiber || 'Nicht zugeteilt';
+    return `<p>Wachbuch führt: <strong>${qmE(name)}</strong></p>${darfWaehlen && kandidaten.length ? `
+        <div class="qm-wb-writer" data-shift="${qmE(s.einsatz_id)}">
+            <select class="crm-input" aria-label="Wachbuch: verantwortliche Person">
+                <option value="">Person auswählen</option>${kandidaten.map(p => `<option value="${qmE(p.dienst_nr)}"${p.dienst_nr === s.schreiber ? ' selected' : ''}>${qmE(p.name)}</option>`).join('')}
+            </select>
+            <button type="button" onclick="qmWbSchreiberSpeichern(this)">Zuteilen</button>
+        </div>` : (darfWaehlen ? '<p class="crm-muted">Keine aktiven Personen für diese Schicht geplant.</p>' : '')}`;
+}
+
+async function qmWbSchreiberSpeichern(btn) {
+    const holder = btn.closest('.qm-wb-writer');
+    const dienst_nr = holder?.querySelector('select')?.value;
+    if (!dienst_nr) return showToast('Bitte eine Person auswählen.', 'error');
+    const { obj, tag } = qm.wb;
+    btn.disabled = true;
+    const r = await qmReq('PUT', QM_API + '/wachbuch/objekte/' + encodeURIComponent(obj) + '/schichten/'
+        + encodeURIComponent(holder.dataset.shift) + '/schreiber', { dienst_nr });
+    btn.disabled = false;
+    if (qmFehler(r)) return;
+    showToast('Wachbuch zugeteilt');
+    if (qm.wb.obj === obj && qm.wb.tag === tag) qmTagLaden(tag, true);
+}
+
+function qmSchichtEintraege(team, byBlatt) {
+    const entries = team.flatMap(b => (byBlatt.get(b.id) || []).map(e => ({ e, name: b.name })));
+    entries.sort((a, b) => (a.e.zeit || '').localeCompare(b.e.zeit || '') || a.e.id - b.e.id);
+    return entries.length ? entries.map(({ e, name }) => qmEintragHtml(e, team.length > 1 ? name : '')).join('')
+        : '<div class="crm-muted crm-pad">Keine Einträge</div>';
 }
 
 async function qmBerichtLaden(objId, datum) {
@@ -331,6 +415,8 @@ function qmDetailsText(e) {
 function qmEintragZeigen(id) {
     const target = document.getElementById('qmE_' + id);
     if (!target) return showToast('Der ursprüngliche Eintrag ist in dieser Ansicht nicht verfügbar.', 'error');
+    const panel = target.closest('.qm-wb-panel');
+    if (panel) panel.open = true;
     target.closest('.qm-eintraege')?.querySelector('.qm-eintrag-ziel')?.classList.remove('qm-eintrag-ziel');
     target.classList.add('qm-eintrag-ziel');
     target.focus({ preventScroll: true });

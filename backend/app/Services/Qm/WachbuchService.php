@@ -24,6 +24,7 @@ class WachbuchService
         'vorkommnis' => 'Vorkommnis', 'alarm' => 'Alarm', 'besucher' => 'Besucher',
         'lieferung' => 'Lieferung / Fremdfirma', 'foto' => 'Foto',
         'uebergabe' => 'Übergabe', 'hinweis' => 'Hinweis', 'berichtigung' => 'Berichtigung',
+        'teamliste' => 'Teamliste',
     ];
 
     /** Arten a guard may write by hand (the rest is automatic). */
@@ -34,6 +35,34 @@ class WachbuchService
     public static function aktiv(string $objId): bool
     {
         return Qm::ready() && Qm::boolSetting('modul_wachbuch') && (bool) Qm::objektEinstellung($objId)->wachbuch_aktiv;
+    }
+
+    public static function schreiberVerfuegbar(): bool
+    {
+        return Qm::memo('wb.schreiber', fn () => Schema::connection('tenant')->hasColumn('einsaetze', 'wachbuch_schreiber'));
+    }
+
+    public static function darfSchreiben(string $einsatzId, string $dienstNr, bool $lock = false): bool
+    {
+        if (!self::schreiberVerfuegbar()) return true;
+        if ($einsatzId === '' || $dienstNr === '') return false;
+        $q = Qm::t('einsaetze')->where('einsatz_id', $einsatzId);
+        $writer = ($lock ? $q->lockForUpdate() : $q)->value('wachbuch_schreiber');
+        return $writer === $dienstNr && self::schreiberKandidaten([$einsatzId])->where('em.dienst_nr', $dienstNr)->exists();
+    }
+
+    public static function schreiberKandidaten($einsatzIds)
+    {
+        return Qm::t('einsatz_mitarbeiter as em')->join('mitarbeiter as m', 'm.dienst_nr', '=', 'em.dienst_nr')
+            ->whereIn('em.einsatz_id', $einsatzIds)->where('m.aktiv', 1);
+    }
+
+    public static function teamListe(array $eintraege): ?array
+    {
+        foreach (array_reverse($eintraege) as $eintrag) {
+            if ($eintrag['art'] === 'teamliste') return $eintrag['details']['team'] ?? [];
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------
@@ -105,6 +134,10 @@ class WachbuchService
         }
 
         $id = DB::connection('tenant')->transaction(function () use ($blatt, $e, $ctx) {
+            if (empty($ctx['auto']) && ($ctx['quelle'] ?? 'app') === 'app'
+                && !self::darfSchreiben((string) $blatt->einsatz_id, (string) ($ctx['dienst_nr'] ?? ''), true)) {
+                throw new \DomainException('Nur die eingeteilte Person darf dieses Wachbuch führen.');
+            }
             $b = Qm::t('qm_wb_blaetter')->where('id', $blatt->id)->lockForUpdate()->first();
             if (!$b || $b->obj_id !== $blatt->obj_id) throw new \DomainException('Wachbuchblatt nicht gefunden.');
             // Two retries may both miss the fast lookup before acquiring
@@ -325,7 +358,7 @@ class WachbuchService
             $blatt = Qm::t('qm_wb_blaetter')->where('einsatz_id', $einsatzId)->where('dienst_nr', $dienstNr)->first();
             if (!$blatt || $blatt->geschlossen_am) return;
             $ctx = ['quelle' => $quelle, 'dienst_nr' => $dienstNr, 'erfasst_von' => Qm::workerName($dienstNr), 'auto' => true];
-            $uebergabe = trim((string) $uebergabe);
+            $uebergabe = self::darfSchreiben($einsatzId, $dienstNr) ? trim((string) $uebergabe) : '';
             if ($uebergabe !== '') {
                 self::append($blatt, ['art' => 'uebergabe', 'text' => mb_substr($uebergabe, 0, 2000), 'details' => ['an' => 'folgeschicht']], $ctx);
             }
@@ -344,18 +377,21 @@ class WachbuchService
     // Reading
     // ---------------------------------------------------------------
 
+    /** Apply the public-facing entry filter to a query using the w alias. */
+    public static function sichtbareEintraege($query)
+    {
+        return $query->where('w.art', '!=', 'schluessel')->whereNotExists(function ($q) {
+            $q->selectRaw('1')->from('qm_wb_eintraege as retired')->whereColumn('retired.id', 'w.ref_id')
+                ->where('retired.art', 'schluessel');
+        });
+    }
+
     /** Entries of the given sheets, oldest first, with photos and corrections resolved. */
     public static function eintraege(array $blattIds): array
     {
         if (!$blattIds) return [];
-        $rows = Qm::t('qm_wb_eintraege')->whereIn('blatt_id', $blattIds)->orderBy('zeit')->orderBy('nr')->get();
-        $references = $rows->where('art', 'berichtigung')->pluck('ref_id')->filter()->unique();
-        $retired = $rows->where('art', 'schluessel')->pluck('id');
-        if ($references->isNotEmpty()) {
-            $retired = $retired->merge(Qm::t('qm_wb_eintraege')->whereIn('id', $references)->where('art', 'schluessel')->pluck('id'));
-        }
-        $retired = $retired->map(fn ($id) => (int) $id)->flip();
-        $rows = $rows->reject(fn ($row) => $retired->has((int) $row->id) || $retired->has((int) $row->ref_id));
+        $rows = self::sichtbareEintraege(Qm::t('qm_wb_eintraege as w'))->whereIn('w.blatt_id', $blattIds)
+            ->orderBy('w.zeit')->orderBy('w.nr')->get();
         $fotos = Qm::t('qm_wb_fotos')->whereIn('eintrag_id', $rows->pluck('id'))->get()->groupBy('eintrag_id');
         $berichtigt = $rows->where('art', 'berichtigung')->pluck('id', 'ref_id');
         return $rows->map(fn ($r) => self::format($r, $fotos[$r->id] ?? collect(), $berichtigt[$r->id] ?? null))->values()->all();
@@ -518,6 +554,6 @@ class WachbuchService
     {
         if (!$refId) return true;
         $ref = Qm::t('qm_wb_eintraege')->find($refId);
-        return $ref && $ref->obj_id === $blatt->obj_id && !in_array($ref->art, ['berichtigung', 'schluessel'], true);
+        return $ref && $ref->obj_id === $blatt->obj_id && !in_array($ref->art, ['berichtigung', 'schluessel', 'teamliste'], true);
     }
 }

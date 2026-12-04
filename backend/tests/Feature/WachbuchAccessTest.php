@@ -66,6 +66,7 @@ class WachbuchAccessTest extends TestCase
             $schema->create('einsaetze', function (Blueprint $t) {
                 $t->string('einsatz_id');
                 $t->string('obj_id');
+                $t->date('datum')->nullable();
                 $t->string('ist_start');
                 $t->string('ist_ende');
             });

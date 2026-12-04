@@ -140,3 +140,59 @@ test('late day responses cannot modify another Objekt or a replaced view', async
         if (change === 'view') assert.equal(node('qmTage_2026-11').innerHTML, 'new view');
     }
 });
+
+test('one shift card groups its workers by Einsatz and keeps office and historical entries available separately', () => {
+    const { context } = harness();
+    context.qmTime = () => '08:00';
+    context.qmCan = () => false;
+    const sheets = [
+        { id: 1, einsatz_id: 'late', dienst_nr: 'A', name: 'Worker Late', plan_von: '17:00', plan_bis: '23:00' },
+        { id: 2, einsatz_id: 'morning', dienst_nr: 'B', name: 'Worker One', plan_von: '06:00', plan_bis: '14:00' },
+        { id: 3, einsatz_id: 'morning', dienst_nr: 'C', name: 'Worker Two', plan_von: '06:00', plan_bis: '14:00' },
+        { id: 4, einsatz_id: 'other-morning', dienst_nr: 'D', name: 'Worker Other', plan_von: '06:00', plan_bis: '14:00' },
+        { id: 5, einsatz_id: null, name: 'Büro' },
+    ];
+    const entries = [{ id: 101, blatt_id: 3, nr: 1, art: 'notiz', art_label: 'Notiz', text: 'Morning note', quelle: 'app' }];
+    const html = context.qmSchichtenHtml(sheets, entries, '2026-12-04', new Set(['shift-morning']));
+    const panels = [...html.matchAll(/<details[^>]*data-wb-panel="([^"]+)"([^>]*)>([\s\S]*?)<\/details>/g)];
+    assert.match(html, /3 Schichten/);
+    assert.deepEqual(panels.map(m => m[1]), ['shift-morning', 'shift-other-morning', 'shift-late', 'other']);
+    assert.match(panels[0][2], /open/);
+    assert.match(panels[0][3], /Frühschicht.*06:00 – 14:00/);
+    assert.match(panels[0][3], /2 Wachpersonen/);
+    assert.match(panels[0][3], /Worker One[\s\S]*Worker Two[\s\S]*Morning note/);
+    assert.doesNotMatch(panels[1][3], /Morning note/);
+    assert.match(panels[2][3], /Abendschicht/);
+    assert.match(panels[3][3], /Einträge ohne Schicht[\s\S]*Büro/);
+});
+
+test('a response from the previous day cannot overwrite the current day state', async () => {
+    const { context, qm, node } = harness();
+    const date = '2026-12-04';
+    const row = node('qmTag_' + date);
+    const box = node('day-body');
+    row.isConnected = true;
+    row.querySelector = () => box;
+    node('qmTagToggle_' + date).setAttribute = () => {};
+    qm.wb.tag = date;
+    let resolve;
+    context.qmGet = () => new Promise(r => { resolve = r; });
+    const pending = context.qmTagLaden(date);
+    qm.wb.tag = '2026-12-03';
+    qm.cache.tag = { datum: qm.wb.tag };
+    resolve({ ok: true, data: { datum: date, blaetter: [], eintraege: [] } });
+    await pending;
+    assert.equal(qm.cache.tag.datum, '2026-12-03');
+    assert.equal(box.innerHTML, 'loading');
+});
+
+test('a planned shift can display its writer selector before the first sheet exists', () => {
+    const { context } = harness();
+    const plan = [{ einsatz_id: 'planned', plan_von: '14:00', plan_bis: '19:00', schreiber: null,
+        kandidaten: [{ dienst_nr: 'W1', name: 'Worker One' }] }];
+    const html = context.qmSchichtenHtml([], [], '2026-12-04', new Set(), plan, true);
+    assert.match(html, /1 Schicht/);
+    assert.match(html, /Nachmittagsschicht.*14:00 – 19:00/);
+    assert.match(html, /data-shift="planned"[\s\S]*value="W1">Worker One[\s\S]*Zuteilen/);
+    assert.doesNotMatch(context.qmSchichtenHtml([], [], '2026-12-04', new Set(), plan, false), /Zuteilen/);
+});

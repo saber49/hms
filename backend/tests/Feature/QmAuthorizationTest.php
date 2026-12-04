@@ -180,6 +180,7 @@ class QmAuthorizationTest extends TestCase
         $t->create('einsaetze', function (Blueprint $table) {
             $table->string('einsatz_id')->primary();
             $table->string('obj_id');
+            $table->date('datum')->nullable();
             $table->string('ist_start')->nullable();
             $table->string('ist_ende')->nullable();
         });

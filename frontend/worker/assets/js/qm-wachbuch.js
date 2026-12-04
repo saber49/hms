@@ -349,8 +349,24 @@
             ${d.uebergabe_checkliste && (d.offene_uebergaben || []).length ? `<div class="wqm-hinweis"><i class="fas fa-right-left"></i>
                 <div><strong>Übergabe zur Übernahme</strong> · ${esc(d.offene_uebergaben.map(h => h.von).join(', '))}</div></div>` : ''}
             ${schreibbar ? `<div class="wqm-grid">${ARTEN_BUTTONS.map(([a, l, i]) => `<button class="wqm-art wqm-art-${a}" onclick="WQm.neu('${a}')"><i class="fas ${i}"></i><span>${l}</span></button>`).join('')}</div>` : '<p class="wqm-muted">Dieses Schichtblatt ist gegengezeichnet und schreibgeschützt.</p>'}
-            ${cfg.uebergabe ? `<label class="wqm-label">Hinweis an die Folgeschicht (wird beim Check-out übergeben)</label>
+            ${schreibbar && cfg.uebergabe ? `<label class="wqm-label">Hinweis an die Folgeschicht (wird beim Check-out übergeben)</label>
                 <textarea class="wqm-input" rows="2" maxlength="2000" oninput="WQm.hinweis(this.value)">${esc(localStorage.getItem('cx_qm_uebergabe:' + ctx.owner) || '')}</textarea>` : ''}
+            ${Array.isArray(d.team) ? `<div class="wqm-head">
+                <div><strong>Team dieser Schicht</strong><div class="wqm-muted">${d.team.length ? esc(d.team.join(', ')) : 'Noch nicht erfasst'}</div></div>
+                ${schreibbar ? '<button type="button" class="wqm-secondary" onclick="WQm.teamBearbeiten()">Team bearbeiten</button>' : ''}
+            </div>` : ''}
+            ${(d.vorherige_eintraege || []).length ? `<details class="wqm-notfall">
+                <summary>Vorherige Schichten heute (${d.vorherige_eintraege.length})</summary>
+                <div class="wqm-list">${d.vorherige_eintraege.slice().reverse().map(e => `
+                    <div class="wqm-e${e.berichtigt_durch ? ' wqm-struck' : ''}">
+                        <div class="wqm-e-time">${zeit(e.zeit)}</div>
+                        <div class="wqm-e-body"><strong>${esc(e.art_label)}</strong>${e.ort ? ' · ' + esc(e.ort) : ''}
+                            <div class="wqm-muted">${esc(e.erfasst_von || '')}</div>
+                            ${e.text ? `<div class="wqm-e-text">${esc(e.text)}</div>` : ''}
+                            ${e.fotos.length ? `<div class="wqm-e-fotos">${e.fotos.map(f => `<img data-wqm-foto="${f.id}" alt="Foto zum Eintrag">`).join('')}</div>` : ''}
+                        </div>
+                    </div>`).join('')}</div>
+            </details>` : ''}
             <div class="wqm-list">${d.eintraege.slice().reverse().map(e => `
                 <div class="wqm-e wqm-e-${esc(e.art)}${struck.has(e.id) ? ' wqm-struck' : ''}">
                     <div class="wqm-e-time">${zeit(e.zeit)}<small>#${e.nr}</small></div>
@@ -381,6 +397,43 @@
     // ---------------------------------------------------------------
     function feld(id, label, attrs = '') { return `<label for="${id}" class="wqm-label">${label}</label><input id="${id}" class="wqm-input" ${attrs}>`; }
     function janein(id, label) { return `<label class="wqm-check"><input type="checkbox" id="${id}"> ${label}</label>`; }
+
+    function teamBearbeiten() {
+        const d = state.data;
+        if (!current(session) || !d?.aktiv || d.schreibbar === false || !Array.isArray(d.team)) return;
+        const opened = oeffne('Team dieser Schicht', `<div class="wqm-sheet-body">
+            <label for="wq_team" class="wqm-label">Eine Wachperson pro Zeile</label>
+            <textarea id="wq_team" class="wqm-input" rows="6" maxlength="20100">${esc(d.team.join('\n'))}</textarea>
+            <p class="wqm-muted">Diese Liste gehört zum Wachbuch. Sie ändert weder den Dienstplan noch die Zeiterfassung.</p>
+            <div class="wqm-err" id="wq_team_err" role="alert"></div></div>
+            <div class="wqm-sheet-footer"><button type="button" class="wqm-primary" id="wq_team_save" data-wqm-submit onclick="WQm.teamSpeichern()">Speichern</button></div>`);
+        const btn = opened && document.getElementById('wq_team_save');
+        if (btn) btn.dataset.einsatz = d.schicht.einsatz_id;
+    }
+
+    async function teamSpeichern() {
+        const ctx = session;
+        const btn = document.getElementById('wq_team_save');
+        const err = document.getElementById('wq_team_err');
+        const einsatz_id = btn?.dataset.einsatz;
+        if (!current(ctx) || !einsatz_id || state.data?.schicht?.einsatz_id !== einsatz_id || !err) return;
+        const team = document.getElementById('wq_team').value.split('\n').map(n => n.trim()).filter(Boolean);
+        if (!team.length || team.length > 100 || team.some(n => n.length > 200)) {
+            err.textContent = 'Bitte 1 bis 100 Namen mit jeweils höchstens 200 Zeichen eingeben.';
+            return;
+        }
+        btn.disabled = true;
+        const r = await req('PUT', '/wachbuch/team', { einsatz_id, team }, false, ctx);
+        if (!current(ctx) || r.stale || !btn.isConnected) return;
+        btn.disabled = false;
+        if (!r.ok) {
+            err.textContent = r.status ? (r.data.error || 'Teamliste konnte nicht gespeichert werden.') : 'Keine Verbindung. Bitte erneut versuchen.';
+            return;
+        }
+        zu(true);
+        toast('Teamliste gespeichert');
+        mount(state.root, cfg);
+    }
 
     function neu(art, refId = null, besucherId = null) {
         if (!current(session) || !state.data?.aktiv || state.data.schreibbar === false) return;
@@ -590,7 +643,8 @@
     }
 
     window.WQm = {
-        mount, flush, reset, neu, speichern, oeffne, zu, umgesetzt, pdf, bestaetigen, ladeDa, _verkleinern: verkleinern,
+        mount, flush, reset, neu, speichern, oeffne, zu, umgesetzt, teamBearbeiten, teamSpeichern,
+        pdf, bestaetigen, ladeDa, _verkleinern: verkleinern,
         hinweis(value) {
             if (!current(session) || !session.owner) return null;
             const key = 'cx_qm_uebergabe:' + session.owner;

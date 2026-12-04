@@ -57,6 +57,7 @@ Route::prefix('qm')->middleware('permission:qm.view')->group(function () {
     Route::post('/wachbuch/eintraege/{id}/erledigt', [WachbuchblattController::class, 'erledigt'])->whereNumber('id');
     Route::post('/wachbuch/blaetter/{id}/gegenzeichnen', [WachbuchblattController::class, 'gegenzeichnen'])->whereNumber('id');
     Route::post('/wachbuch/objekte/{objId}/tag/{datum}/bericht/freigeben', [WachbuchblattController::class, 'berichtFreigeben']);
+    Route::put('/wachbuch/objekte/{objId}/schichten/{einsatzId}/schreiber', [WachbuchblattController::class, 'schreiber']);
 
     Route::put('/objekte/{objId}/einstellung', [ObjektController::class, 'einstellung']);
     Route::post('/objekte/{objId}/dienstanweisungen', [DienstanweisungController::class, 'store']);

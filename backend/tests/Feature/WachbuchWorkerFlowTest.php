@@ -75,8 +75,10 @@ class WachbuchWorkerFlowTest extends TestCase
             $t->date('datum');
             $t->string('ist_start')->nullable();
             $t->string('ist_ende')->nullable();
+            $t->string('pruefung')->nullable();
         });
         $s->create('einsatz_mitarbeiter', function (Blueprint $t) {
+            $t->id();
             $t->string('einsatz_id');
             $t->string('dienst_nr');
         });
@@ -117,10 +119,10 @@ class WachbuchWorkerFlowTest extends TestCase
         parent::tearDown();
     }
 
-    private function workerRequest(array $body = [], string $method = 'POST'): Request
+    private function workerRequest(array $body = [], string $method = 'POST', string $worker = 'W2'): Request
     {
         $request = Request::create('/api/worker-app/qm/wachbuch', $method, $body);
-        $request->attributes->set('worker_dienst_nr', 'W2');
+        $request->attributes->set('worker_dienst_nr', $worker);
         app()->instance('request', $request);
         return $request;
     }
@@ -173,6 +175,93 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertTrue(Hash::check('123456', $zugang->pin_hash));
         $this->assertSame($pinHash, $zugang->pin_hash);
         $this->assertSame('W1', Qm::t('qm_terminal_sitzungen')->first()->dienst_nr);
+    }
+
+    public function test_office_day_identifies_sheets_for_the_same_shift_without_grouping_office_records(): void
+    {
+        $day = Qm::wachbuchTag();
+        Qm::t('einsaetze')->insert([
+            'einsatz_id' => 'OA-SHIFT', 'obj_id' => 'OA', 'datum' => $day,
+            'ist_start' => '06:00:00', 'ist_ende' => '14:00:00',
+        ]);
+        WachbuchService::blattFuerSchicht('OA-SHIFT', 'W1');
+        WachbuchService::blattFuerSchicht('OA-SHIFT', 'W2');
+        WachbuchService::bueroBlatt('OA', $day);
+        $u = new CentralUser(['tenant_id' => 1, 'name' => 'Büro', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $request = $this->workerRequest([], 'GET');
+        $request->setUserResolver(fn () => $u);
+
+        $payload = (new WachbuchblattController())->tag($request, 'OA', $day)->getData(true);
+        $sheets = collect($payload['blaetter'])->keyBy('dienst_nr');
+        $this->assertSame('OA-SHIFT', $sheets['W1']['einsatz_id']);
+        $this->assertSame('OA-SHIFT', $sheets['W2']['einsatz_id']);
+        $this->assertSame('06:00', $sheets['W1']['plan_von']);
+        $this->assertSame('14:00', $sheets['W2']['plan_bis']);
+        $this->assertNull($sheets['']['einsatz_id']);
+    }
+
+    public function test_only_assigned_worker_writes_and_next_writer_reads_completed_shifts_from_same_site_and_day(): void
+    {
+        (require database_path('migrations/tenant/2026_12_04_010000_add_wachbuch_schreiber_to_einsaetze.php'))->up();
+        $day = Qm::wachbuchTag();
+        $oldDay = Carbon::parse($day)->subDay()->toDateString();
+        $office = new WachbuchblattController();
+        $worker = new WaWachbuchController();
+        $u = new CentralUser(['tenant_id' => 1, 'name' => 'Büro', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $u->id = 1;
+        $officeRequest = function (array $body = [], string $method = 'GET') use ($u) {
+            $r = $this->workerRequest($body, $method);
+            $r->setUserResolver(fn () => $u);
+            return $r;
+        };
+        foreach ([
+            ['FIRST', 'OA', $day, '06:00', '08:00', null],
+            ['NEXT', 'OA', $day, '08:00', '14:00', null],
+            ['OTHER', 'OB', $day, '06:00', '08:00', 'W1'],
+            ['OLD', 'OA', $oldDay, '06:00', '08:00', 'W1'],
+        ] as [$id, $obj, $date, $start, $end, $writer]) {
+            Qm::t('einsaetze')->insert(['einsatz_id' => $id, 'obj_id' => $obj, 'datum' => $date, 'pruefung' => 'geplant',
+                'ist_start' => $start, 'ist_ende' => $end, 'wachbuch_schreiber' => $writer]);
+        }
+        foreach ([['FIRST', 'W1'], ['NEXT', 'W1'], ['NEXT', 'W2'], ['OTHER', 'W1'], ['OLD', 'W1']] as [$id, $dn]) {
+            Qm::t('einsatz_mitarbeiter')->insert(['einsatz_id' => $id, 'dienst_nr' => $dn]);
+        }
+        $days = $office->tage($officeRequest(['monat' => substr($day, 0, 7)]), 'OA')->getData(true)['tage'];
+        $this->assertSame('geplant', $days[0]['status']);
+        $this->assertCount(2, $office->tag($officeRequest(), 'OA', $day)->getData(true)['schichten']);
+        $this->assertSame(404, $office->schreiber($officeRequest(['dienst_nr' => 'W1'], 'PUT'), 'OB', 'FIRST')->getStatusCode());
+        $this->assertSame(422, $office->schreiber($officeRequest(['dienst_nr' => 'W2'], 'PUT'), 'OA', 'FIRST')->getStatusCode());
+        $this->assertSame(200, $office->schreiber($officeRequest(['dienst_nr' => 'W1'], 'PUT'), 'OA', 'FIRST')->getStatusCode());
+        $this->assertSame(200, $office->schreiber($officeRequest(['dienst_nr' => 'W2'], 'PUT'), 'OA', 'NEXT')->getStatusCode());
+
+        foreach (['FIRST', 'OTHER', 'OLD'] as $id) {
+            $sheet = WachbuchService::blattFuerSchicht($id, 'W1');
+            WachbuchService::append($sheet, ['art' => 'notiz', 'text' => $id . ' note'], ['quelle' => 'app', 'dienst_nr' => 'W1']);
+            Qm::t('qm_wb_blaetter')->where('id', $sheet->id)->update([
+                'geoeffnet_am' => now()->subHours(3), 'geschlossen_am' => now()->subHours(2),
+            ]);
+        }
+        foreach (['W1', 'W2'] as $dn) {
+            Qm::t('zeiterfassung')->insert(['einsatz_id' => 'NEXT', 'dienst_nr' => $dn, 'status' => 'aktiv', 'clock_in' => now()]);
+        }
+        $denied = $worker->show($this->workerRequest([], 'GET', 'W1'))->getData(true);
+        $this->assertFalse($denied['aktiv']);
+        $this->assertArrayNotHasKey('vorherige_eintraege', $denied);
+        $this->assertSame(403, $worker->store($this->workerRequest(['art' => 'notiz', 'text' => 'Denied'], 'POST', 'W1'))->getStatusCode());
+        $data = $worker->show($this->workerRequest([], 'GET'))->getData(true);
+        $this->assertTrue($data['schreibbar']);
+        $this->assertSame(['FIRST note'], array_column($data['vorherige_eintraege'], 'text'));
+
+        $team = ['einsatz_id' => 'NEXT', 'team' => ['On-site One', 'On-site Two']];
+        $this->assertSame(403, $worker->teamSpeichern($this->workerRequest($team, 'PUT', 'W1'))->getStatusCode());
+        $this->assertSame(200, $worker->teamSpeichern($this->workerRequest($team, 'PUT'))->getStatusCode());
+        $this->assertSame($team['team'], $worker->show($this->workerRequest([], 'GET'))->getData(true)['team']);
+        $this->assertSame($team['team'], collect($office->tag($officeRequest(), 'OA', $day)->getData(true)['schichten'])
+            ->firstWhere('einsatz_id', 'NEXT')['team']);
+        $this->assertSame(2, Qm::t('zeiterfassung')->where('einsatz_id', 'NEXT')->count());
+        $this->assertSame(2, Qm::t('einsatz_mitarbeiter')->where('einsatz_id', 'NEXT')->count());
+        Qm::t('einsatz_mitarbeiter')->where('einsatz_id', 'NEXT')->where('dienst_nr', 'W2')->delete();
+        $this->assertFalse($worker->show($this->workerRequest([], 'GET'))->getData(true)['aktiv']);
     }
 
     public function test_office_day_pdf_uses_tagesbericht_even_without_report_requirement(): void
@@ -260,4 +349,28 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertStringNotContainsString('Schlüssel', $view['zusammenfassung']);
         $this->assertArrayHasKey('schluessel', $archive);
     }
+
+    public function test_office_counts_exclude_hidden_key_entries_and_their_corrections(): void
+    {
+        $day = Qm::wachbuchTag();
+        $sheet = WachbuchService::bueroBlatt('OA', $day);
+        $note = WachbuchService::append($sheet, ['art' => 'notiz', 'text' => 'Visible'], ['quelle' => 'buero']);
+        $key = Qm::t('qm_wb_eintraege')->insertGetId(['obj_id' => 'OA', 'blatt_id' => $sheet->id, 'nr' => 2,
+            'art' => 'schluessel', 'hash' => str_repeat('a', 64)]);
+        Qm::t('qm_wb_eintraege')->insert(['obj_id' => 'OA', 'blatt_id' => $sheet->id, 'nr' => 3,
+            'art' => 'berichtigung', 'ref_id' => $key, 'hash' => str_repeat('b', 64)]);
+        Qm::t('qm_wb_fotos')->insert(['eintrag_id' => $key, 'pfad' => 'hidden.jpg']);
+
+        $user = new CentralUser(['tenant_id' => 1, 'name' => 'Office', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $user->id = 1;
+        $request = $this->workerRequest(['monat' => substr($day, 0, 7)], 'GET');
+        $request->setUserResolver(fn () => $user);
+        $controller = new WachbuchblattController();
+        $this->assertSame(1, (int) $controller->objekt($request, 'OA')->getData(true)['monate'][0]['eintraege']);
+        $counts = $controller->tage($request, 'OA')->getData(true)['tage'][0];
+        $this->assertSame(1, $counts['eintraege']);
+        $this->assertSame(0, $counts['fotos']);
+        $this->assertSame([$note->id], array_column($controller->tag($request, 'OA', $day)->getData(true)['eintraege'], 'id'));
+    }
+
 }

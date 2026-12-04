@@ -30,6 +30,31 @@ PWA="$ROOT/frontend/worker"
 DESK="${WORKER_DESK:-$(cd "$ROOT/.." && pwd)/clood-x-desktop/renderer}"
 
 [ -d "$SOT" ] || { echo "source of truth missing: $SOT" >&2; exit 1; }
+
+if [ "${1:-}" = "--wachbuch-pwa" ]; then
+    # Sync only the feature assets, without touching unrelated PWA/desktop work.
+    rel=assets/js/qm-wachbuch.js
+    if [ -n "$(git -C "$ROOT" status --porcelain -- "frontend/worker/$rel")" ] &&
+        ! cmp -s "$SOT/$rel" "$PWA/$rel"; then
+        echo "PWA Wachbuch has local changes; reconcile the source before syncing." >&2
+        exit 1
+    fi
+    cmp -s <(sed '/^const CACHE_NAME = /d; /qm-wachbuch\.js?v=/d' "$SOT/sw.js") \
+        <(sed '/^const CACHE_NAME = /d; /qm-wachbuch\.js?v=/d' "$PWA/sw.js") ||
+        { echo "PWA and source service workers differ outside the Wachbuch version; reconcile them first." >&2; exit 1; }
+    cn="$(sed -n "s/.*CACHE_NAME = '[^0-9]*\([0-9]*\)'.*/\1/p" "$SOT/sw.js" | head -1)"
+    wb="$(sed -n 's/.*qm-wachbuch\.js?v=\([a-zA-Z0-9]*\).*/\1/p' "$SOT/sw.js" | head -1)"
+    [ -n "$cn" ] && [ -n "$wb" ] && grep -Fq "register('sw.js?v=$cn')" "$PWA/index.php" &&
+        grep -Fq "qm-wachbuch.js?v=$wb\"" "$PWA/index.php" ||
+        { echo "PWA entry must match the source Wachbuch and service worker versions." >&2; exit 1; }
+    for f in "$rel" sw.js; do
+        cp "$SOT/$f" "$PWA/$f"
+        cmp "$SOT/$f" "$PWA/$f"
+    done
+    echo "PWA Wachbuch synced and verified (cache v$cn); desktop renderer untouched."
+    exit 0
+fi
+
 [ -d "$DESK" ] || { echo "desktop renderer missing: $DESK" >&2; exit 1; }
 
 # Do not silently overwrite edits in either deployment copy.

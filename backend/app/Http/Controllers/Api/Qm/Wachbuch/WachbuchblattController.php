@@ -12,6 +12,7 @@ use App\Support\Qm\Qm;
 use App\Support\Qm\QmRechte;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -31,16 +32,27 @@ class WachbuchblattController extends Controller
             ->where('o.obj_id', $objId)->first(['o.obj_id', 'o.objektname', 'o.adresse', 'o.plz', 'o.stadt', 'o.ansprechpartner', 'o.kontakt_telefon', 'k.kundenname']);
         $cfg = Qm::objektEinstellung($objId);
         $da = DienstanweisungService::aktuelle($objId);
-        $monate = Qm::t('qm_wb_blaetter as b')->leftJoin('qm_wb_eintraege as w', 'w.blatt_id', '=', 'b.id')
+        $monate = Qm::t('qm_wb_blaetter as b')->leftJoin('qm_wb_eintraege as w', function ($join) {
+            WachbuchService::sichtbareEintraege($join->on('w.blatt_id', '=', 'b.id'))->where('w.art', '!=', 'teamliste');
+        })
             ->where('b.obj_id', $objId)
-            ->selectRaw("DATE_FORMAT(b.datum, '%Y-%m') AS monat, COUNT(DISTINCT b.datum) AS tage, COUNT(w.id) AS eintraege,
+            ->selectRaw("SUBSTR(b.datum, 1, 7) AS monat, COUNT(DISTINCT b.datum) AS tage, COUNT(w.id) AS eintraege,
                 SUM(w.art IN ('vorkommnis','alarm')) AS vorkommnisse")
-            ->groupBy('monat')->orderByDesc('monat')->limit(36)->get();
+            ->groupBy('monat')->orderByDesc('monat')->limit(36)->get()->keyBy('monat');
+        $plantage = $this->plantage($objId);
+        if ($plantage->isNotEmpty()) {
+            $erfasst = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->whereIn('datum', $plantage)->distinct()->pluck('datum');
+            foreach ($plantage->diff($erfasst)->countBy(fn ($datum) => substr($datum, 0, 7)) as $monat => $anzahl) {
+                $m = $monate[$monat] ?? (object) ['monat' => $monat, 'tage' => 0, 'eintraege' => 0, 'vorkommnisse' => 0];
+                $m->tage += $anzahl;
+                $monate[$monat] = $m;
+            }
+        }
         return response()->json([
             'objekt' => $o, 'einstellung' => $cfg,
             'objektleiter' => $cfg->objektleiter_id ? (Qm::userNames()[(int) $cfg->objektleiter_id] ?? null) : null,
             'dienstanweisung' => $da ? DienstanweisungService::format($da) : null,
-            'monate' => $monate,
+            'monate' => $monate->sortKeysDesc()->take(36)->values(),
         ]);
     }
 
@@ -53,7 +65,7 @@ class WachbuchblattController extends Controller
         $bis = Carbon::parse($von)->endOfMonth()->toDateString();
 
         $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->whereBetween('datum', [$von, $bis])->get();
-        $zahlen = Qm::t('qm_wb_eintraege as w')->whereIn('w.blatt_id', $blaetter->pluck('id'))
+        $zahlen = WachbuchService::sichtbareEintraege(Qm::t('qm_wb_eintraege as w'))->where('w.art', '!=', 'teamliste')->whereIn('w.blatt_id', $blaetter->pluck('id'))
             ->leftJoin('qm_wb_fotos as f', 'f.eintrag_id', '=', 'w.id')
             ->selectRaw("w.blatt_id, COUNT(DISTINCT w.id) AS n, COUNT(f.id) AS fotos,
                 COUNT(DISTINCT CASE WHEN w.art IN ('vorkommnis','alarm') THEN w.id END) AS vk")
@@ -73,8 +85,22 @@ class WachbuchblattController extends Controller
                 'vorkommnisse' => $bl->sum(fn ($b) => (int) ($zahlen[$b->id]->vk ?? 0)),
                 'status' => $status,
             ];
-        })->sortKeysDesc()->values();
-        return response()->json(['monat' => $monat, 'tage' => $tage]);
+        });
+        foreach ($this->plantage($objId, $von, $bis) as $datum) {
+            if (!isset($tage[$datum])) $tage[$datum] = [
+                'datum' => $datum, 'wachpersonen' => [], 'eintraege' => 0, 'fotos' => 0, 'vorkommnisse' => 0, 'status' => 'geplant',
+            ];
+        }
+        return response()->json(['monat' => $monat, 'tage' => $tage->sortKeysDesc()->values()]);
+    }
+
+    private function plantage(string $objId, ?string $von = null, ?string $bis = null)
+    {
+        if (!WachbuchService::schreiberVerfuegbar() || !WachbuchService::aktiv($objId)) return collect();
+        $heute = Qm::wachbuchTag();
+        $ende = Carbon::parse($heute)->addDays(45)->toDateString();
+        return Qm::t('einsaetze')->where('obj_id', $objId)->where('pruefung', 'geplant')
+            ->whereBetween('datum', [max($von ?? $heute, $heute), min($bis ?? $ende, $ende)])->distinct()->pluck('datum');
     }
 
     /** GET /api/qm/wachbuch/objekte/{objId}/tag/{datum} — complete log of one day. */
@@ -83,15 +109,36 @@ class WachbuchblattController extends Controller
         if ($e = $this->nichtBereit() ?? $this->objektOderFehler($request->user(), $objId)) return $e;
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum)) return response()->json(['error' => 'Ungültiges Datum'], 422);
         $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)->orderBy('geoeffnet_am')->get();
-        $einsaetze = Qm::t('einsaetze')->whereIn('einsatz_id', $blaetter->pluck('einsatz_id')->filter())->get(['einsatz_id', 'ist_start', 'ist_ende'])->keyBy('einsatz_id');
+        $mitSchreiber = WachbuchService::schreiberVerfuegbar();
+        $einsaetze = Qm::t('einsaetze')->where('obj_id', $objId)->where(function ($q) use ($blaetter, $mitSchreiber, $datum) {
+            $q->whereIn('einsatz_id', $blaetter->pluck('einsatz_id')->filter());
+            if ($mitSchreiber) $q->orWhere(fn ($p) => $p->where('datum', $datum)->where('pruefung', 'geplant'));
+        })->get()->keyBy('einsatz_id');
+        $eintraege = WachbuchService::eintraege($blaetter->pluck('id')->all());
+        $kandidaten = $mitSchreiber ? WachbuchService::schreiberKandidaten($einsaetze->keys())
+            ->orderBy('m.vorname')->orderBy('m.name')
+            ->get(['em.einsatz_id', 'em.dienst_nr', 'm.vorname', 'm.name'])->groupBy('einsatz_id') : collect();
+        $schichtProBlatt = $blaetter->pluck('einsatz_id', 'id');
+        $teamProSchicht = collect($eintraege)->where('art', 'teamliste')->groupBy(fn ($e) => $schichtProBlatt->get($e['blatt_id']));
         $users = Qm::userNames();
         // Countersignatures withdrawn by a later entry (see WachbuchService::append).
         $aufgehoben = Qm::t('qm_verlauf')->where('tabelle', 'wachbuch_blatt')->where('aktion', 'gegenzeichnung_aufgehoben')
             ->whereIn('datensatz_id', $blaetter->pluck('id')->map(fn ($i) => (string) $i))->orderBy('id')->pluck('zeit', 'datensatz_id');
         return response()->json([
             'datum' => $datum,
+            'schichten' => $einsaetze->values()->map(fn ($s) => [
+                'einsatz_id' => $s->einsatz_id, 'plan_von' => substr((string) $s->ist_start, 0, 5),
+                'plan_bis' => substr((string) $s->ist_ende, 0, 5),
+                'schreiber' => $s->wachbuch_schreiber ?? null,
+                'team' => WachbuchService::teamListe($teamProSchicht->get($s->einsatz_id, collect())->all()),
+                'kandidaten' => $mitSchreiber ? $kandidaten->get($s->einsatz_id, collect())->map(fn ($m) => [
+                    'dienst_nr' => $m->dienst_nr, 'name' => trim($m->vorname . ' ' . $m->name),
+                ])->values() : [],
+            ]),
+            'darf_schreiber_waehlen' => $mitSchreiber && $datum >= Qm::wachbuchTag()
+                && WachbuchService::aktiv($objId) && QmRechte::darf($request->user(), 'wachbuch_gegenzeichnen'),
             'blaetter' => $blaetter->map(fn ($b) => [
-                'id' => (int) $b->id, 'dienst_nr' => $b->dienst_nr,
+                'id' => (int) $b->id, 'dienst_nr' => $b->dienst_nr, 'einsatz_id' => $b->einsatz_id,
                 'name' => !empty($b->objektbuch_tag) ? 'Objektwachbuch · Teamleitung' : ($b->dienst_nr ? Qm::workerName($b->dienst_nr) : 'Büro'),
                 'plan_von' => isset($einsaetze[$b->einsatz_id]) ? substr((string) $einsaetze[$b->einsatz_id]->ist_start, 0, 5) : null,
                 'plan_bis' => isset($einsaetze[$b->einsatz_id]) ? substr((string) $einsaetze[$b->einsatz_id]->ist_ende, 0, 5) : null,
@@ -105,8 +152,33 @@ class WachbuchblattController extends Controller
                 'laeuft' => $b->einsatz_id ? !$b->geschlossen_am : substr((string) $b->datum, 0, 10) >= Qm::wachbuchTag(),
             ])->values(),
             'fotopflicht' => (bool) Qm::objektEinstellung($objId)->fotopflicht,
-            'eintraege' => WachbuchService::eintraege($blaetter->pluck('id')->all()),
+            'eintraege' => array_values(array_filter($eintraege, fn ($e) => $e['art'] !== 'teamliste')),
         ]);
+    }
+
+    public function schreiber(Request $request, string $objId, string $einsatzId)
+    {
+        $u = $request->user();
+        if ($e = $this->nichtBereit() ?? $this->objektOderFehler($u, $objId) ?? $this->rechtOderFehler($u, 'wachbuch_gegenzeichnen')) return $e;
+        [$d, $err] = Qm::pruefe($request->all(), ['dienst_nr' => 'required|string|max:10']);
+        if ($err) return Qm::fehler($err);
+        if (!WachbuchService::schreiberVerfuegbar() || !WachbuchService::aktiv($objId)) {
+            return response()->json(['error' => 'Die Schreibberechtigung ist für dieses Wachbuch nicht verfügbar.'], 409);
+        }
+        return DB::connection('tenant')->transaction(function () use ($objId, $einsatzId, $d, $u) {
+            $s = Qm::t('einsaetze')->where('obj_id', $objId)->where('einsatz_id', $einsatzId)->lockForUpdate()->first();
+            if (!$s) return response()->json(['error' => 'Schicht nicht gefunden.'], 404);
+            if ($s->datum < Qm::wachbuchTag()) return response()->json(['error' => 'Vergangene Schichten können nicht neu zugeteilt werden.'], 409);
+            $dienstNr = $d['dienst_nr'];
+            $kandidat = WachbuchService::schreiberKandidaten([$einsatzId])->where('em.dienst_nr', $dienstNr)->exists();
+            if (!$kandidat) return Qm::fehler(['dienst_nr' => ['Bitte eine aktive, für diese Schicht geplante Person auswählen.']]);
+            if ($s->wachbuch_schreiber !== $dienstNr) {
+                Qm::t('einsaetze')->where('obj_id', $objId)->where('einsatz_id', $einsatzId)->update(['wachbuch_schreiber' => $dienstNr]);
+                Qm::log('wachbuch_schicht', $einsatzId, 'schreiber', ['dienst_nr' => $s->wachbuch_schreiber], ['dienst_nr' => $dienstNr], $u);
+                DB::connection('tenant')->afterCommit(fn () => Qm::changed('wachbuch', $objId));
+            }
+            return response()->json(['success' => true]);
+        });
     }
 
     private function datumGueltig(string $datum): bool
@@ -189,7 +261,7 @@ class WachbuchblattController extends Controller
         $blatt = null;
         if (!empty($d['ref_id'])) {
             $ref = Qm::t('qm_wb_eintraege')->find((int) $d['ref_id']);
-            if (!$ref || $ref->obj_id !== $objId || in_array($ref->art, ['berichtigung', 'schluessel'], true)) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
+            if (!$ref || $ref->obj_id !== $objId || in_array($ref->art, ['berichtigung', 'schluessel', 'teamliste'], true)) return response()->json(['error' => 'Eintrag nicht gefunden'], 404);
             $blatt = Qm::t('qm_wb_blaetter')->find($ref->blatt_id);
             if ($blatt && ($blatt->gegengezeichnet_am || !empty($blatt->objektbuch_tag))) {
                 $datum = substr((string) $blatt->datum, 0, 10);
