@@ -328,11 +328,19 @@ function qmDetailsText(e) {
     return (parts[e.art] || []).filter(Boolean).join(' · ');
 }
 
+function qmEintragZeigen(id) {
+    const target = document.getElementById('qmE_' + id);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest' });
+}
+
 function qmEintragHtml(e, wer = '') {
     const det = qmDetailsText(e);
     const struck = e.berichtigt_durch ? ' qm-berichtigt' : '';
     const blattGesperrt = !!(qm.cache.tag?.blaetter || []).find(b => b.id === e.blatt_id)?.gegengezeichnet_am;
-    return `<div class="qm-eintrag qm-art-${qmE(e.art)}${e.wichtig ? ' qm-wichtig' : ''}${struck}" id="qmE_${e.id}">
+    const original = e.ref_id ? (qm.cache.tag?.eintraege || []).find(x => x.id === e.ref_id) : null;
+    return `<div class="qm-eintrag qm-art-${qmE(e.art)}${e.wichtig ? ' qm-wichtig' : ''}${struck}" id="qmE_${e.id}" tabindex="-1">
         <div class="qm-eintrag-zeit">${qmE(qmTime(e.zeit))}<span class="crm-muted">#${e.nr}</span></div>
         <div class="qm-eintrag-icon">${qmIcon(QM_WB_ART_ICON[e.art] || 'notes')}</div>
         <div class="qm-eintrag-body">
@@ -340,7 +348,7 @@ function qmEintragHtml(e, wer = '') {
                 ${e.auto ? qmBadge('automatisch') : ''}${e.nachgereicht ? qmBadge('nachgereicht · erfasst ' + qmTime(e.erfasst_am), 'warn') : ''}
                 ${qm.cache.tag?.fotopflicht && e.art === 'vorkommnis' && !e.fotos?.length ? qmBadge('Foto fehlt (Fotopflicht)', 'err') : ''}
                 ${e.status === 'offen' ? qmBadge('offen', 'err') : ''}${e.status === 'erledigt' && ['vorkommnis', 'alarm'].includes(e.art) ? qmBadge('erledigt', 'ok') : ''}
-                ${e.ref_id ? `<a href="#qmE_${e.ref_id}" class="crm-muted">berichtigt #${(qm.cache.tag?.eintraege || []).find(x => x.id === e.ref_id)?.nr ?? ''}</a>` : ''}</div>
+                ${original ? `<md-text-button onclick="qmEintragZeigen(${Number(e.ref_id)})">berichtigt #${qmE(original.nr)}</md-text-button>` : (e.ref_id ? '<span class="crm-muted">Berichtigung</span>' : '')}</div>
             ${e.text ? `<div class="qm-eintrag-text">${qmE(e.text)}</div>` : ''}
             ${det ? `<div class="crm-sub">${qmE(det)}</div>` : ''}
             ${e.fotos?.length ? `<div class="qm-fotos">${e.fotos.map(f => `<img data-qm-src="${QM_API}/wachbuch/fotos/${f.id}" alt="Foto" onclick="qmFotoGross('${QM_API}/wachbuch/fotos/${f.id}', ${qmE(JSON.stringify((f.lat ? f.lat + ', ' + f.lng + ' ±' + (f.genauigkeit_m || 0) + ' m' : 'ohne GPS') + (f.entfernung_objekt_m != null ? ' · ' + f.entfernung_objekt_m + ' m vom Ort' : '') + (f.nicht_am_objekt ? ' · nicht am Objekt' : '')))})">`).join('')}</div>` : ''}

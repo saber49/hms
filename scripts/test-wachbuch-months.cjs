@@ -40,6 +40,25 @@ test('a dated notification retains its requested day and month', () => {
     assert.equal(context.window._pageParams.get('datum'), '2026-11-29');
 });
 
+test('a correction focuses the original entry without changing the page fragment', () => {
+    const { context, qm, node } = harness();
+    context.qmTime = () => '08:00';
+    context.qmCan = () => false;
+    context.window.location = { hash: '#qm_wachbuch' };
+    qm.cache.tag = { eintraege: [{ id: 8, nr: 2 }] };
+    const correction = { id: 9, ref_id: 8, art: 'berichtigung', art_label: 'Berichtigung', details: {} };
+    assert.match(context.qmEintragHtml(correction), /onclick="qmEintragZeigen\(8\)"/);
+    assert.doesNotMatch(context.qmEintragHtml(correction), /href="#qmE_/);
+    const events = [];
+    node('qmE_8').focus = () => events.push('focus');
+    node('qmE_8').scrollIntoView = () => events.push('scroll');
+    context.qmEintragZeigen(8);
+    assert.deepEqual(events, ['focus', 'scroll']);
+    assert.equal(context.window.location.hash, '#qm_wachbuch');
+    qm.cache.tag.eintraege = [];
+    assert.doesNotMatch(context.qmEintragHtml(correction), /qmEintragZeigen/);
+});
+
 test('November records are shown without inventing an empty December', async () => {
     const { context, qm, node, months } = harness();
     qm.wb.monat = '2026-12';

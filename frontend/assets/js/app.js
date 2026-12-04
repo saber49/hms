@@ -138,7 +138,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     // Debounce initial load — prevents wasted API calls during rapid F5/reload
     setTimeout(() => {
-        const initialPage = window.location.hash.replace('#', '') || 'dashboard';
+        const hash = window.location.hash.slice(1);
+        const initialPage = /^qmE_\d+$/.test(hash) ? 'qm_wachbuch' : (hash || 'dashboard');
         loadPage(initialPage);
         updateIncomingBadge();
         initChat();
@@ -169,6 +170,12 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         const full = window.location.hash.replace('#', '');
+        // Old correction links used entry anchors where the router expects a page.
+        if (/^qmE_\d+$/.test(full)) {
+            history.replaceState(history.state, '', '#qm_wachbuch');
+            if (currentPage !== 'qm_wachbuch') loadPage('qm_wachbuch');
+            return;
+        }
         const page = full.split(/[?&]/)[0];
         if (!page || page === 'app_sso') return;
         if (page === currentPage) {
@@ -600,7 +607,7 @@ const QM_MODULE_SCRIPTS = [
     '01-qm-core', '02-qm-wachbuch', '03-qm-uebersicht', '04-qm-objekte',
     '05-qm-reklamationen', '06-qm-massnahmen', '07-qm-einstellungen', '99-qm-live',
 ].map(f => 'assets/js/qm/' + f + '.js?v=' + ({
-    '02-qm-wachbuch': '20261204wbrollback1',
+    '02-qm-wachbuch': '20261204wbcorrection1',
     '04-qm-objekte': '20261204objektlayout1',
     '07-qm-einstellungen': '20261204qmsettings1',
 }[f] || '20261129sweep1'));
