@@ -31,6 +31,7 @@ class WachbuchService
     public const MANUELL = ['notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'uebergabe', 'foto', 'hinweis', 'berichtigung'];
 
     public const FREIGABE_DURCH = ['objektleitung', 'auftraggeber', 'haustechnik', 'empfang', 'liste_kunde', 'ohne'];
+    public const STANDARD_SCHREIBER = ['frueh' => 'wb_standard_frueh', 'abend' => 'wb_standard_abend'];
 
     public static function aktiv(string $objId): bool
     {
@@ -55,6 +56,44 @@ class WachbuchService
     {
         return Qm::t('einsatz_mitarbeiter as em')->join('mitarbeiter as m', 'm.dienst_nr', '=', 'em.dienst_nr')
             ->whereIn('em.einsatz_id', $einsatzIds)->where('m.aktiv', 1);
+    }
+
+    public static function standardsVerfuegbar(): bool
+    {
+        return self::schreiberVerfuegbar() && Qm::memo('wb.standards', fn () =>
+            Schema::connection('tenant')->hasColumns('qm_objekt_einstellungen', array_values(self::STANDARD_SCHREIBER)));
+    }
+
+    public static function standardSchicht(?string $beginn): ?string
+    {
+        $zeit = substr((string) $beginn, 0, 5);
+        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $zeit)) return null;
+        if ($zeit >= '05:00' && $zeit < '12:00') return 'frueh';
+        if ($zeit >= '17:00' && $zeit < '22:00') return 'abend';
+        return null;
+    }
+
+    /** Called in the attendance transaction, before inserting the first check-in. */
+    public static function standardBeimCheckIn(string $einsatzId, string $objId): void
+    {
+        if (!self::standardsVerfuegbar() || !self::aktiv($objId)) return;
+        $defaults = self::standardSchreiber($objId);
+        if (!array_filter($defaults)) return;
+        $shift = Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->where('obj_id', $objId)->lockForUpdate()->first();
+        if (!$shift || $shift->wachbuch_schreiber || $shift->pruefung !== 'geplant'
+            || ($shift->hms_bestaetigt ?? null) === 'nein' || !empty($shift->bestell_storno_at)) return;
+        $writer = $defaults[self::standardSchicht($shift->ist_start)] ?? null;
+        if (!$writer || !self::schreiberKandidaten([$einsatzId])->where('em.dienst_nr', $writer)->exists()
+            || Qm::t('zeiterfassung')->where('einsatz_id', $einsatzId)->lockForUpdate()->first(['id'])) return;
+        // Pin the effective writer so changing an object default cannot revoke offline entries.
+        Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->update(['wachbuch_schreiber' => $writer]);
+        Qm::log('wachbuch_schicht', $einsatzId, 'schreiber_standard', null, ['dienst_nr' => $writer]);
+    }
+
+    public static function standardSchreiber(string $objId): array
+    {
+        $cfg = Qm::objektEinstellung($objId);
+        return array_map(fn ($spalte) => $cfg->{$spalte} ?? null, self::STANDARD_SCHREIBER);
     }
 
     public static function teamListe(array $eintraege): ?array

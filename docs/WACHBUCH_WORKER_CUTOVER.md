@@ -20,6 +20,11 @@ permissions and customer access remain in place.
   shift. During the running shift, only that person sees the Wachbuch section
   under `Dienst` in updated worker clients. Service instructions remain
   available to other workers.
+- `Standard für dieses Objekt` can set one writer for early shifts starting
+  05:00–11:59 and one for evening shifts starting 17:00–21:59. The first
+  check-in fixes the default writer only if the person is active and
+  assigned. A manual shift assignment takes precedence. Editing defaults
+  does not change assignments for shifts that already started.
 
 ## Attendance and daily reports
 

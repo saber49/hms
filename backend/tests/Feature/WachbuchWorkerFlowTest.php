@@ -99,6 +99,7 @@ class WachbuchWorkerFlowTest extends TestCase
             $t->timestamp('clock_out')->nullable();
             $t->timestamp('clock_in_real')->nullable();
             $t->timestamp('clock_out_real')->nullable();
+            $t->string('geo_in')->nullable();
             $t->string('geo_out')->nullable();
             $t->text('notiz')->nullable();
             $t->integer('pause_total')->default(0);
@@ -358,6 +359,65 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertNotContains('OA', array_column($leitstand->index($request)->getData(true)['objekte'], 'obj_id'));
         $this->assertSame(200, (new ObjektController())->einstellung($request, 'OA')->getStatusCode());
         $this->assertContains('OA', array_column($leitstand->index($request)->getData(true)['objekte'], 'obj_id'));
+    }
+
+    public function test_default_writers_apply_at_first_check_in_without_changing_active_or_manual_assignments(): void
+    {
+        foreach ([
+            '2026_12_04_010000_add_wachbuch_schreiber_to_einsaetze.php',
+            '2026_12_05_030000_add_wachbuch_standards_to_qm_objekt_einstellungen.php',
+        ] as $file) (require database_path('migrations/tenant/' . $file))->up();
+        config(['services.worker_geo.enforce' => false]);
+        $day = Qm::wachbuchTag();
+        foreach ([
+            ['EARLY', 'OA', '05:00', '17:00', null, ['W1', 'W2']],
+            ['LATE', 'OA', '17:00', '05:00', null, ['W1', 'W2']],
+            ['MANUAL', 'OA', '05:00', '17:00', 'W2', ['W1', 'W2']],
+            ['ABSENT', 'OA', '05:00', '17:00', null, ['W2']],
+            ['AFTERNOON', 'OA', '14:00', '22:00', null, ['W1', 'W2']],
+            ['ANOTHER', 'OB', '05:00', '17:00', null, ['W1', 'W2']],
+            ['STARTED', 'OA', '05:00', '17:00', null, ['W1', 'W2']],
+        ] as [$id, $obj, $start, $end, $writer, $team]) {
+            Qm::t('einsaetze')->insert(['einsatz_id' => $id, 'obj_id' => $obj, 'datum' => $day, 'pruefung' => 'geplant',
+                'ist_start' => $start, 'ist_ende' => $end, 'wachbuch_schreiber' => $writer]);
+            foreach ($team as $dn) Qm::t('einsatz_mitarbeiter')->insert(['einsatz_id' => $id, 'dienst_nr' => $dn]);
+        }
+        Qm::t('zeiterfassung')->insert(['einsatz_id' => 'STARTED', 'dienst_nr' => 'W1', 'status' => 'beendet', 'clock_in' => now()->subHours(2)]);
+        $office = new WachbuchblattController();
+        $user = new CentralUser(['tenant_id' => 1, 'name' => 'QMB', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $user->id = 1;
+        $req = function (array $body = []) use ($user) {
+            $r = $this->workerRequest($body, $body ? 'PUT' : 'GET');
+            $r->setUserResolver(fn () => $user);
+            return $r;
+        };
+        $this->assertSame(422, $office->standardSchreiber($req(['frueh' => 'W1', 'abend' => 'NONTEAM']), 'OA', $day)->getStatusCode());
+        $this->assertSame(['frueh' => null, 'abend' => null], WachbuchService::standardSchreiber('OA'));
+        $this->assertSame(200, $office->standardSchreiber($req(['frueh' => 'W1', 'abend' => 'W2']), 'OA', $day)->getStatusCode());
+
+        $view = collect($office->tag($req(), 'OA', $day)->getData(true)['schichten'])->keyBy('einsatz_id');
+        $this->assertSame('W1', $view['EARLY']['standard_vorgesehen']);
+        $this->assertSame('W2', $view['LATE']['standard_vorgesehen']);
+        foreach (['MANUAL', 'ABSENT', 'AFTERNOON', 'STARTED'] as $id) {
+            $this->assertNull($view[$id]['standard_vorgesehen']);
+        }
+        foreach (['LATE' => 'OA', 'MANUAL' => 'OA', 'ABSENT' => 'OA', 'AFTERNOON' => 'OA', 'STARTED' => 'OA', 'ANOTHER' => 'OB'] as $id => $obj) {
+            DB::connection('tenant')->transaction(fn () => WachbuchService::standardBeimCheckIn($id, $obj));
+        }
+        $this->assertSame(['LATE' => 'W2', 'MANUAL' => 'W2'], Qm::t('einsaetze')->whereNotNull('wachbuch_schreiber')
+            ->orderBy('einsatz_id')->pluck('wachbuch_schreiber', 'einsatz_id')->all());
+
+        $zeit = new WorkerAppZeitController();
+        $this->assertSame(200, $zeit->clockIn($this->workerRequest(['einsatz_id' => 'EARLY']))->getStatusCode());
+        $this->assertSame(200, $zeit->clockIn($this->workerRequest(['einsatz_id' => 'EARLY'], 'POST', 'W1'))->getStatusCode());
+        $worker = new WaWachbuchController();
+        $this->assertTrue($worker->show($this->workerRequest([], 'GET', 'W1'))->getData(true)['aktiv']);
+        $this->assertFalse($worker->show($this->workerRequest([], 'GET', 'W2'))->getData(true)['aktiv']);
+
+        $this->assertSame(200, $office->standardSchreiber($req(['frueh' => 'W2', 'abend' => null]), 'OA', $day)->getStatusCode());
+        $this->assertTrue(WachbuchService::darfSchreiben('EARLY', 'W1'));
+        $this->assertFalse(WachbuchService::darfSchreiben('EARLY', 'W2'));
+        $this->assertSame('W2', Qm::t('einsaetze')->where('einsatz_id', 'LATE')->value('wachbuch_schreiber'));
     }
 
     public function test_office_day_pdf_uses_tagesbericht_even_without_report_requirement(): void

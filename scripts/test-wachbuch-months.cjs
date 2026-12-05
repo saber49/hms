@@ -222,6 +222,25 @@ test('before the first sheet exists, only the team view can grant access to elig
     assert.doesNotMatch(context.qmWbTeamHtml(plan, true), /data-worker=/);
 });
 
+test('object defaults offer only matching eligible team members and retain saved choices', () => {
+    const { context } = harness();
+    const defaults = { frueh: { dienst_nr: 'W0', name: 'Saved Worker' }, abend: null };
+    const shifts = [
+        { standard_schicht: 'frueh', geplantes_team: [{ dienst_nr: 'W1', name: 'Morning Worker', auswaehlbar: true }] },
+        { standard_schicht: 'abend', geplantes_team: [{ dienst_nr: 'W2', name: 'Evening Worker', auswaehlbar: true },
+            { name: 'External Worker', auswaehlbar: false }] },
+    ];
+    const html = context.qmWbStandardsHtml(defaults, true, shifts);
+    const early = html.match(/name="frueh"[\s\S]*?<\/select>/)[0];
+    const late = html.match(/name="abend"[\s\S]*?<\/select>/)[0];
+    assert.match(early, /value="W0" selected>Saved Worker/);
+    assert.match(early, /Morning Worker/);
+    assert.doesNotMatch(early, /Evening Worker/);
+    assert.match(late, /Evening Worker/);
+    assert.doesNotMatch(late, /Morning Worker|External Worker/);
+    assert.equal(context.qmWbStandardsHtml(defaults, false, shifts), '');
+});
+
 test('one shift has one title and shows clock times beside the worker, before the notes', () => {
     const { context } = harness();
     context.qmCan = () => false;

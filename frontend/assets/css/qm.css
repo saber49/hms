@@ -167,6 +167,19 @@
 .qm-wb-team ul { margin: 0; padding: 0; list-style: none; }
 .qm-wb-team li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
 .qm-wb-team li md-outlined-button, .qm-wb-team li .qm-badge { margin-inline-start: auto; }
+.qm-wb-standards {
+    margin: 0 0 16px; padding: 14px; border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container-low);
+}
+.qm-wb-standards header { display: flex; gap: 10px; align-items: flex-start; }
+.qm-wb-standards header > .material-symbols-outlined { color: var(--md-sys-color-primary); }
+.qm-wb-standards h3 { margin: 0; font-size: var(--md-sys-typescale-title-medium-size); }
+.qm-wb-standards p { margin: 4px 0 12px; color: var(--md-sys-color-on-surface-variant); }
+.qm-wb-standard-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 12px; }
+.qm-wb-standard-fields label { display: grid; gap: 4px; min-width: 0; }
+.qm-wb-standard-fields small { color: var(--md-sys-color-on-surface-variant); }
+.qm-wb-standard-fields select { width: 100%; min-width: 0; }
+.qm-wb-standard-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 .qm-bericht-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .qm-bericht-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--md-sys-typescale-title-medium-size); }
 .qm-bericht-zahlen { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 10px 0; list-style: none; }

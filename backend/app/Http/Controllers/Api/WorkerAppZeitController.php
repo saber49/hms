@@ -326,10 +326,11 @@ class WorkerAppZeitController extends Controller
         // serialises clock-ins per worker; the unique index
         // (uq_zeit_einsatz_dienst) is the last line of defence.
         try {
-            $conflict = DB::connection('tenant')->transaction(function () use ($einsatzId, $dienstNr, $insert, $countedIn) {
+            $conflict = DB::connection('tenant')->transaction(function () use ($einsatzId, $dienstNr, $insert, $countedIn, $check) {
                 DB::connection('tenant')->table('mitarbeiter')->where('dienst_nr', $dienstNr)->lockForUpdate()->first();
                 if ($conflict = $this->clockInConflict($einsatzId, $dienstNr)) return $conflict;
 
+                if ($check->obj_id) WachbuchService::standardBeimCheckIn($einsatzId, (string) $check->obj_id);
                 DB::connection('tenant')->table('zeiterfassung')->insert($insert);
 
                 // Keep the Einsatz-level start/end as the official Bestelleingang plan;

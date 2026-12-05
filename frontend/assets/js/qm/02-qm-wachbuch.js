@@ -353,7 +353,8 @@ async function qmTagLaden(datum, still = false) {
     const offen = qm.cache.tag ? new Set([...box.querySelectorAll('details[open][data-wb-panel]')].map(el => el.dataset.wbPanel)) : null;
     qm.cache.tag = r.data;
     if (dlg.querySelector('#qmWbPane_pdf').hidden) delete dlg.dataset.reportLoaded;
-    team.innerHTML = qmWbTeamHtml(r.data.schichten, r.data.darf_schreiber_waehlen);
+    team.innerHTML = qmWbStandardsHtml(r.data.standard_schreiber, r.data.darf_standard_aendern, r.data.schichten)
+        + qmWbTeamHtml(r.data.schichten, r.data.darf_schreiber_waehlen);
     box.innerHTML = qmSchichtenHtml(r.data.blaetter, r.data.eintraege, datum, offen, r.data.schichten);
     qmLoadImages(box);
 }
@@ -405,6 +406,57 @@ function qmSchichtenHtml(blaetter, eintraege, datum, offen, plan = []) {
         </details>` : ''}`;
 }
 
+function qmWbStandardsHtml(defaults, editable, plan = []) {
+    if (!defaults || !editable) return '';
+    const field = (key, label, starts) => {
+        const current = defaults[key];
+        const workers = new Map();
+        if (current) workers.set(current.dienst_nr, current.name);
+        for (const shift of plan) {
+            if (shift.standard_schicht !== key) continue;
+            for (const p of shift.geplantes_team || []) {
+                if (p.auswaehlbar) workers.set(p.dienst_nr, p.name);
+            }
+        }
+        return `<label><strong>${label}</strong><small>${starts}</small>
+            <select class="crm-input" name="${key}" data-f="${key}">
+                <option value="">Kein Standard</option>
+                ${[...workers].map(([id, name]) => `<option value="${qmE(id)}"${id === current?.dienst_nr ? ' selected' : ''}>${qmE(name)}</option>`).join('')}
+            </select>
+        </label>`;
+    };
+    return `<section class="qm-wb-standards" aria-labelledby="qmWbStandardsTitle">
+        <header>${qmIcon('event_repeat')}<div><h3 id="qmWbStandardsTitle">Standard für dieses Objekt</h3>
+            <p>Wird beim ersten Check-in übernommen, wenn die Person im Team ist. Einzelne Schichten können abweichen.</p></div></header>
+        <div class="qm-wb-standard-fields">
+            ${field('frueh', 'Frühschicht', 'Planbeginn 05:00–11:59 Uhr')}
+            ${field('abend', 'Abendschicht', 'Planbeginn 17:00–21:59 Uhr')}
+        </div>
+        <div class="qm-wb-standard-actions">
+            <md-outlined-button onclick="qmWbStandardsSpeichern(this)"><md-icon slot="icon">save</md-icon>Standard speichern</md-outlined-button>
+        </div>
+    </section>`;
+}
+
+async function qmWbStandardsSpeichern(btn) {
+    const dlg = qmTagDialog();
+    const form = btn.closest('.qm-wb-standards');
+    if (!dlg || !form || dlg._writerSaving) return;
+    const { obj, tag } = dlg.dataset;
+    const body = Object.fromEntries([...form.querySelectorAll('select')].map(el => [el.name, el.value || null]));
+    dlg._writerSaving = true;
+    btn.disabled = true;
+    try {
+        const r = await qmReq('PUT', `${QM_API}/wachbuch/objekte/${encodeURIComponent(obj)}/tag/${tag}/standard-schreiber`, body);
+        if (dlg !== qmTagDialog() || qmFehler(r)) return;
+        showToast('Standard gespeichert');
+        await qmTagLaden(tag, true);
+    } finally {
+        btn.disabled = false;
+        dlg._writerSaving = false;
+    }
+}
+
 function qmWbTeamHtml(plan = [], darfWaehlen = false) {
     const schichten = plan.filter(s => s.geplantes_team?.length);
     if (!schichten.length) return '<p class="crm-muted">Für diesen Tag ist in der Planung kein Team zugewiesen.</p>';
@@ -419,6 +471,7 @@ function qmWbTeamHtml(plan = [], darfWaehlen = false) {
                     : `<span>${qmE(initial)}</span>`}</span>
                     <strong>${qmE(p.name)}</strong>${p.nachunternehmer ? ' <span class="crm-muted">NU</span>' : ''}
                     ${schreibt ? qmBadge('Führt das Wachbuch', 'ok')
+                        : p.auswaehlbar && p.dienst_nr === s.standard_vorgesehen ? qmBadge('Standard beim Check-in', 'info')
                         : darfWaehlen && p.auswaehlbar ? `<md-outlined-button data-worker="${qmE(p.dienst_nr)}" aria-label="${qmE('Wachbuch freigeben für ' + p.name)}" onclick="qmWbSchreiberSpeichern(this)">Wachbuch freigeben</md-outlined-button>` : ''}
                 </li>`;
             }).join('')}</ul>
