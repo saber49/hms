@@ -52,6 +52,7 @@
                     <i class="material-symbols-outlined">login</i><span>Anmelden</span>
                 </button>
             </form>
+            <p><a id="sharedLogin" href="/login.php?portal=customer">Zur zentralen Anmeldung</a></p>
         </div>
 
         <div class="login-footer">&copy; <?php echo date('Y'); ?> Clood-X — Kundenportal</div>
@@ -65,6 +66,7 @@
             return m ? m[1] : null;
         })();
         if (KP_TENANT_SLUG) {
+            document.getElementById('sharedLogin').href += '&tenant_slug=' + encodeURIComponent(KP_TENANT_SLUG);
             document.getElementById('companyName').textContent =
                 KP_TENANT_SLUG.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         }

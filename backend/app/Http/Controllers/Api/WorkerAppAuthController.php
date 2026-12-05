@@ -77,7 +77,13 @@ class WorkerAppAuthController extends Controller
         }
 
         TenantService::switchToTenant($matchedTenant);
-        \App\Support\LoginHint::remember('worker', (string) $request->email, (int) $matchedTenant->id);
+        return response()->json(self::issueSession($matchedTenant, $matchedWorker, (string) $request->email));
+    }
+
+    public static function issueSession(Tenant $matchedTenant, object $matchedWorker, string $email): array
+    {
+        TenantService::assertCurrentMatches((int) $matchedTenant->id);
+        \App\Support\LoginHint::remember('worker', $email, (int) $matchedTenant->id);
 
         // Remember that this worker actually uses the app (first + last login).
         // Drives the green/red "App" badge on the Mitarbeiter card.
@@ -121,7 +127,7 @@ class WorkerAppAuthController extends Controller
             }
         } catch (\Throwable $e) { /* never block a login */ }
 
-        return response()->json([
+        return [
             'success' => true,
             'token'   => $tokenPlain,
             'must_change_password' => $mustChange,
@@ -133,7 +139,7 @@ class WorkerAppAuthController extends Controller
                 'bereich'   => $matchedWorker->bereich,
                 'foto'      => $matchedWorker->foto,
             ],
-        ]);
+        ];
     }
 
     /**

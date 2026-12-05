@@ -77,6 +77,34 @@ class PortalService
 
         [$tenant, $z] = $matches[0];
         TenantService::switchToTenant($tenant);
+        $data = self::issueSession($tenant, $z);
+        TenantService::reset(); Qm::forget();
+        return [$data, null];
+    }
+
+    /** Sign in to an already disambiguated customer account on the active tenant. */
+    public static function loginAccount(Tenant $tenant, object $account, string $password): array
+    {
+        TenantService::assertCurrentMatches((int) $tenant->id);
+        return DB::connection('tenant')->transaction(function () use ($tenant, $account, $password) {
+            // Serialize lockout counters across simultaneous attempts.
+            $z = Qm::t('kunden_portal_zugaenge')->where('id', $account->id)
+                ->where('username', $account->username)->where('aktiv', true)->lockForUpdate()->first();
+            if (!$z || !$z->password || !Qm::t('kunden')->where('kunde_id', $z->kunde_id)->where('aktiv', true)->exists()) {
+                return [null, 401];
+            }
+            if ($z->gesperrt_seit) return [null, 423];
+            if (!Hash::check($password, $z->password)) {
+                self::fehlversuch($z);
+                return [null, 401];
+            }
+            return [self::issueSession($tenant, $z), 200];
+        });
+    }
+
+    private static function issueSession(Tenant $tenant, object $z): array
+    {
+        TenantService::assertCurrentMatches((int) $tenant->id);
         $plain = bin2hex(random_bytes(32));
         DB::connection('mysql')->table('personal_access_tokens')
             ->where('tokenable_type', 'kunden_portal')->where('tokenable_id', $z->id)
@@ -89,8 +117,7 @@ class PortalService
             'created_at' => now(), 'updated_at' => now(),
         ]);
         Qm::t('kunden_portal_zugaenge')->where('id', $z->id)->update(['last_login_at' => now(), 'fehlversuche' => 0]);
-        TenantService::reset(); Qm::forget();
-        return [['token' => $plain, 'tenant_slug' => $tenant->slug, 'passwort_aendern' => (bool) ($z->passwort_aendern ?? false)], null];
+        return ['token' => $plain, 'tenant_slug' => $tenant->slug, 'passwort_aendern' => (bool) ($z->passwort_aendern ?? false)];
     }
 
     private static function fehlversuch(object $z): void

@@ -6,7 +6,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\Tenant;
-use App\Services\OidcPortalAccess;
 use App\Services\TenantService;
 
 /**
@@ -98,11 +97,10 @@ class ResolveWorkerToken
         // Touch last_used_at and slide the inactivity expiry forward so an
         // actively used app never forces a re-login, while an idle (lost)
         // device still expires after TOKEN_TTL_DAYS of no use.
-        $usage = ['last_used_at' => now()];
-        if (!str_starts_with($pat->name ?? '', OidcPortalAccess::TOKEN_PREFIX)) {
-            $usage['expires_at'] = now()->addDays(\App\Http\Controllers\Api\WorkerAppAuthController::TOKEN_TTL_DAYS);
-        }
-        DB::connection('mysql')->table('personal_access_tokens')->where('id', $pat->id)->update($usage);
+        DB::connection('mysql')->table('personal_access_tokens')->where('id', $pat->id)->update([
+            'last_used_at' => now(),
+            'expires_at'   => now()->addDays(\App\Http\Controllers\Api\WorkerAppAuthController::TOKEN_TTL_DAYS),
+        ]);
 
         return $next($request);
     }

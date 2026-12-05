@@ -54,7 +54,7 @@ Route::post('/auth/demo-login', [AuthController::class, 'demoLogin'])->middlewar
 Route::post('/nu-portal/login', [NuPortalController::class, 'login'])->middleware('throttle:login');
 Route::post('/kunden-portal/login', [\App\Http\Controllers\Api\Qm\KundenPortal\PortalController::class, 'login'])->middleware('throttle:login');
 Route::post('/worker-app/auth/login', [WorkerAppAuthController::class, 'login'])->middleware('throttle:login');
-Route::get('/sso/status', [\App\Http\Controllers\WebOidcController::class, 'status']);
+Route::post('/web-login', [\App\Http\Controllers\Api\WebLoginController::class, 'login'])->middleware('throttle:login');
 
 // Self-service password reset (public, throttled — see RouteServiceProvider).
 // Forgot returns a generic message regardless of email validity to avoid

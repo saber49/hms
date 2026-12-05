@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Helpers\NotificationDispatcher;
+use App\Models\Tenant;
+use App\Services\TenantService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -92,6 +94,13 @@ class NuPortalController extends Controller
 
         \App\Services\TenantService::switchToTenant($matchedTenant);
 
+        return response()->json(self::issueSession($matchedTenant, $matchedNu));
+    }
+
+    public static function issueSession(Tenant $matchedTenant, object $matchedNu): array
+    {
+        TenantService::assertCurrentMatches((int) $matchedTenant->id);
+
         // Create a custom token for NU portal user
         $tokenPlain = bin2hex(random_bytes(32));
         $tokenHash  = hash('sha256', $tokenPlain);
@@ -106,7 +115,7 @@ class NuPortalController extends Controller
             'updated_at'     => now(),
         ]);
 
-        return response()->json([
+        return [
             'success' => true,
             'token'   => $tokenPlain,
             'user'    => [
@@ -114,7 +123,7 @@ class NuPortalController extends Controller
                 'firmenname'  => $matchedNu->firmenname,
                 'username'    => $matchedNu->portal_username,
             ],
-        ]);
+        ];
     }
 
     public function shifts(Request $request)

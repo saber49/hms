@@ -207,6 +207,7 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
                     <i class="fas fa-sign-in-alt"></i> Anmelden
                 </button>
             </form>
+            <p style="text-align:center"><a href="/login.php?portal=worker">Zur zentralen Anmeldung</a></p>
             <a href="forgot-password.php" style="display:block;text-align:center;margin-top:16px;color:#3b82f6;text-decoration:none;font-size:0.88rem;font-weight:500">Passwort vergessen?</a>
         </div>
     </div>

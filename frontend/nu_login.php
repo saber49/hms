@@ -54,6 +54,7 @@
                     <span>Anmelden</span>
                 </button>
             </form>
+            <p><a id="sharedLogin" href="/login.php?portal=subcontractor">Zur zentralen Anmeldung</a></p>
         </div>
 
         <div class="login-footer">
@@ -68,6 +69,7 @@
             const match = window.location.pathname.match(/^\/([a-z0-9_-]+)\/nu_login/);
             return match ? match[1] : null;
         })();
+        if (NU_TENANT_SLUG) document.getElementById('sharedLogin').href += '&tenant_slug=' + encodeURIComponent(NU_TENANT_SLUG);
 
         // If already logged in, redirect
         if (localStorage.getItem('nu_token')) {

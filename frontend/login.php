@@ -54,7 +54,6 @@
                 <span id="errorText"></span>
             </div>
 
-            <p id="ssoEntry" hidden><a href="/api/sso/start" class="btn-login">Mit Clood-X-Konto anmelden</a></p>
             <form id="loginForm" onsubmit="handleLogin(event)">
                 <div class="form-group">
                     <label for="login">E-Mail oder Benutzername</label>
@@ -69,6 +68,29 @@
                     <div class="input-wrapper">
                         <i class="material-symbols-outlined">lock</i>
                         <input type="password" id="password" placeholder="Passwort eingeben" required autocomplete="current-password">
+                    </div>
+                </div>
+
+                <div id="loginScope" hidden>
+                    <div class="form-group">
+                        <label for="loginPortal">Kontotyp</label>
+                        <div class="input-wrapper">
+                            <i class="material-symbols-outlined">badge</i>
+                            <select id="loginPortal">
+                                <option value="">Automatisch</option>
+                                <option value="worker">Mitarbeiter</option>
+                                <option value="customer">Kunde</option>
+                                <option value="subcontractor">Nachunternehmer</option>
+                                <option value="office">Verwaltung</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="loginCompany">Firmenkennung aus dem Portal-Link (optional)</label>
+                        <div class="input-wrapper">
+                            <i class="material-symbols-outlined">apartment</i>
+                            <input id="loginCompany" type="text" maxlength="100" placeholder="z. B. mein-dienstleister" autocapitalize="none" spellcheck="false">
+                        </div>
                     </div>
                 </div>
 
@@ -127,13 +149,17 @@
             storedUser = {};
         }
 
-        const ssoMode = new URLSearchParams(location.search).get('sso');
-        if (ssoMode === 'error') {
-            document.getElementById('errorText').textContent = 'Anmeldung nicht möglich. Bitte versuche es erneut oder wende dich an den Support.';
-            document.getElementById('errorMsg').classList.add('visible');
-        }
-        // An explicit shared-login link also works when an office tab is already signed in.
-        if (!ssoMode && localStorage.getItem('hms_token')) {
+        const params = new URLSearchParams(location.search);
+        const loginScope = document.getElementById('loginScope');
+        const loginPortal = document.getElementById('loginPortal');
+        const loginCompany = document.getElementById('loginCompany');
+        const portalHint = params.get('portal') || '';
+        const companyHint = params.get('tenant_slug') || '';
+        if (['office', 'worker', 'customer', 'subcontractor'].includes(portalHint)) loginPortal.value = portalHint;
+        if (/^[a-z0-9][a-z0-9_-]{0,99}$/.test(companyHint)) loginCompany.value = companyHint;
+        loginScope.hidden = !loginPortal.value && !loginCompany.value;
+        // A scoped login link can be used even when an office tab is signed in.
+        if (loginScope.hidden && !params.has('new') && localStorage.getItem('hms_token')) {
             const tenant = JSON.parse(localStorage.getItem('hms_tenant') || '{}');
             const slugPrefix = tenant.slug ? '/' + tenant.slug : '';
             if (storedUser.email_verified === false) {
@@ -147,10 +173,36 @@
             }
         }
 
-        fetch('/api/sso/status', { cache: 'no-store', credentials: 'omit' })
-            .then(res => res.ok ? res.json() : null)
-            .then(data => { if (data?.enabled) document.getElementById('ssoEntry').hidden = false; })
-            .catch(() => {}); // Legacy login stays available while the pilot is disabled.
+        function openPortal(data) {
+            const target = new URL(data.redirect, location.origin);
+            if (target.origin !== location.origin) throw new Error('Invalid login target');
+            switch (data.portal) {
+                case 'office':
+                    localStorage.setItem('hms_user', JSON.stringify(data.user));
+                    localStorage.setItem('hms_tenant', JSON.stringify(data.tenant));
+                    localStorage.setItem('hms_token', data.token);
+                    break;
+                case 'customer':
+                    localStorage.removeItem('kp_app_shell');
+                    localStorage.removeItem('w_kp_token');
+                    localStorage.removeItem('w_kp_slug');
+                    localStorage.setItem('kp_token', data.token);
+                    break;
+                case 'subcontractor':
+                    localStorage.setItem('nu_user', JSON.stringify(data.user));
+                    localStorage.setItem('nu_token', data.token);
+                    break;
+                case 'worker':
+                    localStorage.removeItem('w_is_admin');
+                    localStorage.removeItem('w_ob_label');
+                    localStorage.setItem('w_user', JSON.stringify(data.user));
+                    localStorage.setItem('w_token', data.token);
+                    break;
+                default:
+                    throw new Error('Unknown portal');
+            }
+            location.replace(target.href);
+        }
 
         async function handleLogin(e) {
             e.preventDefault();
@@ -163,50 +215,33 @@
             errorDiv.classList.remove('visible');
 
             try {
-                const res = await fetch(API_BASE + '/auth/login', {
-                    method: 'POST',
+                const res = await fetch(API_BASE + '/web-login', {
+                    method: 'POST', cache: 'no-store',
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                     body: JSON.stringify({
                         login: document.getElementById('login').value.trim(),
-                        password: document.getElementById('password').value
+                        password: document.getElementById('password').value,
+                        portal: loginPortal.value || null,
+                        tenant_slug: loginCompany.value.trim().toLowerCase() || null
                     })
                 });
 
                 const data = await res.json();
 
-                if (data.success && data.token) {
-                    localStorage.setItem('hms_token', data.token);
-                    localStorage.setItem('hms_user', JSON.stringify(data.user));
-                    localStorage.setItem('hms_tenant', JSON.stringify(data.tenant || {}));
-
-                    // Unconfirmed email → send the user to the verification
-                    // screen instead of the app (server enforces this too).
-                    if (data.user && data.user.email_verified === false) {
-                        window.location.href = 'verify-email.php';
-                        return;
-                    }
-
-                    // Freshly invited sub-user with a temporary password must
-                    // pick their own before reaching the app (server enforces
-                    // the flag; this avoids a flash of the app).
-                    if (data.user && data.user.must_change_password === true) {
-                        window.location.href = 'change-password.php';
-                        return;
-                    }
-
-                    // Redirect to onboarding if not completed
-                    const slugPrefix = data.tenant && data.tenant.slug ? '/' + data.tenant.slug : '';
-                    if (data.tenant && data.tenant.onboarding_completed === false) {
-                        window.location.href = slugPrefix + '/onboarding.html';
-                    } else {
-                        window.location.href = slugPrefix + '/';
-                    }
-                } else {
-                    errorText.textContent = data.error || 'Anmeldung fehlgeschlagen';
-                    errorDiv.classList.add('visible');
-                    btn.disabled = false;
-                    btn.innerHTML = '<i class="material-symbols-outlined">login</i> Anmelden';
+                if (res.ok && data.token) {
+                    openPortal(data);
+                    return;
                 }
+                errorText.textContent = res.status === 429
+                    ? 'Zu viele Anmeldeversuche. Bitte warte kurz und versuche es erneut.'
+                    : (data.error || 'Anmeldung fehlgeschlagen');
+                errorDiv.classList.add('visible');
+                if ((res.status === 409 && data.code === 'login_scope_required') || res.status === 503) {
+                    loginScope.hidden = false;
+                    (loginPortal.value ? loginCompany : loginPortal).focus();
+                }
+                btn.disabled = false;
+                btn.innerHTML = '<i class="material-symbols-outlined">login</i> Anmelden';
             } catch (err) {
                 errorText.textContent = 'Verbindungsfehler. Bitte versuchen Sie es erneut.';
                 errorDiv.classList.add('visible');

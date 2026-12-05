@@ -93,16 +93,21 @@ class AuthController extends Controller
             return response()->json(['error' => 'Ungültiger Benutzername oder Passwort'], 401);
         }
 
+        return response()->json(self::issueSession($user));
+    }
+
+    public static function issueSession(CentralUser $user): array
+    {
         $user->update(['last_login' => now()]);
 
         $token = $user->createToken('auth-token')->plainTextToken;
 
-        return response()->json([
+        return [
             'success' => true,
             'token' => $token,
             'user' => self::buildLoginUserPayload($user),
             'tenant' => self::buildTenantPayload($user->tenant, $user),
-        ]);
+        ];
     }
 
     public static function buildLoginUserPayload(CentralUser $user): array
