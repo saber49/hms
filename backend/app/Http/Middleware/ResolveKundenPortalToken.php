@@ -37,7 +37,8 @@ class ResolveKundenPortalToken
             ->where('token', hash('sha256', $token))
             ->where('tokenable_type', 'kunden_portal')
             ->first();
-        if (!$pat || ($pat->created_at && now()->subDays(self::TOKEN_TTL_DAYS)->gt($pat->created_at))) {
+        if (!$pat || ($pat->created_at && now()->subDays(self::TOKEN_TTL_DAYS)->gt($pat->created_at))
+            || (!empty($pat->expires_at) && now()->gte($pat->expires_at))) {
             return response()->json(['error' => 'Sitzung abgelaufen — bitte neu anmelden'], 401);
         }
 

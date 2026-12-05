@@ -62,6 +62,6 @@
     </script>
     <script defer src="assets/js/material-web.bundle.js?v=20261117md3l"></script>
     <script defer src="assets/js/ui-components.js?v=20261117md3l"></script>
-    <script src="assets/js/nu_portal.js?v=20261117md3l"></script>
+    <script src="assets/js/nu_portal.js?v=20261205oidc1"></script>
 </body>
 </html>

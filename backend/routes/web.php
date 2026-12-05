@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\WebOidcController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -22,4 +23,10 @@ Route::get('/share/{slug}/{token}', [\App\Http\Controllers\Api\PdfController::cl
     ->where('token', '[a-f0-9]{64}')
     ->name('pdf.public-share');
 
-
+// The edge already forwards /api/*; these routes deliberately use web sessions and CSRF.
+Route::prefix('api/sso')->middleware('throttle:20,1,sso')->group(function () {
+    Route::get('/start', [WebOidcController::class, 'start'])->block(30, 10);
+    Route::get('/callback', [WebOidcController::class, 'callback'])->block(30, 10);
+    Route::get('/continue', [WebOidcController::class, 'resume'])->block(30, 10);
+    Route::post('/session', [WebOidcController::class, 'finish'])->block(30, 10);
+});

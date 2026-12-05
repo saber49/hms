@@ -30,8 +30,9 @@ class ResolveNuPortalToken
             ->first();
 
         // 30 days without use → expired (sliding, like the admin tokens).
-        $lastUse = $pat->last_used_at ?? $pat->created_at;
-        if (!$pat || !$lastUse || now()->subDays(30)->gt(\Illuminate\Support\Carbon::parse($lastUse))) {
+        $lastUse = $pat->last_used_at ?? $pat->created_at ?? null;
+        if (!$pat || !$lastUse || now()->subDays(30)->gt(\Illuminate\Support\Carbon::parse($lastUse))
+            || (!empty($pat->expires_at) && now()->gte(\Illuminate\Support\Carbon::parse($pat->expires_at)))) {
             if ($pat) DB::connection('mysql')->table('personal_access_tokens')->where('id', $pat->id)->delete();
             return response()->json(['error' => 'Ungültiges Token'], 401);
         }

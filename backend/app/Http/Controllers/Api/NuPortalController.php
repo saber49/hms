@@ -11,6 +11,14 @@ use Illuminate\Support\Facades\Schema;
 
 class NuPortalController extends Controller
 {
+    public function logout(Request $request)
+    {
+        DB::connection('mysql')->table('personal_access_tokens')
+            ->where('tokenable_type', 'nu_portal')->where('token', hash('sha256', (string) $request->bearerToken()))
+            ->delete();
+        return response()->json(['success' => true]);
+    }
+
     /**
      * NU Portal login — public, no auth required.
      * Hybrid: if tenant_slug provided (from URL), use only that tenant.

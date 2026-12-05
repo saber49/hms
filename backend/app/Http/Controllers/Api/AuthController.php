@@ -100,19 +100,24 @@ class AuthController extends Controller
         return response()->json([
             'success' => true,
             'token' => $token,
-            'user' => [
-                'id' => $user->id,
-                'username' => $user->name,
-                'email' => $user->email,
-                'full_name' => $user->full_name,
-                'role' => $user->role,
-                'is_owner' => $user->isOwner(),
-                'permissions' => $user->getEffectivePermissions(),
-                'email_verified' => $user->isVerified(),
-                'must_change_password' => (bool) $user->must_change_password,
-            ],
+            'user' => self::buildLoginUserPayload($user),
             'tenant' => self::buildTenantPayload($user->tenant, $user),
         ]);
+    }
+
+    public static function buildLoginUserPayload(CentralUser $user): array
+    {
+        return [
+            'id' => $user->id,
+            'username' => $user->name,
+            'email' => $user->email,
+            'full_name' => $user->full_name,
+            'role' => $user->role,
+            'is_owner' => $user->isOwner(),
+            'permissions' => $user->getEffectivePermissions(),
+            'email_verified' => $user->isVerified(),
+            'must_change_password' => (bool) $user->must_change_password,
+        ];
     }
 
     /**

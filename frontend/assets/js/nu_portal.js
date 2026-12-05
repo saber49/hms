@@ -864,6 +864,7 @@ function nuCloseModal() {
 // Logout
 // ============================================
 async function nuLogout() {
+    if (nuGetToken()) fetch(NU_API + '/logout', { method: 'POST', headers: nuAuthHeaders(), keepalive: true }).catch(() => {});
     nuClearToken();
     window.location.href = 'nu_login.php';
 }

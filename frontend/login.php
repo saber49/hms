@@ -54,17 +54,18 @@
                 <span id="errorText"></span>
             </div>
 
+            <p id="ssoEntry" hidden><a href="/api/sso/start" class="btn-login">Mit Clood-X-Konto anmelden</a></p>
             <form id="loginForm" onsubmit="handleLogin(event)">
                 <div class="form-group">
-                    <label>E-Mail</label>
+                    <label for="login">E-Mail oder Benutzername</label>
                     <div class="input-wrapper">
                         <i class="material-symbols-outlined">person</i>
-                        <input type="email" id="login" placeholder="E-Mail" required autocomplete="email" autofocus>
+                        <input type="text" id="login" placeholder="E-Mail oder Benutzername" required autocomplete="username" autocapitalize="none" spellcheck="false" autofocus>
                     </div>
                 </div>
 
                 <div class="form-group">
-                    <label>Passwort</label>
+                    <label for="password">Passwort</label>
                     <div class="input-wrapper">
                         <i class="material-symbols-outlined">lock</i>
                         <input type="password" id="password" placeholder="Passwort eingeben" required autocomplete="current-password">
@@ -126,8 +127,13 @@
             storedUser = {};
         }
 
-        // If already logged in, redirect
-        if (localStorage.getItem('hms_token')) {
+        const ssoMode = new URLSearchParams(location.search).get('sso');
+        if (ssoMode === 'error') {
+            document.getElementById('errorText').textContent = 'Anmeldung nicht möglich. Bitte versuche es erneut oder wende dich an den Support.';
+            document.getElementById('errorMsg').classList.add('visible');
+        }
+        // An explicit shared-login link also works when an office tab is already signed in.
+        if (!ssoMode && localStorage.getItem('hms_token')) {
             const tenant = JSON.parse(localStorage.getItem('hms_tenant') || '{}');
             const slugPrefix = tenant.slug ? '/' + tenant.slug : '';
             if (storedUser.email_verified === false) {
@@ -140,6 +146,11 @@
                 window.location.href = slugPrefix + '/';
             }
         }
+
+        fetch('/api/sso/status', { cache: 'no-store', credentials: 'omit' })
+            .then(res => res.ok ? res.json() : null)
+            .then(data => { if (data?.enabled) document.getElementById('ssoEntry').hidden = false; })
+            .catch(() => {}); // Legacy login stays available while the pilot is disabled.
 
         async function handleLogin(e) {
             e.preventDefault();

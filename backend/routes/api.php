@@ -54,6 +54,7 @@ Route::post('/auth/demo-login', [AuthController::class, 'demoLogin'])->middlewar
 Route::post('/nu-portal/login', [NuPortalController::class, 'login'])->middleware('throttle:login');
 Route::post('/kunden-portal/login', [\App\Http\Controllers\Api\Qm\KundenPortal\PortalController::class, 'login'])->middleware('throttle:login');
 Route::post('/worker-app/auth/login', [WorkerAppAuthController::class, 'login'])->middleware('throttle:login');
+Route::get('/sso/status', [\App\Http\Controllers\WebOidcController::class, 'status']);
 
 // Self-service password reset (public, throttled — see RouteServiceProvider).
 // Forgot returns a generic message regardless of email validity to avoid
@@ -846,6 +847,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureEmailVerified::cla
 |--------------------------------------------------------------------------
 */
 Route::middleware(['nu.auth', 'tenant.boundary'])->prefix('nu-portal')->group(function () {
+    Route::post('/logout', [NuPortalController::class, 'logout']);
     Route::get('/shifts', [NuPortalController::class, 'shifts']);
     Route::get('/config', [NuPortalController::class, 'config']);
     Route::get('/workers', [NuPortalController::class, 'workers']);
