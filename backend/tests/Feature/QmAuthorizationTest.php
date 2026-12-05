@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\Qm\Einstellungen\EinstellungenController;
 use App\Http\Controllers\Api\Qm\KundenPortal\ZugangController;
 use App\Http\Controllers\Api\Qm\Massnahme\MassnahmeController;
 use App\Http\Controllers\Api\Qm\WorkerApp\WaWachbuchController;
@@ -97,6 +98,8 @@ class QmAuthorizationTest extends TestCase
         $t->create('qm_einstellungen', function (Blueprint $table) {
             $table->string('schluessel');
             $table->text('wert')->nullable();
+            $table->integer('updated_by')->nullable();
+            $table->timestamp('updated_at')->nullable();
         });
         $t->create('qm_verlauf', function (Blueprint $table) {
             $table->id();
@@ -279,6 +282,43 @@ class QmAuthorizationTest extends TestCase
         $id = $this->zugang(['OA', 'OB']);
         $response = (new ZugangController())->aktion($this->requestFor($qmb), $id, 'passwort');
         $this->assertSame(200, $response->getStatusCode());
+    }
+
+    public function test_settings_batch_with_invalid_values_leaves_settings_and_history_unchanged(): void
+    {
+        $qmb = $this->user(['qm_rollen' => ['qm.qmb']]);
+        $request = $this->requestFor($qmb);
+        $request->merge([
+            'modul_qm' => false,
+            'absender_email' => 'qm@example.invalid',
+            'tag_beginn' => '12:00',
+            'objektbuch_label' => ['not a string'],
+        ]);
+
+        $response = (new EinstellungenController())->update($request);
+
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertSame(['tag_beginn', 'objektbuch_label'], array_keys($response->getData(true)['errors']));
+        $this->assertSame(['rechte'], DB::connection('tenant')->table('qm_einstellungen')->pluck('schluessel')->all());
+        $this->assertSame(0, DB::connection('tenant')->table('qm_verlauf')->count());
+    }
+
+    public function test_settings_batch_saves_valid_values_without_changing_the_legacy_portal_default(): void
+    {
+        $qmb = $this->user(['qm_rollen' => ['qm.qmb']]);
+        $request = $this->requestFor($qmb);
+        $request->merge(['modul_qm' => false, 'absender_email' => ' qm@example.invalid ', 'tag_beginn' => '05:00']);
+
+        $response = (new EinstellungenController())->update($request);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $werte = $response->getData(true)['werte'];
+        $this->assertSame('0', $werte['modul_qm']);
+        $this->assertSame('1', $werte['portal_qm']);
+        $this->assertSame('qm@example.invalid', $werte['absender_email']);
+        $this->assertSame('05:00', $werte['tag_beginn']);
+        $this->assertEqualsCanonicalizing(['modul_qm', 'absender_email', 'tag_beginn'],
+            DB::connection('tenant')->table('qm_verlauf')->pluck('datensatz_id')->all());
     }
 
     public function test_massnahme_detail_strips_source_text_of_foreign_object(): void

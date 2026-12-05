@@ -10,7 +10,7 @@ const QM_FRAGEN = [
         ['tag_beginn', 'Wann beginnt der Wachbuch-Tag?', 'Büro-Einträge und Kundenhinweise vor dieser Uhrzeit zählen noch zum Vortag; der Tagesbericht wird zu dieser Uhrzeit versendet.', { '00:00': '00:00 Uhr', '05:00': '05:00 Uhr', '06:00': '06:00 Uhr', '07:00': '07:00 Uhr' }],
     ], 'menu_book', 'wachbuch'],
     ['Dienstanweisungen', [
-        ['modul_qm', 'Müssen Dienstanweisungen vor dem Check-in bestätigt werden?', 'In aktuellen App- und Browser-Versionen ist vor dem Check-in die Bestätigung der gültigen Anweisung nötig. Ältere App-Versionen protokollieren eine fehlende Bestätigung.', { 0: 'Nein', 1: 'Ja' }],
+        ['modul_qm', 'Müssen Dienstanweisungen vor dem Check-in bestätigt werden?', 'Bei Ja ist der Check-in erst nach Bestätigung der gültigen Anweisung möglich. Das gilt auch für ältere Apps. Fehlt dort die Bestätigungsfunktion, öffnen Sie im Mitarbeiterportal im Browser den Bereich „Dienst“.', { 0: 'Nein', 1: 'Ja' }],
         ['da_freigabe_pflicht', 'Muss der QMB Dienstanweisungen der Objektleiter freigeben?', 'Ohne Freigabe sieht niemand außer Büro und Objektleitung den Entwurf.', { 0: 'Nein', 1: 'Ja' }],
         ['da_pruefung_monate', 'Wie oft wird jede Dienstanweisung geprüft?', 'Gezählt ab „Gültig ab". Ab dem Fälligkeitstag bekommt die Objektleitung (sonst der QMB) eine Erinnerung. Gilt für Versionen, die ab jetzt freigegeben werden.', { 6: 'alle 6 Monate', 12: 'jährlich', 24: 'alle 2 Jahre' }],
     ], 'description', 'anweisungen'],
