@@ -123,7 +123,7 @@ class ObjektController extends Controller
             Qm::t('qm_objekt_einstellungen')->updateOrInsert(['obj_id' => $objId], $d + ['updated_by' => $u->id, 'updated_at' => now()]
                 + ($alt->id ? [] : ['created_at' => now()]));
             Qm::log('objekt_einstellung', $objId, 'geaendert', $diff[0], $diff[1], $u);
-            Qm::changed('objekte');
+            Qm::changed('objekte', $objId);
         }
         return response()->json(['success' => true, 'einstellung' => Qm::objektEinstellung($objId)]);
     }

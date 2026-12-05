@@ -300,18 +300,25 @@
         state.view = options.view || state.view;
         root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>';
         flush();
-        if (state.view === 'dienstanweisungen') return renderDa();
         const r = await req('GET', '/wachbuch');
         if (!current(ctx) || turn !== mountTurn || r.stale) return;
-        if (r.status === 0 && state.data) return render(true);
-        state.data = r.ok ? r.data : null;
-        return render(r.status === 0);
+        if (r.ok || r.status !== 0) state.data = r.ok ? r.data : null;
+        return renderDienst(r.status === 0);
+    }
+
+    function renderDienst(offline = false) {
+        if (!state.data?.aktiv && state.view === 'wachbuch') {
+            state.view = 'dienstanweisungen';
+            releasePhotos();
+            state.root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>';
+        }
+        return state.view === 'dienstanweisungen' ? renderDa() : render(offline);
     }
 
     function tabs() {
         const offen = (state.das || []).filter(d => !d.bestaetigt_am).length;
         return `<div class="wqm-tabs">
-            <button class="${state.view === 'wachbuch' ? 'on' : ''}" onclick="WQm.zeige('wachbuch')"><i class="fas fa-book"></i> ${esc(cfg.label || 'Wachbuch')}</button>
+            ${state.data?.aktiv ? `<button class="${state.view === 'wachbuch' ? 'on' : ''}" onclick="WQm.zeige('wachbuch')"><i class="fas fa-book"></i> ${esc(cfg.label || 'Wachbuch')}</button>` : ''}
             <button class="${state.view === 'dienstanweisungen' ? 'on' : ''}" onclick="WQm.zeige('dienstanweisungen')"><i class="fas fa-file-shield"></i> Dienstanweisungen${offen ? ` <span class="wqm-badge">${offen}</span>` : ''}</button>
         </div>`;
     }
@@ -325,12 +332,7 @@
         if (!current(ctx) || turn !== mountTurn || d !== state.data || state.view !== 'wachbuch') return;
         releasePhotos();
         if (cfg.label == null && d?.label) cfg.label = d.label;
-        if (!d) { state.root.innerHTML = tabs() + `<div class="wqm-empty"><i class="fas fa-wifi"></i><p>Keine Verbindung. Einträge werden gespeichert, sobald das Netz zurück ist.</p></div>`; return; }
-        if (!d.aktiv) {
-            state.root.innerHTML = tabs() + `<div class="wqm-empty"><i class="fas fa-book"></i><p>${esc(d.hinweis || 'Kein laufender Dienst an einem Objekt mit ' + (d.label || 'Wachbuch') + '.')}</p>
-                ${d.hinweis ? '' : `<p class="wqm-muted">${esc(cfg.hinweisOhneDienst || 'Nach dem Check-in kannst du hier dein ' + (d.label || 'Wachbuch') + ' führen.')}</p>`}</div>`;
-            return;
-        }
+        if (!d?.aktiv) return;
         const s = d.schicht;
         const schreibbar = d.schreibbar !== false;
         const offeneHinweise = (d.hinweise || []).filter(h => !h.umgesetzt_am);
@@ -607,8 +609,9 @@
     }
     async function renderDa(fokusId) {
         const ctx = session;
+        const turn = mountTurn;
         const r = await ladeDa();
-        if (!current(ctx) || r.stale || state.view !== 'dienstanweisungen' || !state.root) return;
+        if (!current(ctx) || turn !== mountTurn || r.stale || state.view !== 'dienstanweisungen' || !state.root) return;
         if (!r.ok) { state.root.innerHTML = tabs() + `<div class="wqm-empty"><i class="fas fa-wifi"></i><p>Dienstanweisungen konnten nicht geladen werden.</p></div>`; return; }
         const das = state.das;
         state.root.innerHTML = tabs() + (das.length ? das.map(d => `
@@ -656,12 +659,13 @@
         async refresh() {
             const ctx = session;
             if (!cfg || !state.root || !document.body.contains(state.root) || document.getElementById('wqmSheet')) return;
-            if (state.view === 'dienstanweisungen') return renderDa();
             const turn = ++mountTurn;
             const r = await req('GET', '/wachbuch');
-            if (current(ctx) && turn === mountTurn && r.ok && state.view === 'wachbuch') { state.data = r.data; return render(); }
+            if (!current(ctx) || turn !== mountTurn || r.stale || !r.ok) return;
+            state.data = r.data;
+            return renderDienst();
         },
-        zeige(v, fokusId) { state.view = v; return v === 'dienstanweisungen' ? (state.root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>', renderDa(fokusId)) : mount(state.root, cfg); },
+        zeige(v, fokusId) { state.view = v; return v === 'dienstanweisungen' ? (state.root.innerHTML = '<div class="wqm-loading"><i class="fas fa-spinner fa-spin"></i></div>', renderDa(fokusId)) : mount(state.root, { ...cfg, view: v }); },
         offeneDa: async () => { const r = await ladeDa(); return r.ok ? state.das.filter(d => !d.bestaetigt_am).length : 0; },
     };
 })();

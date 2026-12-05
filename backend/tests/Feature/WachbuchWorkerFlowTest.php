@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\Qm\Objekte\ObjektController;
+use App\Http\Controllers\Api\Qm\Wachbuch\LeitstandController;
 use App\Http\Controllers\Api\Qm\Wachbuch\WachbuchblattController;
 use App\Http\Controllers\Api\Qm\WorkerApp\WaWachbuchController;
 use App\Http\Controllers\Api\WorkerAppZeitController;
@@ -68,6 +70,7 @@ class WachbuchWorkerFlowTest extends TestCase
             $t->string('dienst_nr')->unique();
             $t->string('vorname');
             $t->string('name');
+            $t->string('foto')->nullable();
             $t->boolean('aktiv')->default(true);
         });
         $s->create('einsaetze', function (Blueprint $t) {
@@ -77,6 +80,7 @@ class WachbuchWorkerFlowTest extends TestCase
             $t->string('ist_start')->nullable();
             $t->string('ist_ende')->nullable();
             $t->string('pruefung')->nullable();
+            $t->timestamp('bestell_storno_at')->nullable();
             $t->integer('pause_minuten')->default(0);
             $t->integer('gesetzl_pause')->default(0);
         });
@@ -266,8 +270,76 @@ class WachbuchWorkerFlowTest extends TestCase
             ->firstWhere('einsatz_id', 'NEXT')['team']);
         $this->assertSame(2, Qm::t('zeiterfassung')->where('einsatz_id', 'NEXT')->count());
         $this->assertSame(2, Qm::t('einsatz_mitarbeiter')->where('einsatz_id', 'NEXT')->count());
+        $this->assertSame(200, $office->schreiber($officeRequest(['dienst_nr' => 'W1'], 'PUT'), 'OA', 'NEXT')->getStatusCode());
+        $this->assertTrue($worker->show($this->workerRequest([], 'GET', 'W1'))->getData(true)['aktiv']);
+        $this->assertFalse($worker->show($this->workerRequest([], 'GET', 'W2'))->getData(true)['aktiv']);
+        $this->assertSame(200, $office->schreiber($officeRequest(['dienst_nr' => 'W2'], 'PUT'), 'OA', 'NEXT')->getStatusCode());
         Qm::t('einsatz_mitarbeiter')->where('einsatz_id', 'NEXT')->where('dienst_nr', 'W2')->delete();
         $this->assertFalse($worker->show($this->workerRequest([], 'GET'))->getData(true)['aktiv']);
+    }
+
+    public function test_calendar_uses_staffed_plans_and_keeps_unstaffed_history_readable(): void
+    {
+        $request = $this->workerRequest(['monat' => '2027-03'], 'GET');
+        $user = new CentralUser(['tenant_id' => 1, 'name' => 'QMB', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $user->id = 1;
+        $request->setUserResolver(fn () => $user);
+        $office = new WachbuchblattController();
+        $schema = Schema::connection('tenant');
+        $schema->create('nu_schicht_positionen', function (Blueprint $t) {
+            $t->id();
+            $t->string('einsatz_id');
+        });
+        $schema->create('nu_portal_mitarbeiter', function (Blueprint $t) {
+            $t->id();
+            $t->string('vorname');
+            $t->string('name');
+            $t->string('foto')->nullable();
+        });
+        $schema->create('nu_position_zuweisungen', function (Blueprint $t) {
+            $t->integer('position_id');
+            $t->integer('nu_mitarbeiter_id');
+        });
+
+        Qm::t('mitarbeiter')->where('dienst_nr', 'W1')->update(['foto' => '/uploads/w1.jpg']);
+        foreach ([
+            ['STAFFED', 'OA', '2027-03-01', 'geplant', null],
+            ['EMPTY', 'OA', '2027-03-02', 'geplant', null],
+            ['CANCELLED', 'OA', '2027-03-03', 'geplant', now()],
+            ['OTHER', 'OB', '2027-03-04', 'geplant', null],
+            ['DRAFT', 'OA', '2027-03-05', null, null],
+            ['NU', 'OA', '2027-03-06', 'geplant', null],
+        ] as [$id, $obj, $date, $status, $cancelled]) {
+            Qm::t('einsaetze')->insert(['einsatz_id' => $id, 'obj_id' => $obj, 'datum' => $date, 'pruefung' => $status, 'bestell_storno_at' => $cancelled]);
+        }
+        foreach (['STAFFED', 'CANCELLED', 'OTHER', 'DRAFT'] as $id) {
+            Qm::t('einsatz_mitarbeiter')->insert(['einsatz_id' => $id, 'dienst_nr' => 'W1']);
+        }
+        Qm::t('nu_schicht_positionen')->insert(['id' => 1, 'einsatz_id' => 'NU']);
+        Qm::t('nu_portal_mitarbeiter')->insert(['id' => 1, 'vorname' => 'Externe', 'name' => 'Wache', 'foto' => '/uploads/nu.jpg']);
+        Qm::t('nu_position_zuweisungen')->insert(['position_id' => 1, 'nu_mitarbeiter_id' => 1]);
+        Qm::t('qm_wb_blaetter')->insert(['obj_id' => 'OA', 'datum' => '2027-03-07']);
+
+        $days = array_column($office->tage($request, 'OA')->getData(true)['tage'], 'team_geplant', 'datum');
+        $this->assertSame(['2027-03-07' => false, '2027-03-06' => true, '2027-03-01' => true], $days);
+        $this->assertSame(3, (int) $office->objekt($request, 'OA')->getData(true)['monate'][0]['tage']);
+        $staff = $office->tag($request, 'OA', '2027-03-01')->getData(true)['schichten'][0]['geplantes_team'][0];
+        $this->assertSame(['Leitung W1', '/uploads/w1.jpg', true], [$staff['name'], $staff['foto'], $staff['auswaehlbar']]);
+        $external = $office->tag($request, 'OA', '2027-03-06')->getData(true)['schichten'][0]['geplantes_team'][0];
+        $this->assertSame(['Externe Wache', '/uploads/nu.jpg', false], [$external['name'], $external['foto'], $external['auswaehlbar']]);
+    }
+
+    public function test_activating_an_object_in_qm_lists_it_in_leitstand_without_a_shift(): void
+    {
+        $request = $this->workerRequest(['wachbuch_aktiv' => true], 'PUT');
+        $user = new CentralUser(['tenant_id' => 1, 'name' => 'QMB', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
+        $user->id = 1;
+        $request->setUserResolver(fn () => $user);
+        Qm::t('qm_objekt_einstellungen')->where('obj_id', 'OA')->update(['wachbuch_aktiv' => false]);
+        $leitstand = new LeitstandController();
+        $this->assertNotContains('OA', array_column($leitstand->index($request)->getData(true)['objekte'], 'obj_id'));
+        $this->assertSame(200, (new ObjektController())->einstellung($request, 'OA')->getStatusCode());
+        $this->assertContains('OA', array_column($leitstand->index($request)->getData(true)['objekte'], 'obj_id'));
     }
 
     public function test_office_day_pdf_uses_tagesbericht_even_without_report_requirement(): void

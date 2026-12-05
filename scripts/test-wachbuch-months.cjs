@@ -98,16 +98,19 @@ test('a month-level empty message names its month rather than implying the whole
     assert.match(node('qmTage_2026-12').innerHTML, /Andere Monate/);
 });
 
-test('only days with data are buttons in the Monday-first calendar', async () => {
+test('only staffed days are blue and archived days stay accessible', async () => {
     const { context, node } = harness();
     const datum = '2026-11-30';
     context.qmGet = async () => ({ ok: true, data: { tage: [
-        { datum, wachpersonen: ['Max Test'], eintraege: 1, fotos: 0, vorkommnisse: 0, status: 'abgeschlossen' },
+        { datum, eintraege: 1, fotos: 0, vorkommnisse: 0, status: 'abgeschlossen', team_geplant: false },
+        { datum: '2026-11-28', eintraege: 0, status: 'geplant', team_geplant: true },
     ] } });
     await context.qmTageLaden('2026-11');
     const html = node('qmTage_2026-11').innerHTML;
     assert.match(html, /qm-kalender-wochentag[^>]*>Mo<\/span>.*qm-kalender-wochentag[^>]*>So<\/span>/);
-    assert.equal((html.match(/<button /g) || []).length, 1);
+    assert.equal((html.match(/<button /g) || []).length, 2);
+    assert.match(html, /class="qm-kalender-tag qm-kalender-besetzt" id="qmKalenderTag_2026-11-28"/);
+    assert.match(html, /class="qm-kalender-tag" id="qmKalenderTag_2026-11-30"/);
     assert.match(html, /id="qmKalenderTag_2026-11-30" aria-haspopup="dialog"[\s\S]*onclick="qmTagOeffnen\('2026-11-30'\)"/);
     assert.match(html, /class="qm-kalender-leer" aria-hidden="true">29<\/span>/);
     assert.doesNotMatch(html, /tabpanel|qm-eintrag-body/);
@@ -115,20 +118,21 @@ test('only days with data are buttons in the Monday-first calendar', async () =>
 
 test('the report tab swaps panels in place and preserves the draft', () => {
     const { context } = harness();
-    const tabs = ['log', 'pdf'].map(key => ({
+    const tabs = ['team', 'log', 'pdf'].map(key => ({
         dataset: { wbTab: key }, setAttribute(_, value) { this.selected = value === 'true'; },
         getAttribute: () => 'pane_' + key,
     }));
-    const log = {}, pdf = {}, field = { value: '' };
-    const parts = { '#pane_log': log, '#pane_pdf': pdf, '.qm-bericht': {}, '#qmBerichtGrund_2026-12-04': field };
+    const team = {}, log = {}, pdf = {}, field = { value: '' };
+    const parts = { '#pane_team': team, '#pane_log': log, '#pane_pdf': pdf, '.qm-bericht': {}, '#qmBerichtGrund_2026-12-04': field };
     const dlg = { dataset: { obj: 'A', tag: '2026-12-04' }, querySelectorAll: () => tabs, querySelector: key => parts[key] };
     const calls = [];
     context.qmBerichtLaden = (...args) => calls.push(args);
     context.qmTagTabWaehlen(dlg, 'pdf');
+    assert.equal(team.hidden, true);
     assert.equal(log.hidden, true);
     assert.equal(pdf.hidden, false);
     assert.equal(tabs[0].tabIndex, -1);
-    assert.equal(tabs[1].selected, true);
+    assert.equal(tabs[2].selected, true);
     field.value = 'Details being entered';
     context.qmTagTabWaehlen(dlg, 'log');
     delete dlg.dataset.reportLoaded;
@@ -199,15 +203,23 @@ test('a response from the previous day cannot overwrite the current day state', 
     assert.equal(box.innerHTML, 'loading');
 });
 
-test('a planned shift can display its writer selector before the first sheet exists', () => {
+test('before the first sheet exists, only the team view can grant access to eligible members', () => {
     const { context } = harness();
+    context.qmBadge = text => text;
     const plan = [{ einsatz_id: 'planned', plan_von: '14:00', plan_bis: '19:00', schreiber: null,
-        kandidaten: [{ dienst_nr: 'W1', name: 'Worker One' }] }];
-    const html = context.qmSchichtenHtml([], [], '2026-12-04', new Set(), plan, true);
-    assert.match(html, /1 Schicht/);
+        geplantes_team: [{ dienst_nr: 'W1', name: 'Worker One', foto: '/uploads/w1.png', auswaehlbar: true },
+            { name: 'External Worker', nachunternehmer: true, auswaehlbar: false }] }];
+    const html = context.qmSchichtenHtml([], [], '2026-12-04', new Set(), plan);
     assert.match(html, /1 Schicht[\s\S]*14:00 – 19:00/);
-    assert.match(html, /data-shift="planned"[\s\S]*value="W1">Worker One[\s\S]*Zuteilen/);
-    assert.doesNotMatch(context.qmSchichtenHtml([], [], '2026-12-04', new Set(), plan, false), /Zuteilen/);
+    assert.doesNotMatch(html, /Wachbuch freigeben|<select/);
+    const team = context.qmWbTeamHtml(plan, true);
+    assert.match(team, /data-shift="planned"[\s\S]*src="\/uploads\/w1.png"[\s\S]*Worker One[\s\S]*data-worker="W1"/);
+    assert.match(team, /External Worker/);
+    assert.equal((team.match(/data-worker=/g) || []).length, 1);
+    assert.doesNotMatch(context.qmWbTeamHtml(plan, false), /data-worker=/);
+    plan[0].schreiber = 'W1';
+    assert.match(context.qmWbTeamHtml(plan, true), /Führt das Wachbuch/);
+    assert.doesNotMatch(context.qmWbTeamHtml(plan, true), /data-worker=/);
 });
 
 test('one shift has one title and shows clock times beside the worker, before the notes', () => {

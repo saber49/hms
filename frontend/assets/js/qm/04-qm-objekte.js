@@ -93,7 +93,8 @@ function qmObjEinstellungen(objId, cfg, darfCfg) {
         <div class="qm-objekt-settings crm-pad">
             <section class="crm-form qm-objekt-setting-group" aria-labelledby="qmObjCfgBook">
                 <h4 id="qmObjCfgBook">${qmIcon('menu_book')} ${qmE(qmLabel())} &amp; Fotos</h4>
-                ${check('qo_wb', 'wachbuch_aktiv', `${qmE(qmLabel())} aktiv`)}
+                ${check('qo_wb', 'wachbuch_aktiv', `${qmE(qmLabel())} aktiv`, 'Nach dem Speichern erscheint das Objekt im Leitstand.')}
+                <a id="qmObjLeitstand" data-obj="${qmE(objId)}" href="#qm_wachbuch?view=leitstand"${cfg.wachbuch_aktiv ? '' : ' hidden'}>Leitstand · alle Objekte öffnen</a>
                 ${check('qo_foto', 'fotopflicht', 'Fotopflicht bei Vorkommnissen', 'Die Mitarbeiter-App verlangt das Foto beim Speichern. Fehlende Pflichtfotos werden im Büro markiert.')}
                 <md-outlined-text-field class="crm-fld" label="GPS-Grenze für Fotos (m)" type="number" min="20" max="2000" step="10" id="qo_gps" value="${qmE(cfg.gps_grenze_m || 150)}" supporting-text="Fotos außerhalb dieser Entfernung werden als nicht am Objekt markiert." ${disabled}></md-outlined-text-field>
             </section>
@@ -133,6 +134,8 @@ async function qmObjCfgSpeichern(objId) {
         notfallkontakte: qmV('qo_notfall') || null,
     });
     if (qmFehler(r)) return;
+    const leitstand = document.getElementById('qmObjLeitstand');
+    if (leitstand?.dataset.obj === objId) leitstand.hidden = !r.data.einstellung.wachbuch_aktiv;
     showToast('Gespeichert');
     await qmLoadOpt(true);
 }

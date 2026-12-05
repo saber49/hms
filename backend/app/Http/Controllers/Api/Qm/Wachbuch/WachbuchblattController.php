@@ -8,6 +8,7 @@ use App\Services\Qm\DienstanweisungService;
 use App\Services\Qm\WachbuchService;
 use App\Services\Qm\WachbuchTagesbericht;
 use App\Services\Qm\WachbuchTagesberichtPdf;
+use App\Support\BereichScope;
 use App\Support\Qm\Qm;
 use App\Support\Qm\QmRechte;
 use Carbon\Carbon;
@@ -40,10 +41,11 @@ class WachbuchblattController extends Controller
             ->selectRaw("SUBSTR(b.datum, 1, 7) AS monat, COUNT(DISTINCT b.datum) AS tage, COUNT(w.id) AS eintraege,
                 SUM(w.art IN ('vorkommnis','alarm')) AS vorkommnisse")
             ->groupBy('monat')->orderByDesc('monat')->limit(36)->get()->keyBy('monat');
-        $plantage = $this->plantage($objId);
-        if ($plantage->isNotEmpty()) {
-            $erfasst = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->whereIn('datum', $plantage)->distinct()->pluck('datum');
-            foreach ($plantage->diff($erfasst)->countBy(fn ($datum) => substr($datum, 0, 7)) as $monat => $anzahl) {
+        if (WachbuchService::aktiv($objId)) {
+            $plantage = $this->besetzteSchichten($request->user(), $objId)->whereNotExists(function ($q) {
+                $q->selectRaw('1')->from('qm_wb_blaetter as b')->whereColumn('b.obj_id', 'e.obj_id')->whereColumn('b.datum', 'e.datum');
+            })->distinct()->pluck('e.datum');
+            foreach ($plantage->countBy(fn ($datum) => substr($datum, 0, 7)) as $monat => $anzahl) {
                 $m = $monate[$monat] ?? (object) ['monat' => $monat, 'tage' => 0, 'eintraege' => 0, 'vorkommnisse' => 0];
                 $m->tage += $anzahl;
                 $monate[$monat] = $m;
@@ -87,21 +89,67 @@ class WachbuchblattController extends Controller
                 'status' => $status,
             ];
         });
-        foreach ($this->plantage($objId, $von, $bis) as $datum) {
+        $plantage = WachbuchService::aktiv($objId)
+            ? $this->besetzteSchichten($request->user(), $objId)->whereBetween('e.datum', [$von, $bis])->distinct()->pluck('e.datum') : collect();
+        foreach ($plantage as $datum) {
             if (!isset($tage[$datum])) $tage[$datum] = [
                 'datum' => $datum, 'wachpersonen' => [], 'eintraege' => 0, 'fotos' => 0, 'vorkommnisse' => 0, 'status' => 'geplant',
             ];
         }
-        return response()->json(['monat' => $monat, 'tage' => $tage->sortKeysDesc()->values()]);
+        $besetzt = $plantage->flip();
+        return response()->json(['monat' => $monat, 'tage' => $tage->sortKeysDesc()->values()->map(fn ($tag) =>
+            $tag + ['team_geplant' => $besetzt->has($tag['datum'])])]);
     }
 
-    private function plantage(string $objId, ?string $von = null, ?string $bis = null)
+    private function nuPlanVerfuegbar(): bool
     {
-        if (!WachbuchService::schreiberVerfuegbar() || !WachbuchService::aktiv($objId)) return collect();
-        $heute = Qm::wachbuchTag();
-        $ende = Carbon::parse($heute)->addDays(45)->toDateString();
-        return Qm::t('einsaetze')->where('obj_id', $objId)->where('pruefung', 'geplant')
-            ->whereBetween('datum', [max($von ?? $heute, $heute), min($bis ?? $ende, $ende)])->distinct()->pluck('datum');
+        return Qm::memo('wb.nu_plan', function () {
+            $schema = Schema::connection('tenant');
+            return $schema->hasTable('nu_schicht_positionen') && $schema->hasTable('nu_position_zuweisungen')
+                && $schema->hasTable('nu_portal_mitarbeiter');
+        });
+    }
+
+    private function besetzteSchichten($u, string $objId)
+    {
+        $q = Qm::t('einsaetze as e')->where('e.obj_id', $objId)->where('e.pruefung', 'geplant');
+        if (Qm::memo('wb.plan_storno', fn () => Schema::connection('tenant')->hasColumn('einsaetze', 'bestell_storno_at'))) {
+            $q->whereNull('e.bestell_storno_at');
+        }
+        return BereichScope::applyBuilder($u, $q, BereichScope::derivedExprSub('e'))
+            ->where(function ($q) {
+                $q->whereExists(fn ($p) => $p->selectRaw('1')->from('einsatz_mitarbeiter as em')
+                    ->join('mitarbeiter as m', 'm.dienst_nr', '=', 'em.dienst_nr')->whereColumn('em.einsatz_id', 'e.einsatz_id'));
+                if ($this->nuPlanVerfuegbar()) {
+                    $q->orWhereExists(fn ($p) => $p->selectRaw('1')->from('nu_schicht_positionen as nsp')
+                        ->join('nu_position_zuweisungen as npz', 'npz.position_id', '=', 'nsp.id')
+                        ->join('nu_portal_mitarbeiter as npm', 'npm.id', '=', 'npz.nu_mitarbeiter_id')
+                        ->whereColumn('nsp.einsatz_id', 'e.einsatz_id'));
+                }
+            });
+    }
+
+    private function geplanteTeams($einsatzIds)
+    {
+        if ($einsatzIds->isEmpty()) return collect();
+        $team = Qm::t('einsatz_mitarbeiter as em')->join('mitarbeiter as m', 'm.dienst_nr', '=', 'em.dienst_nr')
+            ->whereIn('em.einsatz_id', $einsatzIds)->get(['em.einsatz_id', 'm.dienst_nr', 'm.vorname', 'm.name', 'm.foto', 'm.aktiv'])
+            ->map(fn ($m) => [
+                'einsatz_id' => $m->einsatz_id, 'dienst_nr' => $m->dienst_nr,
+                'name' => trim($m->vorname . ' ' . $m->name) ?: $m->dienst_nr,
+                'foto' => $m->foto, 'auswaehlbar' => (bool) $m->aktiv,
+            ]);
+        if ($this->nuPlanVerfuegbar()) {
+            $nu = Qm::t('nu_schicht_positionen as nsp')->join('nu_position_zuweisungen as npz', 'npz.position_id', '=', 'nsp.id')
+                ->join('nu_portal_mitarbeiter as npm', 'npm.id', '=', 'npz.nu_mitarbeiter_id')
+                ->whereIn('nsp.einsatz_id', $einsatzIds)->distinct()->get(['nsp.einsatz_id', 'npm.id', 'npm.vorname', 'npm.name', 'npm.foto']);
+            $team = $team->concat($nu->map(fn ($m) => [
+                'einsatz_id' => $m->einsatz_id, 'dienst_nr' => null,
+                'name' => trim($m->vorname . ' ' . $m->name),
+                'foto' => $m->foto, 'auswaehlbar' => false, 'nachunternehmer' => true,
+            ]));
+        }
+        return $team->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->groupBy('einsatz_id');
     }
 
     /** GET /api/qm/wachbuch/objekte/{objId}/tag/{datum} — complete log of one day. */
@@ -111,14 +159,13 @@ class WachbuchblattController extends Controller
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum)) return response()->json(['error' => 'Ungültiges Datum'], 422);
         $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)->orderBy('geoeffnet_am')->get();
         $mitSchreiber = WachbuchService::schreiberVerfuegbar();
-        $einsaetze = Qm::t('einsaetze')->where('obj_id', $objId)->where(function ($q) use ($blaetter, $mitSchreiber, $datum) {
-            $q->whereIn('einsatz_id', $blaetter->pluck('einsatz_id')->filter());
-            if ($mitSchreiber) $q->orWhere(fn ($p) => $p->where('datum', $datum)->where('pruefung', 'geplant'));
-        })->get()->keyBy('einsatz_id');
+        $aktiv = WachbuchService::aktiv($objId);
+        $besetzt = $aktiv ? $this->besetzteSchichten($request->user(), $objId)->where('e.datum', $datum)->pluck('e.einsatz_id') : collect();
+        $einsaetze = Qm::t('einsaetze')->where('obj_id', $objId)->where(function ($q) use ($blaetter, $besetzt) {
+            $q->whereIn('einsatz_id', $blaetter->pluck('einsatz_id')->filter()->merge($besetzt)->unique());
+        })->orderBy('ist_start')->orderBy('einsatz_id')->get()->keyBy('einsatz_id');
         $eintraege = WachbuchService::eintraege($blaetter->pluck('id')->all());
-        $kandidaten = $mitSchreiber ? WachbuchService::schreiberKandidaten($einsaetze->keys())
-            ->orderBy('m.vorname')->orderBy('m.name')
-            ->get(['em.einsatz_id', 'em.dienst_nr', 'm.vorname', 'm.name'])->groupBy('einsatz_id') : collect();
+        $geplanteTeams = $this->geplanteTeams($besetzt);
         $schichtProBlatt = $blaetter->pluck('einsatz_id', 'id');
         $teamProSchicht = collect($eintraege)->where('art', 'teamliste')->groupBy(fn ($e) => $schichtProBlatt->get($e['blatt_id']));
         $zeitProPerson = $this->dienstzeiten($blaetter);
@@ -133,12 +180,10 @@ class WachbuchblattController extends Controller
                 'plan_bis' => substr((string) $s->ist_ende, 0, 5),
                 'schreiber' => $s->wachbuch_schreiber ?? null,
                 'team' => WachbuchService::teamListe($teamProSchicht->get($s->einsatz_id, collect())->all()),
-                'kandidaten' => $mitSchreiber ? $kandidaten->get($s->einsatz_id, collect())->map(fn ($m) => [
-                    'dienst_nr' => $m->dienst_nr, 'name' => trim($m->vorname . ' ' . $m->name),
-                ])->values() : [],
+                'geplantes_team' => $geplanteTeams->get($s->einsatz_id, collect())->values(),
             ]),
             'darf_schreiber_waehlen' => $mitSchreiber && $datum >= Qm::wachbuchTag()
-                && WachbuchService::aktiv($objId) && QmRechte::darf($request->user(), 'wachbuch_gegenzeichnen'),
+                && $aktiv && QmRechte::darf($request->user(), 'wachbuch_gegenzeichnen'),
             'blaetter' => $blaetter->map(function ($b) use ($einsaetze, $zeitProPerson, $users, $aufgehoben) {
                 $zeit = $zeitProPerson->get($b->id);
                 return [
@@ -189,8 +234,9 @@ class WachbuchblattController extends Controller
         }
         return DB::connection('tenant')->transaction(function () use ($objId, $einsatzId, $d, $u) {
             $s = Qm::t('einsaetze')->where('obj_id', $objId)->where('einsatz_id', $einsatzId)->lockForUpdate()->first();
-            if (!$s) return response()->json(['error' => 'Schicht nicht gefunden.'], 404);
+            if (!$s || !BereichScope::allowsEinsatz($u, $einsatzId)) return response()->json(['error' => 'Schicht nicht gefunden.'], 404);
             if ($s->datum < Qm::wachbuchTag()) return response()->json(['error' => 'Vergangene Schichten können nicht neu zugeteilt werden.'], 409);
+            if ($s->pruefung !== 'geplant' || !empty($s->bestell_storno_at)) return response()->json(['error' => 'Diese Schicht ist nicht geplant.'], 409);
             $dienstNr = $d['dienst_nr'];
             $kandidat = WachbuchService::schreiberKandidaten([$einsatzId])->where('em.dienst_nr', $dienstNr)->exists();
             if (!$kandidat) return Qm::fehler(['dienst_nr' => ['Bitte eine aktive, für diese Schicht geplante Person auswählen.']]);

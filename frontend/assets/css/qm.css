@@ -102,9 +102,11 @@
 .qm-kalender-leer { background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant); }
 .qm-kalender-tag {
     display: grid; grid-template-columns: 1fr auto; align-content: start; align-items: center; gap: 2px;
-    background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);
+    background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface);
     border: 1px solid transparent; cursor: pointer;
 }
+.qm-kalender-besetzt { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.qm-kalender-tag:not(.qm-kalender-besetzt) .qm-kalender-status-info { background: var(--md-sys-color-on-surface-variant); }
 .qm-kalender-tag:hover { border-color: var(--md-sys-color-primary); }
 .qm-kalender-tag small { grid-column: 1 / -1; font-size: var(--md-sys-typescale-body-small-size); }
 .qm-kalender-status { width: 6px; height: 6px; border-radius: 50%; background: var(--md-sys-color-primary); }
@@ -124,7 +126,7 @@
 .qm-wb-dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .qm-wb-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px var(--qm-wb-inset); }
 .qm-wb-dialog-head h2 { margin: 2px 0 0; font-size: var(--md-sys-typescale-title-large-size); }
-.qm-wb-dialog-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+.qm-wb-dialog-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--md-sys-color-outline-variant); }
 .qm-wb-dialog-tabs button {
     display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 48px; padding: 6px;
     border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--md-sys-color-on-surface-variant);
@@ -160,8 +162,11 @@
 .qm-wb-dialog .qm-eintrag-ziel { background: var(--md-sys-color-primary-container); }
 .qm-wb-dialog .qm-wichtig .qm-eintrag-head > strong { color: var(--md-ext-color-warning); }
 .qm-wb-dialog .qm-art-alarm .qm-eintrag-head > strong { color: var(--md-sys-color-error); }
-.qm-wb-writer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
-.qm-wb-writer select { max-width: 100%; }
+.qm-wb-team { margin: 0 0 14px; padding: 12px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-medium); }
+.qm-wb-team h3 { margin: 0 0 8px; font-size: var(--md-sys-typescale-title-small-size); }
+.qm-wb-team ul { margin: 0; padding: 0; list-style: none; }
+.qm-wb-team li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
+.qm-wb-team li md-outlined-button, .qm-wb-team li .qm-badge { margin-inline-start: auto; }
 .qm-bericht-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .qm-bericht-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--md-sys-typescale-title-medium-size); }
 .qm-bericht-zahlen { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 10px 0; list-style: none; }
@@ -177,6 +182,7 @@
     .qm-kalender-leer, .qm-kalender-tag { min-height: 42px; padding: 5px 3px; }
     .qm-kalender-tag small { display: none; }
     .qm-wb-dialog { width: calc(100% - 12px); height: calc(100dvh - 12px); --qm-wb-inset: 12px; }
+    .qm-wb-dialog-tabs button { flex-direction: column; gap: 2px; font-size: var(--md-sys-typescale-label-medium-size); }
     .qm-bericht-actions { justify-content: flex-start; }
 }
 .qm-hinweis { font-size: var(--md-sys-typescale-body-medium-size); color: var(--gray-700); background: color-mix(in srgb, var(--md-ext-color-info) 8%, transparent); border-radius: var(--md-sys-shape-corner-small); padding: 6px 8px; }

@@ -7,6 +7,19 @@ permission and the normal site distance check. Dienstanweisungen are still
 available independently of the active Wachbuch. Office reporting, PDFs,
 permissions and customer access remain in place.
 
+## Planning and writing access
+
+- Enable the Wachbuch on the object under `Qualitätsmanagement > Objekte &
+  Dienstanweisungen`. The object is listed in the Leitstand even before a
+  team is assigned. Worker use also requires the company-wide switch.
+- The calendar highlights dates with a published, staffed shift. Dates
+  with an existing Wachbuch sheet remain accessible without a highlight
+  if no staffed plan exists.
+- `Geplantes Team` shows the Planning roster and profile photos by shift.
+  Use `Wachbuch freigeben` on one eligible member. During the running shift
+  only that person sees the Wachbuch section under `Dienst` in updated
+  worker clients. Service instructions remain available to other workers.
+
 ## Attendance and daily reports
 
 - With confirmation enabled, a valid, unconfirmed service instruction blocks
