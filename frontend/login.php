@@ -1,11 +1,17 @@
 <?php
-// Token-based auth — check is done client-side now
+// The installed worker PWA stays within /worker/ when it renders this template.
+$workerLogin = $workerLogin ?? false;
 ?>
 <!DOCTYPE html>
 <html lang="de">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <?php if ($workerLogin): ?>
+    <meta name="theme-color" content="#0b57d0">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="/worker/manifest.json">
+    <?php endif; ?>
     <script>
     /* Inside the Android app WebView this page is edge-to-edge: the login
        gradient sits under the system bars, so the bars need LIGHT icons.
@@ -26,22 +32,22 @@
     </script>
     <title>Anmelden — Clood-X</title>
     <link rel="stylesheet" href="/assets/css/roboto.css?v=20261119ms1">
-    <link rel="stylesheet" href="assets/css/md3-tokens.css">
+    <link rel="stylesheet" href="/assets/css/md3-tokens.css">
     <link rel="stylesheet" href="/assets/css/material-symbols.css?v=20261119ms1">
-    <link rel="stylesheet" href="assets/css/auth-md3.css?v=20261116ui1">
+    <link rel="stylesheet" href="/assets/css/auth-md3.css?v=20261116ui1">
     <link rel="icon" href="/favicon.ico?v=2" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32.png?v=2">
     <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png?v=2">
 </head>
 <body>
     <a href="/landing.html" class="brand-home" title="Zur Startseite">
-        <span class="brand-mark"><img src="assets/img/clood-x-logo.png" alt="Clood-X Logo"></span>
+        <span class="brand-mark"><img src="/assets/img/clood-x-logo.png" alt="Clood-X Logo"></span>
         <span class="brand-name">Clood-X</span>
     </a>
 
     <div class="login-container">
         <div class="login-logo">
-            <div class="icon"><img src="assets/img/clood-x-logo.png" alt="Clood-X"></div>
+            <div class="icon"><img src="/assets/img/clood-x-logo.png" alt="Clood-X"></div>
             <h1>Clood-X</h1>
             <p>Operations Management System</p>
         </div>
@@ -85,13 +91,6 @@
                             </select>
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label for="loginCompany">Firmenkennung aus dem Portal-Link (optional)</label>
-                        <div class="input-wrapper">
-                            <i class="material-symbols-outlined">apartment</i>
-                            <input id="loginCompany" type="text" maxlength="100" placeholder="z. B. mein-dienstleister" autocapitalize="none" spellcheck="false">
-                        </div>
-                    </div>
                 </div>
 
                 <button type="submit" class="btn-login" id="btnLogin">
@@ -100,20 +99,20 @@
                 </button>
 
                 <div style="text-align:center;margin-top:18px">
-                    <a href="forgot-password.php" style="color: var(--md-sys-color-primary,var(--md-sys-color-primary));text-decoration: none;font-size: 0.85rem;font-weight: 500">
+                    <a href="<?= $workerLogin ? '/worker/forgot-password.php' : '/forgot-password.php' ?>" style="color: var(--md-sys-color-primary,var(--md-sys-color-primary));text-decoration: none;font-size: 0.85rem;font-weight: 500">
                         Passwort vergessen?
                     </a>
                 </div>
                 <div style="text-align: center;margin-top: 14px;padding-top: 14px;border-top: 1px solid var(--md-sys-color-outline-variant,var(--md-sys-color-outline));font-size: 0.85rem;color: var(--md-sys-color-on-surface-variant,var(--md-sys-color-on-surface))">
                     Noch kein Konto?
-                    <a href="register.html" style="color: var(--md-sys-color-primary,var(--md-sys-color-primary));text-decoration: none;font-weight: 600">Jetzt registrieren</a>
+                    <a href="/register.html" style="color: var(--md-sys-color-primary,var(--md-sys-color-primary));text-decoration: none;font-weight: 600">Jetzt registrieren</a>
                 </div>
             </form>
         </div>
 
         <div class="login-footer">
             &copy; <?php echo date('Y'); ?> Clood-X — Alle Rechte vorbehalten<br>
-            <a href="impressum.php" style="color: rgba(255,255,255,.55);text-decoration: none;margin: 0 6px">Impressum</a>·<a href="datenschutz.php" style="color: rgba(255,255,255,.55);text-decoration: none;margin: 0 6px">Datenschutz</a>·<a href="agb.php" style="color: rgba(255,255,255,.55);text-decoration: none;margin: 0 6px">AGB</a>
+            <a href="/impressum.php" style="color: rgba(255,255,255,.55);text-decoration: none;margin: 0 6px">Impressum</a>·<a href="/datenschutz.php" style="color: rgba(255,255,255,.55);text-decoration: none;margin: 0 6px">Datenschutz</a>·<a href="/agb.php" style="color: rgba(255,255,255,.55);text-decoration: none;margin: 0 6px">AGB</a>
         </div>
     </div>
 
@@ -152,20 +151,20 @@
         const params = new URLSearchParams(location.search);
         const loginScope = document.getElementById('loginScope');
         const loginPortal = document.getElementById('loginPortal');
-        const loginCompany = document.getElementById('loginCompany');
         const portalHint = params.get('portal') || '';
         const companyHint = params.get('tenant_slug') || '';
+        const tenantScope = /^[a-z0-9][a-z0-9_-]{0,99}$/.test(companyHint) ? companyHint : null;
+        const workerLogin = <?= $workerLogin ? 'true' : 'false' ?>;
+        if (workerLogin && localStorage.getItem('w_token')) location.replace('/worker/');
         if (['office', 'worker', 'customer', 'subcontractor'].includes(portalHint)) loginPortal.value = portalHint;
-        if (/^[a-z0-9][a-z0-9_-]{0,99}$/.test(companyHint)) loginCompany.value = companyHint;
-        loginScope.hidden = !loginPortal.value && !loginCompany.value;
         // A scoped login link can be used even when an office tab is signed in.
-        if (loginScope.hidden && !params.has('new') && localStorage.getItem('hms_token')) {
+        if (!workerLogin && !loginPortal.value && !tenantScope && !params.has('new') && localStorage.getItem('hms_token')) {
             const tenant = JSON.parse(localStorage.getItem('hms_tenant') || '{}');
             const slugPrefix = tenant.slug ? '/' + tenant.slug : '';
             if (storedUser.email_verified === false) {
-                window.location.href = 'verify-email.php';
+                window.location.href = '/verify-email.php';
             } else if (storedUser.must_change_password === true) {
-                window.location.href = 'change-password.php';
+                window.location.href = '/change-password.php';
             } else if (tenant.onboarding_completed === false) {
                 window.location.href = slugPrefix + '/onboarding.html';
             } else {
@@ -183,9 +182,11 @@
                     localStorage.setItem('hms_token', data.token);
                     break;
                 case 'customer':
-                    localStorage.removeItem('kp_app_shell');
-                    localStorage.removeItem('w_kp_token');
-                    localStorage.removeItem('w_kp_slug');
+                    if (!workerLogin || localStorage.getItem('kp_app_shell') !== '1') {
+                        localStorage.removeItem('kp_app_shell');
+                        localStorage.removeItem('w_kp_token');
+                        localStorage.removeItem('w_kp_slug');
+                    }
                     localStorage.setItem('kp_token', data.token);
                     break;
                 case 'subcontractor':
@@ -222,7 +223,7 @@
                         login: document.getElementById('login').value.trim(),
                         password: document.getElementById('password').value,
                         portal: loginPortal.value || null,
-                        tenant_slug: loginCompany.value.trim().toLowerCase() || null
+                        tenant_slug: tenantScope
                     })
                 });
 
@@ -236,9 +237,13 @@
                     ? 'Zu viele Anmeldeversuche. Bitte warte kurz und versuche es erneut.'
                     : (data.error || 'Anmeldung fehlgeschlagen');
                 errorDiv.classList.add('visible');
-                if ((res.status === 409 && data.code === 'login_scope_required') || res.status === 503) {
+                if (res.status === 409 && data.code === 'login_scope_required') {
+                    const needsType = !loginPortal.value;
+                    errorText.textContent = needsType
+                        ? 'Dieser Anmeldename passt zu mehreren Konten. Bitte wähle deinen Kontotyp.'
+                        : 'Dieser Anmeldename ist für mehrere Konten dieses Typs vergeben. Verwende, falls vorhanden, eine andere Anmeldekennung oder wende dich an deinen Administrator.';
                     loginScope.hidden = false;
-                    (loginPortal.value ? loginCompany : loginPortal).focus();
+                    loginPortal.focus();
                 }
                 btn.disabled = false;
                 btn.innerHTML = '<i class="material-symbols-outlined">login</i> Anmelden';
