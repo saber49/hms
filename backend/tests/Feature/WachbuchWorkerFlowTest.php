@@ -80,6 +80,7 @@ class WachbuchWorkerFlowTest extends TestCase
             $t->string('ist_start')->nullable();
             $t->string('ist_ende')->nullable();
             $t->string('pruefung')->nullable();
+            $t->string('hms_bestaetigt')->nullable();
             $t->timestamp('bestell_storno_at')->nullable();
             $t->integer('pause_minuten')->default(0);
             $t->integer('gesetzl_pause')->default(0);
@@ -303,16 +304,18 @@ class WachbuchWorkerFlowTest extends TestCase
 
         Qm::t('mitarbeiter')->where('dienst_nr', 'W1')->update(['foto' => '/uploads/w1.jpg']);
         foreach ([
-            ['STAFFED', 'OA', '2027-03-01', 'geplant', null],
-            ['EMPTY', 'OA', '2027-03-02', 'geplant', null],
-            ['CANCELLED', 'OA', '2027-03-03', 'geplant', now()],
-            ['OTHER', 'OB', '2027-03-04', 'geplant', null],
-            ['DRAFT', 'OA', '2027-03-05', null, null],
-            ['NU', 'OA', '2027-03-06', 'geplant', null],
-        ] as [$id, $obj, $date, $status, $cancelled]) {
-            Qm::t('einsaetze')->insert(['einsatz_id' => $id, 'obj_id' => $obj, 'datum' => $date, 'pruefung' => $status, 'bestell_storno_at' => $cancelled]);
+            ['STAFFED', 'OA', '2027-03-01', 'geplant', 'ausstehend', null],
+            ['EMPTY', 'OA', '2027-03-02', null, 'ausstehend', null],
+            ['CANCELLED', 'OA', '2027-03-03', null, 'ausstehend', now()],
+            ['OTHER', 'OB', '2027-03-04', 'geplant', null, null],
+            ['PENDING', 'OA', '2027-03-05', null, 'ausstehend', null],
+            ['NU', 'OA', '2027-03-06', 'geplant', null, null],
+            ['REJECTED', 'OA', '2027-03-08', 'geplant', 'nein', null],
+        ] as [$id, $obj, $date, $status, $approval, $cancelled]) {
+            Qm::t('einsaetze')->insert(['einsatz_id' => $id, 'obj_id' => $obj, 'datum' => $date,
+                'pruefung' => $status, 'hms_bestaetigt' => $approval, 'bestell_storno_at' => $cancelled]);
         }
-        foreach (['STAFFED', 'CANCELLED', 'OTHER', 'DRAFT'] as $id) {
+        foreach (['STAFFED', 'CANCELLED', 'OTHER', 'PENDING', 'REJECTED'] as $id) {
             Qm::t('einsatz_mitarbeiter')->insert(['einsatz_id' => $id, 'dienst_nr' => 'W1']);
         }
         Qm::t('nu_schicht_positionen')->insert(['id' => 1, 'einsatz_id' => 'NU']);
@@ -321,12 +324,27 @@ class WachbuchWorkerFlowTest extends TestCase
         Qm::t('qm_wb_blaetter')->insert(['obj_id' => 'OA', 'datum' => '2027-03-07']);
 
         $days = array_column($office->tage($request, 'OA')->getData(true)['tage'], 'team_geplant', 'datum');
-        $this->assertSame(['2027-03-07' => false, '2027-03-06' => true, '2027-03-01' => true], $days);
-        $this->assertSame(3, (int) $office->objekt($request, 'OA')->getData(true)['monate'][0]['tage']);
+        $this->assertSame(['2027-03-07' => false, '2027-03-06' => true, '2027-03-05' => true, '2027-03-01' => true], $days);
+        $this->assertSame(4, (int) $office->objekt($request, 'OA')->getData(true)['monate'][0]['tage']);
         $staff = $office->tag($request, 'OA', '2027-03-01')->getData(true)['schichten'][0]['geplantes_team'][0];
         $this->assertSame(['Leitung W1', '/uploads/w1.jpg', true], [$staff['name'], $staff['foto'], $staff['auswaehlbar']]);
         $external = $office->tag($request, 'OA', '2027-03-06')->getData(true)['schichten'][0]['geplantes_team'][0];
         $this->assertSame(['Externe Wache', '/uploads/nu.jpg', false], [$external['name'], $external['foto'], $external['auswaehlbar']]);
+
+        (require database_path('migrations/tenant/2026_12_04_010000_add_wachbuch_schreiber_to_einsaetze.php'))->up();
+        Qm::forget();
+        $pendingDay = $office->tag($request, 'OA', '2027-03-05')->getData(true);
+        $this->assertTrue($pendingDay['darf_schreiber_waehlen']);
+        $this->assertSame(['W1'], array_column($pendingDay['schichten'][0]['geplantes_team'], 'dienst_nr'));
+        $request->merge(['dienst_nr' => 'W1']);
+        $this->assertSame(409, $office->schreiber($request, 'OA', 'CANCELLED')->getStatusCode());
+        $this->assertSame(409, $office->schreiber($request, 'OA', 'REJECTED')->getStatusCode());
+        $this->assertSame(200, $office->schreiber($request, 'OA', 'PENDING')->getStatusCode());
+        $pending = Qm::t('einsaetze')->where('einsatz_id', 'PENDING')->first();
+        $this->assertSame('W1', $pending->wachbuch_schreiber);
+        $this->assertSame('ausstehend', $pending->hms_bestaetigt);
+        $this->assertNull($pending->pruefung);
+        $this->assertFalse((new WaWachbuchController())->show($this->workerRequest([], 'GET', 'W1'))->getData(true)['aktiv']);
     }
 
     public function test_activating_an_object_in_qm_lists_it_in_leitstand_without_a_shift(): void

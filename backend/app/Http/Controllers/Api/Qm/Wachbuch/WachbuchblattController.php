@@ -110,13 +110,20 @@ class WachbuchblattController extends Controller
         });
     }
 
-    private function besetzteSchichten($u, string $objId)
+    private function schichtenFuerWachbuch(string $objId)
     {
-        $q = Qm::t('einsaetze as e')->where('e.obj_id', $objId)->where('e.pruefung', 'geplant');
+        $q = Qm::t('einsaetze as e')->where('e.obj_id', $objId)
+            ->where(fn ($s) => $s->where('e.pruefung', 'geplant')->orWhere('e.hms_bestaetigt', 'ausstehend'))
+            ->where(fn ($s) => $s->whereNull('e.hms_bestaetigt')->orWhere('e.hms_bestaetigt', '!=', 'nein'));
         if (Qm::memo('wb.plan_storno', fn () => Schema::connection('tenant')->hasColumn('einsaetze', 'bestell_storno_at'))) {
             $q->whereNull('e.bestell_storno_at');
         }
-        return BereichScope::applyBuilder($u, $q, BereichScope::derivedExprSub('e'))
+        return $q;
+    }
+
+    private function besetzteSchichten($u, string $objId)
+    {
+        return BereichScope::applyBuilder($u, $this->schichtenFuerWachbuch($objId), BereichScope::derivedExprSub('e'))
             ->where(function ($q) {
                 $q->whereExists(fn ($p) => $p->selectRaw('1')->from('einsatz_mitarbeiter as em')
                     ->join('mitarbeiter as m', 'm.dienst_nr', '=', 'em.dienst_nr')->whereColumn('em.einsatz_id', 'e.einsatz_id'));
@@ -236,10 +243,12 @@ class WachbuchblattController extends Controller
             $s = Qm::t('einsaetze')->where('obj_id', $objId)->where('einsatz_id', $einsatzId)->lockForUpdate()->first();
             if (!$s || !BereichScope::allowsEinsatz($u, $einsatzId)) return response()->json(['error' => 'Schicht nicht gefunden.'], 404);
             if ($s->datum < Qm::wachbuchTag()) return response()->json(['error' => 'Vergangene Schichten können nicht neu zugeteilt werden.'], 409);
-            if ($s->pruefung !== 'geplant' || !empty($s->bestell_storno_at)) return response()->json(['error' => 'Diese Schicht ist nicht geplant.'], 409);
+            if (!$this->schichtenFuerWachbuch($objId)->where('e.einsatz_id', $einsatzId)->exists()) {
+                return response()->json(['error' => 'Für diese Schicht kann kein Wachbuch zugeteilt werden.'], 409);
+            }
             $dienstNr = $d['dienst_nr'];
             $kandidat = WachbuchService::schreiberKandidaten([$einsatzId])->where('em.dienst_nr', $dienstNr)->exists();
-            if (!$kandidat) return Qm::fehler(['dienst_nr' => ['Bitte eine aktive, für diese Schicht geplante Person auswählen.']]);
+            if (!$kandidat) return Qm::fehler(['dienst_nr' => ['Bitte eine aktive, dieser Schicht zugewiesene Person auswählen.']]);
             if ($s->wachbuch_schreiber !== $dienstNr) {
                 Qm::t('einsaetze')->where('obj_id', $objId)->where('einsatz_id', $einsatzId)->update(['wachbuch_schreiber' => $dienstNr]);
                 Qm::log('wachbuch_schicht', $einsatzId, 'schreiber', ['dienst_nr' => $s->wachbuch_schreiber], ['dienst_nr' => $dienstNr], $u);
