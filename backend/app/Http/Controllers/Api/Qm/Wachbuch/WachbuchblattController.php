@@ -173,8 +173,10 @@ class WachbuchblattController extends Controller
         })->orderBy('ist_start')->orderBy('einsatz_id')->get()->keyBy('einsatz_id');
         $eintraege = WachbuchService::eintraege($blaetter->pluck('id')->all());
         $geplanteTeams = $this->geplanteTeams($besetzt);
-        $standards = $aktiv && WachbuchService::standardsVerfuegbar() ? WachbuchService::standardSchreiber($objId) : null;
-        $gestartet = array_filter($standards ?? []) && $besetzt->isNotEmpty()
+        $cfg = $aktiv && $mitSchreiber ? Qm::objektEinstellung($objId) : null;
+        $regeln = $cfg ? WachbuchService::standardZeitfensterEinstellungen($cfg) : [];
+        $darfStandardAendern = $cfg && WachbuchService::standardsVerfuegbar() && QmRechte::darf($request->user(), 'wachbuch_gegenzeichnen');
+        $gestartet = (array_filter($regeln) || !empty($cfg->wb_standard_frueh) || !empty($cfg->wb_standard_abend)) && $besetzt->isNotEmpty()
             ? Qm::t('zeiterfassung')->whereIn('einsatz_id', $besetzt)->distinct()->pluck('einsatz_id')->flip() : collect();
         $schichtProBlatt = $blaetter->pluck('einsatz_id', 'id');
         $teamProSchicht = collect($eintraege)->where('art', 'teamliste')->groupBy(fn ($e) => $schichtProBlatt->get($e['blatt_id']));
@@ -185,24 +187,24 @@ class WachbuchblattController extends Controller
             ->whereIn('datensatz_id', $blaetter->pluck('id')->map(fn ($i) => (string) $i))->orderBy('id')->pluck('zeit', 'datensatz_id');
         return response()->json([
             'datum' => $datum,
-            'schichten' => $einsaetze->values()->map(function ($s) use ($geplanteTeams, $teamProSchicht, $standards, $gestartet, $datum) {
+            'schichten' => $einsaetze->values()->map(function ($s) use ($geplanteTeams, $teamProSchicht, $cfg, $regeln, $darfStandardAendern, $gestartet, $datum) {
                 $team = $geplanteTeams->get($s->einsatz_id, collect())->values();
-                $typ = WachbuchService::standardSchicht($s->ist_start);
-                $standard = $standards[$typ] ?? null;
+                $fenster = $team->isEmpty() ? null : WachbuchService::standardZeitfenster($s->ist_start, $s->ist_ende);
+                $standard = $cfg && $team->isNotEmpty() ? WachbuchService::standardFuerSchicht($cfg, $regeln, $s->ist_start, $s->ist_ende) : null;
                 $vorschlag = $standard && empty($s->wachbuch_schreiber) && !$gestartet->has($s->einsatz_id)
                     && $datum >= Qm::wachbuchTag() && $team->contains(fn ($m) => $m['auswaehlbar'] && $m['dienst_nr'] === $standard);
                 return [
                     'einsatz_id' => $s->einsatz_id, 'plan_von' => substr((string) $s->ist_start, 0, 5),
                     'plan_bis' => substr((string) $s->ist_ende, 0, 5),
-                    'schreiber' => $s->wachbuch_schreiber ?? null, 'standard_schicht' => $typ,
+                    'schreiber' => $s->wachbuch_schreiber ?? null, 'standard_zeitfenster' => $fenster,
+                    'standard_schreiber' => $darfStandardAendern && $fenster && $standard !== null
+                        ? ['dienst_nr' => $standard, 'name' => Qm::workerName($standard) ?: $standard] : null,
                     'standard_vorgesehen' => $vorschlag ? $standard : null,
                     'team' => WachbuchService::teamListe($teamProSchicht->get($s->einsatz_id, collect())->all()),
                     'geplantes_team' => $team,
                 ];
             }),
-            'standard_schreiber' => $standards === null ? null : array_map(fn ($dn) =>
-                $dn ? ['dienst_nr' => $dn, 'name' => Qm::workerName($dn) ?: $dn] : null, $standards),
-            'darf_standard_aendern' => $standards !== null && QmRechte::darf($request->user(), 'wachbuch_gegenzeichnen'),
+            'darf_standard_aendern' => $darfStandardAendern,
             'darf_schreiber_waehlen' => $mitSchreiber && $datum >= Qm::wachbuchTag()
                 && $aktiv && QmRechte::darf($request->user(), 'wachbuch_gegenzeichnen'),
             'blaetter' => $blaetter->map(function ($b) use ($einsaetze, $zeitProPerson, $users, $aufgehoben) {
@@ -281,31 +283,40 @@ class WachbuchblattController extends Controller
             return response()->json(['error' => 'Standards sind für dieses Wachbuch nicht verfügbar.'], 409);
         }
         [$d, $err] = Qm::pruefe($request->all(), [
-            'frueh' => 'present|nullable|string|max:10', 'abend' => 'present|nullable|string|max:10',
+            'standards' => 'required|array|max:100', 'standards.*' => 'nullable|string|max:10',
         ]);
         if ($err) return Qm::fehler($err);
 
         return DB::connection('tenant')->transaction(function () use ($u, $objId, $datum, $d) {
             $cfg = Qm::t('qm_objekt_einstellungen')->where('obj_id', $objId)->lockForUpdate()->first();
             if (!$cfg || !$cfg->wachbuch_aktiv) return response()->json(['error' => 'Wachbuch ist nicht aktiv.'], 409);
-            $patch = $errors = [];
-            foreach (WachbuchService::STANDARD_SCHREIBER as $typ => $spalte) {
-                $dn = $d[$typ] === '' ? null : $d[$typ];
-                if ($dn === $cfg->{$spalte}) continue;
-                if ($dn !== null) {
-                    $ids = $this->besetzteSchichten($u, $objId)->where('e.datum', $datum)->get(['e.einsatz_id', 'e.ist_start'])
-                        ->filter(fn ($s) => WachbuchService::standardSchicht($s->ist_start) === $typ)->pluck('einsatz_id');
-                    if (!WachbuchService::schreiberKandidaten($ids)->where('em.dienst_nr', $dn)->exists()) {
-                        $errors[$typ][] = 'Bitte eine aktive Person aus dem geplanten Team dieser Schicht wählen.';
-                    }
+            $shifts = $this->besetzteSchichten($u, $objId)->where('e.datum', $datum)
+                ->get(['e.einsatz_id', 'e.ist_start', 'e.ist_ende'])
+                ->groupBy(fn ($s) => WachbuchService::standardZeitfenster($s->ist_start, $s->ist_ende));
+            $old = $rules = WachbuchService::standardZeitfensterEinstellungen($cfg);
+            $errors = [];
+            foreach ($d['standards'] as $fenster => $value) {
+                $dn = $value === '' ? null : $value;
+                $shift = $shifts->get($fenster)?->first();
+                if ($fenster === '' || !$shift) {
+                    $errors["standards.$fenster"][] = 'Dieses Zeitfenster hat am gewählten Tag kein zugewiesenes Team.';
+                    continue;
                 }
-                $patch[$spalte] = $dn;
+                if ($dn === WachbuchService::standardFuerSchicht($cfg, $old, $shift->ist_start, $shift->ist_ende)) continue;
+                if ($dn !== null && !WachbuchService::schreiberKandidaten($shifts[$fenster]->pluck('einsatz_id'))
+                    ->where('em.dienst_nr', $dn)->exists()) {
+                    $errors["standards.$fenster"][] = 'Bitte eine aktive Person aus dem geplanten Team dieses Zeitfensters wählen.';
+                    continue;
+                }
+                $rules[$fenster] = $dn;
             }
             if ($errors) return Qm::fehler($errors);
-            if ($patch) {
-                Qm::t('qm_objekt_einstellungen')->where('id', $cfg->id)
-                    ->update($patch + ['updated_by' => $u->id, 'updated_at' => now()]);
-                Qm::log('objekt_einstellung', $objId, 'wachbuch_standard', array_intersect_key((array) $cfg, $patch), $patch, $u);
+            if ($rules !== $old) {
+                Qm::t('qm_objekt_einstellungen')->where('id', $cfg->id)->update([
+                    'wb_standard_zeitfenster' => json_encode($rules, JSON_THROW_ON_ERROR),
+                    'updated_by' => $u->id, 'updated_at' => now(),
+                ]);
+                Qm::log('objekt_einstellung', $objId, 'wachbuch_standard', $old, $rules, $u);
                 DB::connection('tenant')->afterCommit(fn () => Qm::changed('wachbuch', $objId));
             }
             return response()->json(['success' => true]);

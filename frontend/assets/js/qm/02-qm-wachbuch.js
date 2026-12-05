@@ -339,7 +339,7 @@ function qmTagTabWaehlen(dlg, tab) {
     }
 }
 
-async function qmTagLaden(datum, still = false) {
+async function qmTagLaden(datum, still = false, standardGespeichert = false) {
     const dlg = qmTagDialog();
     const objId = qm.wb.obj;
     if (!dlg?.open || dlg.dataset.tag !== datum || qm.wb.tag !== datum || dlg.dataset.obj !== objId) return;
@@ -353,8 +353,12 @@ async function qmTagLaden(datum, still = false) {
     const offen = qm.cache.tag ? new Set([...box.querySelectorAll('details[open][data-wb-panel]')].map(el => el.dataset.wbPanel)) : null;
     qm.cache.tag = r.data;
     if (dlg.querySelector('#qmWbPane_pdf').hidden) delete dlg.dataset.reportLoaded;
-    team.innerHTML = qmWbStandardsHtml(r.data.standard_schreiber, r.data.darf_standard_aendern, r.data.schichten)
-        + qmWbTeamHtml(r.data.schichten, r.data.darf_schreiber_waehlen);
+    const editor = team.querySelector?.('.qm-wb-standards');
+    if (standardGespeichert || !r.data.darf_standard_aendern || !editor
+        || (!editor.matches(':focus-within') && !Object.keys(qmWbStandardsAenderungen(editor)).length)) {
+        team.innerHTML = qmWbStandardsHtml(r.data.darf_standard_aendern, r.data.schichten)
+            + qmWbTeamHtml(r.data.schichten, r.data.darf_schreiber_waehlen);
+    }
     box.innerHTML = qmSchichtenHtml(r.data.blaetter, r.data.eintraege, datum, offen, r.data.schichten);
     qmLoadImages(box);
 }
@@ -406,36 +410,64 @@ function qmSchichtenHtml(blaetter, eintraege, datum, offen, plan = []) {
         </details>` : ''}`;
 }
 
-function qmWbStandardsHtml(defaults, editable, plan = []) {
-    if (!defaults || !editable) return '';
-    const field = (key, label, starts) => {
-        const current = defaults[key];
-        const workers = new Map();
-        if (current) workers.set(current.dienst_nr, current.name);
-        for (const shift of plan) {
-            if (shift.standard_schicht !== key) continue;
-            for (const p of shift.geplantes_team || []) {
-                if (p.auswaehlbar) workers.set(p.dienst_nr, p.name);
-            }
-        }
-        return `<label><strong>${label}</strong><small>${starts}</small>
-            <select class="crm-input" name="${key}" data-f="${key}">
-                <option value="">Kein Standard</option>
-                ${[...workers].map(([id, name]) => `<option value="${qmE(id)}"${id === current?.dienst_nr ? ' selected' : ''}>${qmE(name)}</option>`).join('')}
-            </select>
-        </label>`;
-    };
+function qmWbAvatar(p, slot = '') {
+    const initial = (p.name || '?').trim().charAt(0).toUpperCase();
+    return `<span class="planner-worker-avatar"${slot ? ` slot="${slot}"` : ''} aria-hidden="true">${p.foto
+        ? `<img src="${qmE(p.foto)}" alt="${qmE(initial)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:this.alt}))">`
+        : `<span>${qmE(initial)}</span>`}</span>`;
+}
+
+function qmWbStandardsHtml(editable, plan = []) {
+    if (!editable) return '';
+    const slots = new Map();
+    for (const shift of plan) {
+        const key = shift.standard_zeitfenster;
+        if (!key) continue;
+        if (!slots.has(key)) slots.set(key, { current: shift.standard_schreiber, workers: new Map() });
+        const { workers } = slots.get(key);
+        for (const p of shift.geplantes_team || []) if (p.auswaehlbar) workers.set(p.dienst_nr, p);
+    }
+    if (!slots.size) return '';
+    const fields = [...slots].sort(([a], [b]) => a.localeCompare(b)).map(([key, { current, workers }]) => {
+        const [von, bis] = key.split('-');
+        const title = `${von} – ${bis}${bis <= von ? ' (+1 Tag)' : ''}`;
+        const currentId = current?.dienst_nr || '';
+        const nichtImTeam = current && !workers.has(currentId);
+        const options = nichtImTeam ? [{ ...current, abwesend: true }, ...workers.values()] : [...workers.values()];
+        return `<div class="qm-wb-standard-slot">
+            <div class="qm-wb-slot-heading">
+                ${qmIcon('schedule')}<strong>${qmE(title)}</strong><span>${qmSchichtName(von)}</span>
+            </div>
+            <md-outlined-select label="Feste Person" aria-label="${qmE('Feste Person für ' + title)}" clamp-menu-width
+                data-slot="${qmE(key)}" data-saved="${qmE(currentId)}" data-f="${qmE('standards.' + key)}"
+                onchange="qmWbStandardsGeaendert(this)"${options.length ? '' : ' disabled'}>
+                <md-select-option value=""${currentId ? '' : ' selected'}><md-icon slot="start">person_off</md-icon><div slot="headline">Kein Standard</div></md-select-option>
+                ${options.map(p => `<md-select-option value="${qmE(p.dienst_nr)}"${p.dienst_nr === currentId ? ' selected' : ''}>${qmWbAvatar(p, 'start')}
+                    <div slot="headline">${qmE(p.name)}</div>${p.abwesend ? '<div slot="supporting-text">Nicht im Team dieses Tages</div>' : ''}
+                </md-select-option>`).join('')}
+            </md-outlined-select>
+            ${options.length ? '' : '<small>Keine aktive Person im Team.</small>'}
+        </div>`;
+    });
     return `<section class="qm-wb-standards" aria-labelledby="qmWbStandardsTitle">
-        <header>${qmIcon('event_repeat')}<div><h3 id="qmWbStandardsTitle">Standard für dieses Objekt</h3>
-            <p>Wird beim ersten Check-in übernommen, wenn die Person im Team ist. Einzelne Schichten können abweichen.</p></div></header>
-        <div class="qm-wb-standard-fields">
-            ${field('frueh', 'Frühschicht', 'Planbeginn 05:00–11:59 Uhr')}
-            ${field('abend', 'Abendschicht', 'Planbeginn 17:00–21:59 Uhr')}
-        </div>
+        <header><div class="qm-wb-standard-icon">${qmIcon('event_repeat')}</div><div><h3 id="qmWbStandardsTitle">Standards für dieses Objekt</h3>
+            <p>Gilt bei gleicher Start- und Endzeit, wenn die gewählte Person im Team ist. Eine Einzelzuteilung geht vor.</p></div></header>
+        <div class="qm-wb-standard-fields">${fields.join('')}</div>
         <div class="qm-wb-standard-actions">
-            <md-outlined-button onclick="qmWbStandardsSpeichern(this)"><md-icon slot="icon">save</md-icon>Standard speichern</md-outlined-button>
+            <md-filled-tonal-button disabled onclick="qmWbStandardsSpeichern(this)"><md-icon slot="icon">save</md-icon>Standards speichern</md-filled-tonal-button>
         </div>
     </section>`;
+}
+
+function qmWbStandardsAenderungen(form) {
+    return Object.fromEntries([...form.querySelectorAll('md-outlined-select[data-slot]')]
+        .filter(el => el.value != null && el.value !== el.dataset.saved)
+        .map(el => [el.dataset.slot, el.value || null]));
+}
+
+function qmWbStandardsGeaendert(field) {
+    const form = field.closest('.qm-wb-standards');
+    form.querySelector('md-filled-tonal-button').disabled = !Object.keys(qmWbStandardsAenderungen(form)).length;
 }
 
 async function qmWbStandardsSpeichern(btn) {
@@ -443,16 +475,21 @@ async function qmWbStandardsSpeichern(btn) {
     const form = btn.closest('.qm-wb-standards');
     if (!dlg || !form || dlg._writerSaving) return;
     const { obj, tag } = dlg.dataset;
-    const body = Object.fromEntries([...form.querySelectorAll('select')].map(el => [el.name, el.value || null]));
+    const standards = qmWbStandardsAenderungen(form);
+    if (!Object.keys(standards).length) return;
+    const fields = [...form.querySelectorAll('md-outlined-select[data-slot]:not([disabled])')];
     dlg._writerSaving = true;
     btn.disabled = true;
+    fields.forEach(el => { el.disabled = true; });
     try {
-        const r = await qmReq('PUT', `${QM_API}/wachbuch/objekte/${encodeURIComponent(obj)}/tag/${tag}/standard-schreiber`, body);
+        const r = await qmReq('PUT', `${QM_API}/wachbuch/objekte/${encodeURIComponent(obj)}/tag/${tag}/standard-schreiber`, { standards });
         if (dlg !== qmTagDialog() || qmFehler(r)) return;
-        showToast('Standard gespeichert');
-        await qmTagLaden(tag, true);
+        showToast('Standards gespeichert');
+        for (const el of fields) if (Object.hasOwn(standards, el.dataset.slot)) el.dataset.saved = standards[el.dataset.slot] || '';
+        await qmTagLaden(tag, true, true);
     } finally {
-        btn.disabled = false;
+        fields.forEach(el => { el.disabled = false; });
+        btn.disabled = !Object.keys(qmWbStandardsAenderungen(form)).length;
         dlg._writerSaving = false;
     }
 }
@@ -464,11 +501,8 @@ function qmWbTeamHtml(plan = [], darfWaehlen = false) {
         ${schichten.map(s => `<section class="qm-wb-team" data-shift="${qmE(s.einsatz_id)}">
             <h3>${qmSchichtName(s.plan_von)} <span class="crm-muted">${qmE([s.plan_von, s.plan_bis].filter(Boolean).join(' – '))}</span></h3>
             <ul>${s.geplantes_team.map(p => {
-                const initial = (p.name || '?').trim().charAt(0).toUpperCase();
                 const schreibt = p.auswaehlbar && p.dienst_nr === s.schreiber;
-                return `<li><span class="planner-worker-avatar" aria-hidden="true">${p.foto
-                    ? `<img src="${qmE(p.foto)}" alt="${qmE(initial)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:this.alt}))">`
-                    : `<span>${qmE(initial)}</span>`}</span>
+                return `<li>${qmWbAvatar(p)}
                     <strong>${qmE(p.name)}</strong>${p.nachunternehmer ? ' <span class="crm-muted">NU</span>' : ''}
                     ${schreibt ? qmBadge('Führt das Wachbuch', 'ok')
                         : p.auswaehlbar && p.dienst_nr === s.standard_vorgesehen ? qmBadge('Standard beim Check-in', 'info')

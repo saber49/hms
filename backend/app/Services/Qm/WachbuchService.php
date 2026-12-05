@@ -31,7 +31,6 @@ class WachbuchService
     public const MANUELL = ['notiz', 'vorkommnis', 'alarm', 'besucher', 'lieferung', 'uebergabe', 'foto', 'hinweis', 'berichtigung'];
 
     public const FREIGABE_DURCH = ['objektleitung', 'auftraggeber', 'haustechnik', 'empfang', 'liste_kunde', 'ohne'];
-    public const STANDARD_SCHREIBER = ['frueh' => 'wb_standard_frueh', 'abend' => 'wb_standard_abend'];
 
     public static function aktiv(string $objId): bool
     {
@@ -60,40 +59,49 @@ class WachbuchService
 
     public static function standardsVerfuegbar(): bool
     {
-        return self::schreiberVerfuegbar() && Qm::memo('wb.standards', fn () =>
-            Schema::connection('tenant')->hasColumns('qm_objekt_einstellungen', array_values(self::STANDARD_SCHREIBER)));
+        return self::schreiberVerfuegbar() && Qm::memo('wb.zeitstandards', fn () =>
+            Schema::connection('tenant')->hasColumn('qm_objekt_einstellungen', 'wb_standard_zeitfenster'));
     }
 
-    public static function standardSchicht(?string $beginn): ?string
+    public static function standardZeitfenster(?string $beginn, ?string $ende): ?string
     {
-        $zeit = substr((string) $beginn, 0, 5);
-        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $zeit)) return null;
-        if ($zeit >= '05:00' && $zeit < '12:00') return 'frueh';
-        if ($zeit >= '17:00' && $zeit < '22:00') return 'abend';
+        $fenster = substr((string) $beginn, 0, 5) . '-' . substr((string) $ende, 0, 5);
+        return preg_match('/\A(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d\z/', $fenster) ? $fenster : null;
+    }
+
+    public static function standardZeitfensterEinstellungen(object $cfg): array
+    {
+        $regeln = json_decode((string) ($cfg->wb_standard_zeitfenster ?? ''), true);
+        return is_array($regeln) ? $regeln : [];
+    }
+
+    public static function standardFuerSchicht(object $cfg, array $regeln, ?string $beginn, ?string $ende): ?string
+    {
+        $fenster = self::standardZeitfenster($beginn, $ende);
+        // An explicit null disables a legacy default for this particular time slot.
+        if ($fenster !== null && array_key_exists($fenster, $regeln)) return $regeln[$fenster];
+        $von = substr((string) $beginn, 0, 5);
+        if ($von >= '05:00' && $von < '12:00') return $cfg->wb_standard_frueh ?? null;
+        if ($von >= '17:00' && $von < '22:00') return $cfg->wb_standard_abend ?? null;
         return null;
     }
 
     /** Called in the attendance transaction, before inserting the first check-in. */
     public static function standardBeimCheckIn(string $einsatzId, string $objId): void
     {
-        if (!self::standardsVerfuegbar() || !self::aktiv($objId)) return;
-        $defaults = self::standardSchreiber($objId);
-        if (!array_filter($defaults)) return;
+        if (!self::schreiberVerfuegbar() || !self::aktiv($objId)) return;
+        $cfg = Qm::objektEinstellung($objId);
+        $regeln = self::standardZeitfensterEinstellungen($cfg);
+        if (!array_filter($regeln) && empty($cfg->wb_standard_frueh) && empty($cfg->wb_standard_abend)) return;
         $shift = Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->where('obj_id', $objId)->lockForUpdate()->first();
         if (!$shift || $shift->wachbuch_schreiber || $shift->pruefung !== 'geplant'
             || ($shift->hms_bestaetigt ?? null) === 'nein' || !empty($shift->bestell_storno_at)) return;
-        $writer = $defaults[self::standardSchicht($shift->ist_start)] ?? null;
+        $writer = self::standardFuerSchicht($cfg, $regeln, $shift->ist_start, $shift->ist_ende);
         if (!$writer || !self::schreiberKandidaten([$einsatzId])->where('em.dienst_nr', $writer)->exists()
             || Qm::t('zeiterfassung')->where('einsatz_id', $einsatzId)->lockForUpdate()->first(['id'])) return;
         // Pin the effective writer so changing an object default cannot revoke offline entries.
         Qm::t('einsaetze')->where('einsatz_id', $einsatzId)->update(['wachbuch_schreiber' => $writer]);
         Qm::log('wachbuch_schicht', $einsatzId, 'schreiber_standard', null, ['dienst_nr' => $writer]);
-    }
-
-    public static function standardSchreiber(string $objId): array
-    {
-        $cfg = Qm::objektEinstellung($objId);
-        return array_map(fn ($spalte) => $cfg->{$spalte} ?? null, self::STANDARD_SCHREIBER);
     }
 
     public static function teamListe(array $eintraege): ?array

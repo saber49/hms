@@ -222,23 +222,38 @@ test('before the first sheet exists, only the team view can grant access to elig
     assert.doesNotMatch(context.qmWbTeamHtml(plan, true), /data-worker=/);
 });
 
-test('object defaults offer only matching eligible team members and retain saved choices', () => {
+test('object defaults group exact time slots and use Material photo options', () => {
     const { context } = harness();
-    const defaults = { frueh: { dienst_nr: 'W0', name: 'Saved Worker' }, abend: null };
     const shifts = [
-        { standard_schicht: 'frueh', geplantes_team: [{ dienst_nr: 'W1', name: 'Morning Worker', auswaehlbar: true }] },
-        { standard_schicht: 'abend', geplantes_team: [{ dienst_nr: 'W2', name: 'Evening Worker', auswaehlbar: true },
+        { standard_zeitfenster: '12:00-22:00', standard_schreiber: { dienst_nr: 'W0', name: 'Saved Worker' },
+            geplantes_team: [{ dienst_nr: 'W1', name: 'Noon Worker', foto: '/uploads/worker.jpg', auswaehlbar: true }] },
+        { standard_zeitfenster: '12:00-22:00', geplantes_team: [{ dienst_nr: 'W3', name: 'Second Noon Worker', auswaehlbar: true }] },
+        { standard_zeitfenster: '23:00-07:00', geplantes_team: [{ dienst_nr: 'W2', name: 'Night Worker', auswaehlbar: true },
             { name: 'External Worker', auswaehlbar: false }] },
+        { standard_zeitfenster: '12:00-21:00', geplantes_team: [{ dienst_nr: 'W4', name: 'Other End Time', auswaehlbar: true }] },
     ];
-    const html = context.qmWbStandardsHtml(defaults, true, shifts);
-    const early = html.match(/name="frueh"[\s\S]*?<\/select>/)[0];
-    const late = html.match(/name="abend"[\s\S]*?<\/select>/)[0];
-    assert.match(early, /value="W0" selected>Saved Worker/);
-    assert.match(early, /Morning Worker/);
-    assert.doesNotMatch(early, /Evening Worker/);
-    assert.match(late, /Evening Worker/);
-    assert.doesNotMatch(late, /Morning Worker|External Worker/);
-    assert.equal(context.qmWbStandardsHtml(defaults, false, shifts), '');
+    const html = context.qmWbStandardsHtml(true, shifts);
+    const noon = html.match(/data-slot="12:00-22:00"[\s\S]*?<\/md-outlined-select>/)[0];
+    const night = html.match(/data-slot="23:00-07:00"[\s\S]*?<\/md-outlined-select>/)[0];
+    assert.equal((html.match(/<md-outlined-select /g) || []).length, 3);
+    assert.match(noon, /value="W0" selected>[\s\S]*Saved Worker[\s\S]*Nicht im Team dieses Tages/);
+    assert.match(noon, /src="\/uploads\/worker\.jpg"[\s\S]*Noon Worker[\s\S]*Second Noon Worker/);
+    assert.doesNotMatch(noon, /Night Worker|Other End Time/);
+    assert.match(night, /Night Worker/);
+    assert.doesNotMatch(night, /Noon Worker|External Worker/);
+    assert.match(html, /23:00 – 07:00 \(\+1 Tag\)/);
+    assert.equal(context.qmWbStandardsHtml(false, shifts), '');
+});
+
+test('saving defaults sends only changed time slots, with null to clear', () => {
+    const { context } = harness();
+    const fields = [
+        { value: '', dataset: { slot: '05:00-17:00', saved: 'W1' } },
+        { value: 'W2', dataset: { slot: '12:00-22:00', saved: '' } },
+        { value: 'W3', dataset: { slot: '23:00-07:00', saved: 'W3' } },
+    ];
+    assert.deepEqual(JSON.parse(JSON.stringify(context.qmWbStandardsAenderungen({ querySelectorAll: () => fields }))),
+        { '05:00-17:00': null, '12:00-22:00': 'W2' });
 });
 
 test('one shift has one title and shows clock times beside the worker, before the notes', () => {

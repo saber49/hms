@@ -366,6 +366,7 @@ class WachbuchWorkerFlowTest extends TestCase
         foreach ([
             '2026_12_04_010000_add_wachbuch_schreiber_to_einsaetze.php',
             '2026_12_05_030000_add_wachbuch_standards_to_qm_objekt_einstellungen.php',
+            '2026_12_05_040000_add_wachbuch_zeitstandards_to_qm_objekt_einstellungen.php',
         ] as $file) (require database_path('migrations/tenant/' . $file))->up();
         config(['services.worker_geo.enforce' => false]);
         $day = Qm::wachbuchTag();
@@ -374,11 +375,15 @@ class WachbuchWorkerFlowTest extends TestCase
             ['LATE', 'OA', '17:00', '05:00', null, ['W1', 'W2']],
             ['MANUAL', 'OA', '05:00', '17:00', 'W2', ['W1', 'W2']],
             ['ABSENT', 'OA', '05:00', '17:00', null, ['W2']],
-            ['AFTERNOON', 'OA', '14:00', '22:00', null, ['W1', 'W2']],
+            ['NOON', 'OA', '12:00', '22:00', null, ['W1', 'W2']],
+            ['NEXT_NOON', 'OA', '12:00', '22:00', null, ['W1', 'W2']],
+            ['OTHER_END', 'OA', '12:00', '21:00', null, ['W1', 'W2']],
+            ['NIGHT', 'OA', '23:00', '07:00', null, ['W1']],
             ['ANOTHER', 'OB', '05:00', '17:00', null, ['W1', 'W2']],
             ['STARTED', 'OA', '05:00', '17:00', null, ['W1', 'W2']],
         ] as [$id, $obj, $start, $end, $writer, $team]) {
-            Qm::t('einsaetze')->insert(['einsatz_id' => $id, 'obj_id' => $obj, 'datum' => $day, 'pruefung' => 'geplant',
+            Qm::t('einsaetze')->insert(['einsatz_id' => $id, 'obj_id' => $obj,
+                'datum' => $id === 'NEXT_NOON' ? Carbon::parse($day)->addDay()->toDateString() : $day, 'pruefung' => 'geplant',
                 'ist_start' => $start, 'ist_ende' => $end, 'wachbuch_schreiber' => $writer]);
             foreach ($team as $dn) Qm::t('einsatz_mitarbeiter')->insert(['einsatz_id' => $id, 'dienst_nr' => $dn]);
         }
@@ -391,20 +396,28 @@ class WachbuchWorkerFlowTest extends TestCase
             $r->setUserResolver(fn () => $user);
             return $r;
         };
-        $this->assertSame(422, $office->standardSchreiber($req(['frueh' => 'W1', 'abend' => 'NONTEAM']), 'OA', $day)->getStatusCode());
-        $this->assertSame(['frueh' => null, 'abend' => null], WachbuchService::standardSchreiber('OA'));
-        $this->assertSame(200, $office->standardSchreiber($req(['frueh' => 'W1', 'abend' => 'W2']), 'OA', $day)->getStatusCode());
+        Qm::t('qm_objekt_einstellungen')->where('obj_id', 'OA')->update(['wb_standard_frueh' => 'W1', 'wb_standard_abend' => 'W1']);
+        $this->assertSame(422, $office->standardSchreiber($req(['standards' => ['12:00-22:00' => 'W2', '23:00-07:00' => 'W2']]), 'OA', $day)->getStatusCode());
+        $this->assertNull(Qm::objektEinstellung('OA')->wb_standard_zeitfenster);
+        $this->assertSame(422, $office->standardSchreiber($req(['standards' => ['03:00-05:00' => 'W1']]), 'OA', $day)->getStatusCode());
+        $this->assertSame(200, $office->standardSchreiber($req(['standards' => [
+            '12:00-22:00' => 'W2', '17:00-05:00' => 'W2', '23:00-07:00' => 'W1',
+        ]]), 'OA', $day)->getStatusCode());
 
         $view = collect($office->tag($req(), 'OA', $day)->getData(true)['schichten'])->keyBy('einsatz_id');
         $this->assertSame('W1', $view['EARLY']['standard_vorgesehen']);
         $this->assertSame('W2', $view['LATE']['standard_vorgesehen']);
-        foreach (['MANUAL', 'ABSENT', 'AFTERNOON', 'STARTED'] as $id) {
+        $this->assertSame('12:00-22:00', $view['NOON']['standard_zeitfenster']);
+        $this->assertSame('W2', $view['NOON']['standard_vorgesehen']);
+        $this->assertSame('W1', $view['NIGHT']['standard_vorgesehen']);
+        foreach (['MANUAL', 'ABSENT', 'OTHER_END', 'STARTED'] as $id) {
             $this->assertNull($view[$id]['standard_vorgesehen']);
         }
-        foreach (['LATE' => 'OA', 'MANUAL' => 'OA', 'ABSENT' => 'OA', 'AFTERNOON' => 'OA', 'STARTED' => 'OA', 'ANOTHER' => 'OB'] as $id => $obj) {
+        foreach (['LATE', 'MANUAL', 'ABSENT', 'NEXT_NOON', 'OTHER_END', 'NIGHT', 'STARTED', 'ANOTHER'] as $id) {
+            $obj = $id === 'ANOTHER' ? 'OB' : 'OA';
             DB::connection('tenant')->transaction(fn () => WachbuchService::standardBeimCheckIn($id, $obj));
         }
-        $this->assertSame(['LATE' => 'W2', 'MANUAL' => 'W2'], Qm::t('einsaetze')->whereNotNull('wachbuch_schreiber')
+        $this->assertSame(['LATE' => 'W2', 'MANUAL' => 'W2', 'NEXT_NOON' => 'W2', 'NIGHT' => 'W1'], Qm::t('einsaetze')->whereNotNull('wachbuch_schreiber')
             ->orderBy('einsatz_id')->pluck('wachbuch_schreiber', 'einsatz_id')->all());
 
         $zeit = new WorkerAppZeitController();
@@ -414,7 +427,11 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertTrue($worker->show($this->workerRequest([], 'GET', 'W1'))->getData(true)['aktiv']);
         $this->assertFalse($worker->show($this->workerRequest([], 'GET', 'W2'))->getData(true)['aktiv']);
 
-        $this->assertSame(200, $office->standardSchreiber($req(['frueh' => 'W2', 'abend' => null]), 'OA', $day)->getStatusCode());
+        $this->assertSame(200, $office->standardSchreiber($req(['standards' => ['05:00-17:00' => null, '17:00-05:00' => 'W1']]), 'OA', $day)->getStatusCode());
+        $cfg = Qm::objektEinstellung('OA');
+        $rules = WachbuchService::standardZeitfensterEinstellungen($cfg);
+        $this->assertNull(WachbuchService::standardFuerSchicht($cfg, $rules, '05:00:00', '17:00:00'));
+        $this->assertSame('W1', WachbuchService::standardFuerSchicht($cfg, $rules, '06:00', '18:00'));
         $this->assertTrue(WachbuchService::darfSchreiben('EARLY', 'W1'));
         $this->assertFalse(WachbuchService::darfSchreiben('EARLY', 'W2'));
         $this->assertSame('W2', Qm::t('einsaetze')->where('einsatz_id', 'LATE')->value('wachbuch_schreiber'));
