@@ -620,34 +620,131 @@
                     ${d.bestaetigt_am ? '<span class="wqm-chip wqm-ok"><i class="fas fa-check"></i> bestätigt</span>' : '<span class="wqm-chip wqm-warn">offen</span>'}</div>
                 <div class="wqm-label">Das Wichtigste</div>
                 <ul class="wqm-kurz">${d.kurz.map(k => `<li>${esc(k)}</li>`).join('')}</ul>
-                <button class="wqm-secondary" onclick="WQm.pdf(${d.id})"><i class="fas fa-file-pdf"></i> Vollständige Dienstanweisung öffnen (${d.seiten} Seite${d.seiten === 1 ? '' : 'n'})</button>
+                <button class="wqm-secondary" onclick="WQm.pdf(${d.id}, this)"><i class="fas fa-file-pdf"></i> Vollständige Dienstanweisung öffnen (${d.seiten} Seite${d.seiten === 1 ? '' : 'n'})</button>
+                <div class="wqm-muted"><a id="wqmDaLink_${d.id}" hidden target="_blank" rel="noopener noreferrer">PDF direkt öffnen</a></div>
                 ${d.bestaetigt_am ? '' : `<button class="wqm-primary" onclick="WQm.bestaetigen(${d.id})" ${d.pdf_geoeffnet_am ? '' : 'disabled'} id="wqmDaOk_${d.id}">Gelesen und verstanden</button>
-                    ${d.pdf_geoeffnet_am ? '' : '<div class="wqm-muted">Erst die vollständige Dienstanweisung öffnen.</div>'}`}
+                    <button type="button" class="wqm-secondary" id="wqmDaCheck_${d.id}" onclick="WQm.pdfStatus(${d.id})" hidden>PDF-Status prüfen</button>`}
+                <div class="wqm-muted" role="status" id="wqmDaStatus_${d.id}">${d.bestaetigt_am ? '' : d.pdf_geoeffnet_am ? 'PDF geöffnet. Nach dem Lesen bestätigen.' : 'Erst die vollständige Dienstanweisung öffnen.'}</div>
             </div>`).join('') : `<div class="wqm-empty"><i class="fas fa-file-shield"></i><p>Für deine Objekte liegt keine Dienstanweisung vor.</p></div>`);
         if (fokusId) document.getElementById('wqmDa_' + fokusId)?.scrollIntoView({ block: 'center' });
     }
-    async function pdf(id) {
+    function daStatusText(id, text) {
+        const el = document.getElementById('wqmDaStatus_' + id);
+        if (el) el.textContent = text;
+    }
+    async function pdfStatus(id, manuell = true) {
         const ctx = session;
-        const r = await req('GET', '/dienstanweisungen/' + id + '/link');
-        if (!current(ctx) || r.stale) return;
-        if (!r.ok || !r.data.url) return toast(r.data.error || 'PDF konnte nicht geöffnet werden', 'error');
-        if (typeof window.openDocument === 'function') window.openDocument(r.data.url, 'Dienstanweisung');
-        else window.open(r.data.url, '_blank');
-        // The server marks the PDF as opened when the signed link is fetched.
-        setTimeout(() => { if (!current(ctx)) return; const b = document.getElementById('wqmDaOk_' + id); if (b) b.disabled = false; }, 1500);
+        const btn = document.getElementById('wqmDaOk_' + id);
+        if (!current(ctx) || !btn || btn.dataset.saving) return false;
+        const r = await req('GET', '/dienstanweisungen', undefined, false, ctx);
+        if (!current(ctx) || r.stale || btn !== document.getElementById('wqmDaOk_' + id) || btn.dataset.saving) return false;
+        if (!r.ok) {
+            if (manuell) daStatusText(id, 'Status konnte nicht geladen werden. Bitte erneut versuchen.');
+            return false;
+        }
+        const da = r.data.dienstanweisungen?.find(d => d.id === id);
+        if (da?.bestaetigt_am) { await renderDa(); return true; }
+        if (da?.pdf_geoeffnet_am) {
+            btn.disabled = false;
+            daStatusText(id, 'PDF geöffnet. Nach dem Lesen bestätigen.');
+            const check = document.getElementById('wqmDaCheck_' + id);
+            if (check) check.hidden = true;
+            return true;
+        }
+        if (manuell) daStatusText(id, 'Das PDF wurde noch nicht als geöffnet erfasst. Bitte den direkten PDF-Link versuchen.');
+        return false;
+    }
+
+    async function pdf(id, trigger) {
+        const ctx = session;
+        if (!current(ctx) || trigger?.disabled) return;
+        const cap = window.Capacitor;
+        const platform = cap?.getPlatform?.();
+        // Reserve the browser tab within the tap; mobile browsers can block it after a network await.
+        const tab = !cap?.isNativePlatform() && !window.desktop ? window.open('', '_blank') : null;
+        if (tab) tab.opener = null;
+        if (trigger) trigger.disabled = true;
+        const link = document.getElementById('wqmDaLink_' + id);
+        let navigated = false;
+        try {
+            const r = await req('GET', '/dienstanweisungen/' + id + '/link');
+            if (!current(ctx) || r.stale || link !== document.getElementById('wqmDaLink_' + id)) return;
+            if (!r.ok || !r.data.url) {
+                daStatusText(id, r.data.error || 'PDF-Link konnte nicht geladen werden. Bitte erneut versuchen.');
+                return;
+            }
+            const url = new URL(r.data.url);
+            if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Ungültiger PDF-Link');
+            if (link) {
+                link.href = url.href;
+                link.hidden = false;
+                const external = cap?.Plugins?.DocumentViewer?.openExternal;
+                const browser = platform === 'ios' && cap?.Plugins?.Browser;
+                if (external || browser) {
+                    link.onclick = async event => {
+                        event.preventDefault();
+                        try {
+                            if (external) await cap.Plugins.DocumentViewer.openExternal({ url: link.href });
+                            else await browser.open({ url: link.href });
+                        } catch (e) {
+                            if (current(ctx)) daStatusText(id, 'Der PDF-Link konnte nicht geöffnet werden. Bitte versuche es im Mitarbeiterportal im Browser.');
+                        }
+                    };
+                }
+            }
+            const check = document.getElementById('wqmDaCheck_' + id);
+            if (check) check.hidden = false;
+            daStatusText(id, 'PDF lesen und danach hier bestätigen. Falls es nicht öffnet, den direkten Link verwenden.');
+            if (tab) {
+                tab.location.replace(url.href);
+                navigated = true;
+            } else if (cap?.Plugins?.DocumentViewer && platform !== 'electron') {
+                await cap.Plugins.DocumentViewer.open({ url: url.href, title: 'Dienstanweisung' });
+            } else if (cap?.Plugins?.Browser && platform !== 'electron') {
+                await cap.Plugins.Browser.open({ url: url.href });
+            } else if (window.desktop || cap?.isNativePlatform()) {
+                window.open(url.href, '_blank');
+            }
+        } catch (e) {
+            if (current(ctx)) daStatusText(id, 'PDF konnte nicht geöffnet werden. Bitte erneut versuchen oder den direkten Link verwenden.');
+        } finally {
+            if (tab && !navigated) tab.close();
+            if (trigger) trigger.disabled = false;
+        }
+        const check = document.getElementById('wqmDaCheck_' + id);
+        if (!current(ctx) || !check || check.hidden) return;
+        const nachsehen = async (remaining) => {
+            if (!current(ctx) || check.hidden || check !== document.getElementById('wqmDaCheck_' + id)) return;
+            const opened = await pdfStatus(id, false);
+            if (!opened && remaining > 1) setTimeout(() => nachsehen(remaining - 1), 2500);
+        };
+        setTimeout(() => nachsehen(4), 500);
     }
     async function bestaetigen(id) {
         const ctx = session;
+        const btn = document.getElementById('wqmDaOk_' + id);
+        if (!current(ctx) || !btn || btn.disabled) return;
+        btn.disabled = true;
+        btn.dataset.saving = '1';
         const r = await req('POST', '/dienstanweisungen/' + id + '/bestaetigen');
+        delete btn.dataset.saving;
         if (!current(ctx) || r.stale) return;
-        if (!r.ok) return toast(r.data.error || 'Keine Verbindung', 'error');
+        if (!r.ok) {
+            if (r.data.pdf_noetig) {
+                const check = document.getElementById('wqmDaCheck_' + id);
+                if (check) check.hidden = false;
+                return pdfStatus(id);
+            }
+            btn.disabled = false;
+            return toast(r.data.error || 'Keine Verbindung', 'error');
+        }
         toast('Bestätigt');
-        cfg.nachBestaetigung ? cfg.nachBestaetigung(id) : renderDa();
+        return cfg.nachBestaetigung ? cfg.nachBestaetigung(id) : renderDa();
     }
 
     window.WQm = {
         mount, flush, reset, neu, speichern, oeffne, zu, umgesetzt, teamBearbeiten, teamSpeichern,
-        pdf, bestaetigen, ladeDa, _verkleinern: verkleinern,
+        pdf, pdfStatus, bestaetigen, ladeDa, _verkleinern: verkleinern,
         hinweis(value) {
             if (!current(session) || !session.owner) return null;
             const key = 'cx_qm_uebergabe:' + session.owner;

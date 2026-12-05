@@ -229,7 +229,9 @@ class DienstanweisungService
         $row = Qm::t('qm_da_bestaetigungen')->where('dienstanweisung_id', $da->id)->where('dienst_nr', $dienstNr)->first();
         if (!$row || !$row->pdf_geoeffnet_am) return 'Bitte zuerst die vollständige Dienstanweisung öffnen.';
         if ($row->bestaetigt_am) return null;
-        Qm::t('qm_da_bestaetigungen')->where('id', $row->id)->update(['bestaetigt_am' => now(), 'quelle' => $quelle, 'updated_at' => now()]);
+        $neu = Qm::t('qm_da_bestaetigungen')->where('id', $row->id)->whereNull('bestaetigt_am')
+            ->update(['bestaetigt_am' => now(), 'quelle' => $quelle, 'updated_at' => now()]);
+        if (!$neu) return null;
         Qm::log('dienstanweisung', $da->id, 'mitarbeiter_bestaetigt', null, ['dienst_nr' => $dienstNr, 'quelle' => $quelle], null, Qm::workerName($dienstNr));
         Qm::changed('dienstanweisung', (string) $da->obj_id);
         return null;

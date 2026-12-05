@@ -26,8 +26,7 @@ class WaDienstanweisungController extends Controller
     public function pdf(Request $request, int $id)
     {
         $da = $this->laden($request, $id);
-        DienstanweisungService::geoeffnet($da, (string) $request->attributes->get('worker_dienst_nr'));
-        return DienstanweisungService::pdfResponse($da);
+        return $this->workerPdf($request, $da, (string) $request->attributes->get('worker_dienst_nr'));
     }
 
     /**
@@ -55,8 +54,7 @@ class WaDienstanweisungController extends Controller
         \App\Services\TenantService::switchToTenant($tenant);
         $row = Qm::ready() ? Qm::t('qm_dienstanweisungen')->find($da) : null;
         if (!$row || $row->status !== 'freigegeben') abort(404);
-        DienstanweisungService::geoeffnet($row, $dn);
-        return DienstanweisungService::pdfResponse($row);
+        return $this->workerPdf($request, $row, $dn);
     }
 
     /** POST /api/worker-app/qm/dienstanweisungen/{id}/bestaetigen */
@@ -79,5 +77,12 @@ class WaDienstanweisungController extends Controller
     private function erlaubte(Request $request): array
     {
         return DienstanweisungService::fuerMitarbeiter((string) $request->attributes->get('worker_dienst_nr'));
+    }
+
+    private function workerPdf(Request $request, object $da, string $dienstNr)
+    {
+        $response = DienstanweisungService::pdfResponse($da);
+        if ($request->isMethod('GET')) DienstanweisungService::geoeffnet($da, $dienstNr);
+        return $response;
     }
 }

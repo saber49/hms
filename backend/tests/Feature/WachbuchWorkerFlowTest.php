@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\Api\Qm\Objekte\ObjektController;
 use App\Http\Controllers\Api\Qm\Wachbuch\LeitstandController;
 use App\Http\Controllers\Api\Qm\Wachbuch\WachbuchblattController;
+use App\Http\Controllers\Api\Qm\WorkerApp\WaDienstanweisungController;
 use App\Http\Controllers\Api\Qm\WorkerApp\WaWachbuchController;
 use App\Http\Controllers\Api\WorkerAppZeitController;
 use App\Models\CentralUser;
@@ -21,6 +22,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\TestCase;
 
 class WachbuchWorkerFlowTest extends TestCase
@@ -521,6 +524,41 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertSame(['Besucherabmeldung fehlt.'], $view['pruefung']);
         $this->assertStringNotContainsString('Schlüssel', $view['zusammenfassung']);
         $this->assertArrayHasKey('schluessel', $archive);
+    }
+
+    public function test_confirmation_only_unlocks_after_the_workers_pdf_get_succeeds(): void
+    {
+        Storage::fake('local');
+        $day = Qm::heute();
+        Qm::t('einsaetze')->insert(['einsatz_id' => 'OA-SHIFT', 'obj_id' => 'OA', 'datum' => $day]);
+        foreach (['W1', 'W2'] as $dn) Qm::t('einsatz_mitarbeiter')->insert(['einsatz_id' => 'OA-SHIFT', 'dienst_nr' => $dn]);
+        $id = Qm::t('qm_dienstanweisungen')->insertGetId(['obj_id' => 'OA', 'version' => 1, 'status' => 'freigegeben',
+            'gueltig_ab' => $day, 'kurz' => '[]', 'pdf_pfad' => 'test.pdf', 'token' => str_repeat('d', 48)]);
+        $controller = new WaDienstanweisungController();
+        $linkRequest = $this->workerRequest([], 'GET');
+        $linkRequest->attributes->set('tenant_id', 1);
+        $this->assertSame(200, $controller->link($linkRequest, $id)->getStatusCode());
+        try {
+            $controller->pdf($this->workerRequest([], 'GET'), $id);
+            $this->fail('Missing PDF did not return 404');
+        } catch (NotFoundHttpException $e) {
+            $this->assertSame(404, $e->getStatusCode());
+        }
+        Storage::disk('local')->put('test.pdf', "%PDF-1.7\n");
+        $this->assertSame(200, $controller->pdf($this->workerRequest([], 'HEAD'), $id)->getStatusCode());
+        $this->assertTrue($controller->bestaetigen($this->workerRequest(), $id)->getData(true)['pdf_noetig']);
+        $this->assertSame(0, Qm::t('qm_da_bestaetigungen')->count());
+
+        $this->assertSame('application/pdf', $controller->pdf($this->workerRequest([], 'GET'), $id)->headers->get('Content-Type'));
+        $this->assertNotNull($controller->index($this->workerRequest([], 'GET'))->getData(true)['dienstanweisungen'][0]['pdf_geoeffnet_am']);
+        $this->assertSame(422, $controller->bestaetigen($this->workerRequest([], 'POST', 'W1'), $id)->getStatusCode());
+        $this->assertSame(200, $controller->bestaetigen($this->workerRequest(), $id)->getStatusCode());
+        $field = Qm::t('qm_da_bestaetigungen')->where('dienst_nr', 'W2');
+        $confirmed = $field->value('bestaetigt_am');
+        $this->assertNotNull($confirmed);
+        Carbon::setTestNow(now()->addMinute());
+        $this->assertSame(200, $controller->bestaetigen($this->workerRequest(), $id)->getStatusCode());
+        $this->assertSame($confirmed, $field->value('bestaetigt_am'));
     }
 
     public function test_attendance_requires_instruction_even_without_client_flag_and_handover_before_manual_checkout(): void
