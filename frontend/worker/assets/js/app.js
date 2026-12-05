@@ -1200,8 +1200,17 @@ async function zeitClockOut() {
         renderZeit();
     } else {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-stop"></i> Beenden'; }
-        showToast((result && result.error) || 'Fehler', 'error');
+        zeitClockOutFehler(result);
     }
+}
+
+function zeitClockOutFehler(result) {
+    if (result?.uebergabe_fehlt && confirm(result.error + '\n\nJetzt zum Wachbuch wechseln?')) {
+        zeitCloseExtendSheet();
+        switchTab('dienst');
+        return;
+    }
+    showToast(result?.error || 'Fehler', 'error');
 }
 
 // While paused, show when the planned pause ends and the shift auto-resumes
@@ -1333,7 +1342,7 @@ async function zeitExtendFinish() {
     } else {
         btn.disabled = false;
         btn.innerHTML = '<i class="fas fa-stop"></i> Beenden';
-        showToast((result && result.error) || 'Fehler', 'error');
+        zeitClockOutFehler(result);
     }
 }
 

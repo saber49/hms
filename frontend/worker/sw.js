@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hms-worker-v105';
+const CACHE_NAME = 'hms-worker-v106';
 const FETCH_TIMEOUT_MS = 12000;
 
 // fetch() has no built-in timeout — a stalled connection on a bad network
@@ -67,7 +67,7 @@ const STATIC_ASSETS = [
     './assets/js/qm-live.js?v=20261109live1',
     './assets/fonts/material-symbols-rounded.woff2',
     './assets/js/storage.js',
-    './assets/js/app.js?v=20261130isolation1',
+    './assets/js/app.js?v=20261205wbgates2',
     './assets/js/call.js?v=20260929call6',
     './assets/js/capacitor-bridge.js'
 ];

@@ -7,7 +7,6 @@ use App\Models\Tenant;
 use App\Services\Qm\DienstanweisungService;
 use App\Services\Qm\QmNotify;
 use App\Services\Qm\ReklamationService;
-use App\Services\Qm\WachbuchService;
 use App\Services\Qm\WachbuchTagesbericht;
 use App\Services\TenantService;
 use App\Support\Qm\Qm;
@@ -295,8 +294,8 @@ class QmAutomation extends Command
             }
             $key = $o->obj_id . '|' . $tag;
             if (QmNotify::schonGesendet('wachbuch.tagesbericht', 'objekt', $key)) continue;
-            $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $o->obj_id)->where('datum', $tag)->get();
-            $eintraege = collect(WachbuchService::eintraege($blaetter->pluck('id')->all()))->whereIn('art', self::BERICHT_ARTEN)->values();
+            [$blaetter, $eintraege] = WachbuchTagesbericht::protokoll($o->obj_id, $tag);
+            $eintraege = $eintraege->whereIn('art', self::BERICHT_ARTEN)->values();
             if ($eintraege->isEmpty()) {
                 // nothing happened — no empty mail, but remember the day as done
                 if (!$this->dry) QmNotify::merke('wachbuch.tagesbericht', 'objekt', $key, 'Kein Tagesbericht (keine Einträge) ' . $tag);
@@ -307,7 +306,7 @@ class QmAutomation extends Command
             $namen = $blaetter->pluck('dienst_nr')->filter()->unique()->map(fn ($d) => Qm::workerName($d))->implode(', ');
             $vk = $eintraege->whereIn('art', ['vorkommnis', 'alarm'])->count();
             $zeilen = $eintraege->map(function ($e) {
-                $t = Carbon::parse($e['zeit'])->setTimezone('Europe/Berlin')->format('H:i');
+                $t = Carbon::parse($e['erfasst_am'] ?: $e['zeit'], 'UTC')->setTimezone('Europe/Berlin')->format('H:i');
                 return $t . '  ' . $e['art_label'] . ($e['ort'] ? ' (' . $e['ort'] . ')' : '') . ($e['text'] ? ': ' . $e['text'] : '')
                     . ($e['berichtigt_durch'] ? '  [berichtigt]' : '') . (count($e['fotos']) ? '  [' . count($e['fotos']) . ' Foto(s)]' : '');
             })->implode("\n");

@@ -27,6 +27,34 @@ class WachbuchTagesbericht
         return [$start, $start->addDay()];
     }
 
+    public static function protokoll(string $objId, string $datum): array
+    {
+        [$start, $end] = self::grenzen($datum);
+        // Office and historical shared sheets use the explicitly assigned date.
+        // Worker sheets can contribute entries to either side of the day boundary.
+        $from = $start->utc()->toDateTimeString();
+        $until = $end->utc()->toDateTimeString();
+        $eventTime = 'CASE WHEN r.id IS NOT NULL THEN COALESCE(r.erfasst_am, r.zeit) ELSE COALESCE(w.erfasst_am, w.zeit) END';
+        $shift = 'CASE WHEN r.id IS NOT NULL THEN orig_b.einsatz_id ELSE b.einsatz_id END';
+        $sheetDate = 'CASE WHEN r.id IS NOT NULL THEN orig_b.datum ELSE b.datum END';
+        $reportRows = WachbuchService::sichtbareEintraege(Qm::t('qm_wb_eintraege as w'))
+            ->join('qm_wb_blaetter as b', 'b.id', '=', 'w.blatt_id')
+            ->leftJoin('qm_wb_eintraege as r', function ($join) {
+                $join->on('r.id', '=', 'w.ref_id')->on('r.obj_id', '=', 'w.obj_id')->where('w.art', 'berichtigung');
+            })
+            ->leftJoin('qm_wb_blaetter as orig_b', 'orig_b.id', '=', 'r.blatt_id')
+            ->where('w.obj_id', $objId)->where('b.obj_id', $objId)
+            ->whereRaw("(($shift IS NULL AND $sheetDate = ?) OR ($shift IS NOT NULL AND $eventTime >= ? AND $eventTime < ?))", [$datum, $from, $until])
+            ->get(['w.id', 'w.blatt_id']);
+        $reportIds = $reportRows->pluck('id')->flip();
+        $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)
+            ->where(fn ($q) => $q->where('datum', $datum)->orWhereIn('id', $reportRows->pluck('blatt_id')->unique()))
+            ->orderBy('id')->get();
+        $entries = collect(WachbuchService::eintraege($blaetter->pluck('id')->all()))
+            ->filter(fn ($e) => $reportIds->has($e['id']))->values();
+        return [$blaetter, $entries];
+    }
+
     public static function entwurf(string $objId, string $datum): array
     {
         $tenant = TenantService::assertActive();
@@ -35,9 +63,7 @@ class WachbuchTagesbericht
             ->where('o.obj_id', $objId)->first(['o.obj_id', 'o.objektname', 'o.art', 'o.adresse', 'o.plz', 'o.stadt', 'k.kundenname']);
         if (!$o) throw new \InvalidArgumentException('Objekt nicht gefunden.');
         $cfg = Qm::objektEinstellung($objId);
-        $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)->orderBy('id')->get();
-        $entries = collect(WachbuchService::eintraege($blaetter->pluck('id')->all()))
-            ->where('obj_id', $objId)->values();
+        [$blaetter, $entries] = self::protokoll($objId, $datum);
         $replaced = $entries->where('art', 'berichtigung')->pluck('ref_id')->filter()->all();
         $valid = $entries->reject(fn ($e) => in_array($e['id'], $replaced, true))->values();
         $issues = [];
@@ -51,6 +77,9 @@ class WachbuchTagesbericht
         }
         if ($valid->contains(fn ($e) => !empty($e['nachgereicht']))) {
             $issues[] = 'Offline nachgereichte Einträge sind vorhanden.';
+        }
+        if ($valid->where('art', 'dienstende')->contains(fn ($e) => !empty($e['details']['uebergabe_fehlt']))) {
+            $issues[] = 'Automatisches Dienstende ohne dokumentierte Übergabe-Checkliste.';
         }
 
         // Shift and time records are joined through the Einsatz's Objekt, never

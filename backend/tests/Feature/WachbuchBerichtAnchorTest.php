@@ -154,6 +154,35 @@ class WachbuchBerichtAnchorTest extends TestCase
         $this->assertSame($frozen['letzter_hash'], collect($customer['blatt_hashes'])->firstWhere('id', $blattId)['letzter_hash']);
     }
 
+    public function test_night_shift_events_follow_the_operational_boundary_without_moving_the_sheet(): void
+    {
+        $datum = self::DATUM;
+        [, $boundary] = WachbuchTagesbericht::grenzen($datum);
+        Qm::t('einsaetze')->insert(['einsatz_id' => 'NIGHT', 'obj_id' => 'OA', 'datum' => $datum]);
+        $sheet = WachbuchService::blattFuerSchicht('NIGHT', 'W1');
+        $ctx = ['quelle' => 'app', 'dienst_nr' => 'W1'];
+        Carbon::setTestNow($boundary->subSecond()->utc());
+        $before = WachbuchService::append($sheet, ['art' => 'notiz', 'text' => 'Vor Tageswechsel'], $ctx);
+        Carbon::setTestNow($boundary->utc());
+        $after = WachbuchService::append($sheet, ['art' => 'notiz', 'text' => 'Nach Tageswechsel'], $ctx);
+        Carbon::setTestNow($boundary->addHours(2)->utc());
+        $offline = WachbuchService::append($sheet, ['art' => 'notiz', 'text' => 'Offline vor Tageswechsel',
+            'erfasst_am' => $boundary->subMinute()->toIso8601String()], $ctx);
+        Qm::t('qm_wb_blaetter')->where('id', $sheet->id)->update(['geschlossen_am' => now()]);
+
+        $old = WachbuchTagesbericht::entwurf('OA', $datum);
+        $new = WachbuchTagesbericht::entwurf('OA', $boundary->toDateString());
+        $this->assertSame([$before->id, $offline->id], array_column($old['eintraege'], 'id'));
+        $this->assertSame([$after->id], array_column($new['eintraege'], 'id'));
+        $this->assertSame((int) $sheet->id, $new['blatt_hashes'][0]['id']);
+
+        $office = WachbuchService::bueroBlatt('OA', $datum);
+        $fix = WachbuchService::append($office, ['art' => 'berichtigung', 'ref_id' => $after->id, 'text' => 'Korrigiert'], ['quelle' => 'buero']);
+        $new = WachbuchTagesbericht::entwurf('OA', $boundary->toDateString());
+        $this->assertSame([$fix->id], array_column($new['eintraege'], 'id'));
+        $this->assertNull(WachbuchService::pruefeKette((int) $sheet->id));
+    }
+
     public function test_verification_passes_for_intact_report(): void
     {
         [$blattId] = $this->approvedReport();

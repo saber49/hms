@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\Qm\DienstanweisungService;
+use App\Services\Qm\WachbuchService;
 use App\Support\GeoLocation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -290,21 +292,12 @@ class WorkerAppZeitController extends Controller
         $conflict = $this->clockInConflict($einsatzId, $dienstNr);
         if ($conflict) return $conflict;
 
-        // QM: the current Dienstanweisung of this Objekt must be confirmed first.
-        // Only clients that can show it in the Dienst tab (qm_client=1) are
-        // blocked — older installed native/desktop apps
-        // would otherwise be stuck without a way to read it; for them the
-        // missing confirmation is logged instead.
-        $daSperre = $check->obj_id ? \App\Services\Qm\DienstanweisungService::sperre($dienstNr, (string) $check->obj_id) : null;
-        if ($daSperre && $request->boolean('qm_client')) {
+        $daSperre = $check->obj_id ? DienstanweisungService::sperre($dienstNr, (string) $check->obj_id) : null;
+        if ($daSperre) {
             return response()->json([
-                'error' => 'Check-in noch nicht möglich: Bitte zuerst die Dienstanweisung lesen und bestätigen.',
+                'error' => 'Bitte zuerst die Dienstanweisung unter Dienst bestätigen (bei älteren Apps im Mitarbeiterportal im Browser).',
                 'da_sperre' => ['id' => (int) $daSperre->id, 'obj_id' => $daSperre->obj_id, 'version' => (int) $daSperre->version],
             ], 409);
-        }
-        if ($daSperre) {
-            \App\Support\Qm\Qm::log('dienstanweisung', $daSperre->id, 'checkin_ohne_bestaetigung', null,
-                ['dienst_nr' => $dienstNr, 'einsatz_id' => $einsatzId], null, 'App ohne Dienstanweisung-Funktion');
         }
 
         // Strict, always-on location verification: a worker can only clock in
@@ -439,12 +432,18 @@ class WorkerAppZeitController extends Controller
         $this->autoCloseStaleShifts($dienstNr);
 
         $record = DB::connection('tenant')->selectOne("
-            SELECT z.*, e.datum, e.ist_start, e.ist_ende
+            SELECT z.*, e.datum, e.ist_start, e.ist_ende, e.obj_id
             FROM zeiterfassung z INNER JOIN einsaetze e ON e.einsatz_id = z.einsatz_id
             WHERE z.dienst_nr = ? AND z.status IN ('aktiv', 'pause')
             ORDER BY z.clock_in DESC LIMIT 1", [$dienstNr]);
         if (!$record) {
             return response()->json(['error' => 'Keine aktive Schicht gefunden'], 404);
+        }
+        if (WachbuchService::uebergabeVorDienstendeFehlt((string) $record->einsatz_id, (string) $dienstNr, (string) $record->obj_id)) {
+            return response()->json([
+                'error' => 'Vor dem Beenden unter Dienst → Übergabe die Checkliste als „Übergeben“ speichern (bei älteren Apps im Browser).',
+                'uebergabe_fehlt' => true,
+            ], 409);
         }
 
         // Same strict location verification as clock-in: the worker must be

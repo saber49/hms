@@ -7,6 +7,18 @@ permission and the normal site distance check. Dienstanweisungen are still
 available independently of the active Wachbuch. Office reporting, PDFs,
 permissions and customer access remain in place.
 
+## Attendance and daily reports
+
+- With confirmation enabled, a valid, unconfirmed service instruction blocks
+  check-in. Workers can confirm it in `Dienst` in the browser if their installed
+  app does not offer confirmation.
+- At a Wachbuch site with the handover checklist enabled, the designated writer
+  must save the outgoing checklist before a manual check-out. Automatic safety
+  closure still runs and records a missing checklist for review.
+- New daily reports group shift entries by the configured Wachbuch day and
+  prefer the captured event time. Historical shared sheets and approved report
+  snapshots are not rewritten.
+
 ## Before deploying to each environment
 
 - Identify sites using the former terminal, particularly `Objektwachbuch`
@@ -41,8 +53,8 @@ existing namespace.
    Open a historical shared sheet and its PDF, and check that customer access
    still follows the existing settings.
 3. Verify old bookmarks redirect, Terminal/PIN settings are absent, and
-   legacy API endpoints return not found. Check the browser serves worker
-   cache v100. Build the native and Desktop releases separately.
+   legacy API endpoints return not found. Check that the worker page and service
+   worker use the same new cache version. Build native and Desktop separately.
 
 Local regression coverage: `WachbuchAccessTest`, `WachbuchWorkerFlowTest`,
 `QmAuthorizationTest`, and `node --test tests/*.cjs` in `clood-x-1`.

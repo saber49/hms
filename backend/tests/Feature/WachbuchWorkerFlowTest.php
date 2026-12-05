@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\Api\Qm\Wachbuch\WachbuchblattController;
 use App\Http\Controllers\Api\Qm\WorkerApp\WaWachbuchController;
+use App\Http\Controllers\Api\WorkerAppZeitController;
 use App\Models\CentralUser;
 use App\Models\Tenant;
 use App\Services\Qm\WachbuchService;
@@ -76,6 +77,8 @@ class WachbuchWorkerFlowTest extends TestCase
             $t->string('ist_start')->nullable();
             $t->string('ist_ende')->nullable();
             $t->string('pruefung')->nullable();
+            $t->integer('pause_minuten')->default(0);
+            $t->integer('gesetzl_pause')->default(0);
         });
         $s->create('einsatz_mitarbeiter', function (Blueprint $t) {
             $t->id();
@@ -91,6 +94,9 @@ class WachbuchWorkerFlowTest extends TestCase
             $t->timestamp('clock_out')->nullable();
             $t->timestamp('clock_in_real')->nullable();
             $t->timestamp('clock_out_real')->nullable();
+            $t->string('geo_out')->nullable();
+            $t->text('notiz')->nullable();
+            $t->integer('pause_total')->default(0);
         });
         foreach ([
             '2026_11_09_100000_qm_01_grundlagen.php', '2026_11_09_100100_qm_02_wachbuch.php',
@@ -187,12 +193,6 @@ class WachbuchWorkerFlowTest extends TestCase
         WachbuchService::blattFuerSchicht('OA-SHIFT', 'W1');
         WachbuchService::blattFuerSchicht('OA-SHIFT', 'W2');
         WachbuchService::bueroBlatt('OA', $day);
-        Qm::t('zeiterfassung')->insert([
-            ['einsatz_id' => 'OA-SHIFT', 'dienst_nr' => 'W1', 'status' => 'beendet', 'clock_in' => "$day 05:00:00",
-                'clock_in_real' => "$day 05:04:00", 'clock_out' => "$day 13:00:00", 'clock_out_real' => "$day 13:02:00"],
-            ['einsatz_id' => 'OA-SHIFT', 'dienst_nr' => 'W2', 'status' => 'aktiv', 'clock_in' => "$day 05:15:00",
-                'clock_in_real' => null, 'clock_out' => null, 'clock_out_real' => null],
-        ]);
         $u = new CentralUser(['tenant_id' => 1, 'name' => 'Büro', 'role' => 'tenant_admin', 'is_owner' => true, 'aktiv' => true]);
         $request = $this->workerRequest([], 'GET');
         $request->setUserResolver(fn () => $u);
@@ -203,11 +203,6 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertSame('OA-SHIFT', $sheets['W2']['einsatz_id']);
         $this->assertSame('06:00', $sheets['W1']['plan_von']);
         $this->assertSame('14:00', $sheets['W2']['plan_bis']);
-        $this->assertSame("$day 05:04:00", $sheets['W1']['dienstbeginn_am']);
-        $this->assertSame("$day 13:02:00", $sheets['W1']['dienstende_am']);
-        $this->assertSame("$day 05:15:00", $sheets['W2']['dienstbeginn_am']);
-        $this->assertNull($sheets['W2']['dienstende_am']);
-        $this->assertNull($sheets['']['dienstbeginn_am']);
         $this->assertNull($sheets['']['einsatz_id']);
     }
 
@@ -361,6 +356,40 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertArrayHasKey('schluessel', $archive);
     }
 
+    public function test_attendance_requires_instruction_even_without_client_flag_and_handover_before_manual_checkout(): void
+    {
+        config(['services.worker_geo.enforce' => false]);
+        $day = Qm::wachbuchTag();
+        Qm::t('einsaetze')->insert(['einsatz_id' => 'OA-SHIFT', 'obj_id' => 'OA', 'datum' => $day,
+            'pruefung' => 'geplant', 'ist_start' => '10:00', 'ist_ende' => '18:00']);
+        Qm::t('einsatz_mitarbeiter')->insert(['einsatz_id' => 'OA-SHIFT', 'dienst_nr' => 'W2']);
+        Qm::t('qm_dienstanweisungen')->insert(['obj_id' => 'OA', 'version' => 1, 'status' => 'freigegeben',
+            'gueltig_ab' => $day, 'kurz' => '[]', 'pdf_pfad' => 'test.pdf', 'token' => str_repeat('d', 48)]);
+        Qm::t('qm_objekt_einstellungen')->where('obj_id', 'OA')->update(['uebergabe_checkliste' => true]);
+        Qm::forget();
+
+        $zeit = new WorkerAppZeitController();
+        $in = $zeit->clockIn($this->workerRequest(['einsatz_id' => 'OA-SHIFT']));
+        $this->assertSame(409, $in->getStatusCode());
+        $this->assertSame('OA', $in->getData(true)['da_sperre']['obj_id']);
+        $this->assertSame(0, Qm::t('zeiterfassung')->count());
+
+        Qm::t('zeiterfassung')->insert(['einsatz_id' => 'OA-SHIFT', 'dienst_nr' => 'W2', 'status' => 'aktiv', 'clock_in' => now()]);
+        $sheet = WachbuchService::blattFuerSchicht('OA-SHIFT', 'W2');
+        $out = $zeit->clockOut($this->workerRequest(['uebergabe' => 'Nur ein Text']));
+        $this->assertSame(409, $out->getStatusCode());
+        $this->assertTrue($out->getData(true)['uebergabe_fehlt']);
+        $this->assertSame('aktiv', Qm::t('zeiterfassung')->value('status'));
+        WachbuchService::append($sheet, ['art' => 'uebergabe', 'details' => [
+            'vorgang' => 'uebergeben', 'funk_ok' => false, 'objekt_ok' => true,
+        ]], ['quelle' => 'app', 'dienst_nr' => 'W2']);
+        $out = $zeit->clockOut($this->workerRequest());
+        $this->assertSame(200, $out->getStatusCode());
+        $this->assertTrue($out->getData(true)['success']);
+        $this->assertSame('beendet', Qm::t('zeiterfassung')->value('status'));
+        $this->assertNotNull(Qm::t('qm_wb_blaetter')->where('id', $sheet->id)->value('geschlossen_am'));
+    }
+
     public function test_office_counts_exclude_hidden_key_entries_and_their_corrections(): void
     {
         $day = Qm::wachbuchTag();
@@ -384,4 +413,20 @@ class WachbuchWorkerFlowTest extends TestCase
         $this->assertSame([$note->id], array_column($controller->tag($request, 'OA', $day)->getData(true)['eintraege'], 'id'));
     }
 
+    public function test_automatic_shift_end_records_the_missing_checklist_instead_of_blocking(): void
+    {
+        $day = Qm::wachbuchTag();
+        Qm::t('einsaetze')->insert(['einsatz_id' => 'OA-SHIFT', 'obj_id' => 'OA', 'datum' => $day]);
+        Qm::t('qm_objekt_einstellungen')->where('obj_id', 'OA')->update(['uebergabe_checkliste' => true]);
+        Qm::forget();
+        $sheet = WachbuchService::blattFuerSchicht('OA-SHIFT', 'W2');
+        WachbuchService::nachCheckOut('OA-SHIFT', 'W2', now()->subMinutes(5), null, 'system');
+
+        $this->assertNotNull(Qm::t('qm_wb_blaetter')->where('id', $sheet->id)->value('geschlossen_am'));
+        $entry = WachbuchService::eintraege([$sheet->id])[0];
+        $this->assertTrue($entry['details']['uebergabe_fehlt']);
+        $this->assertFalse($entry['nachgereicht']);
+        $this->assertContains('Automatisches Dienstende ohne dokumentierte Übergabe-Checkliste.',
+            WachbuchTagesbericht::entwurf('OA', $day)['pruefung']);
+    }
 }

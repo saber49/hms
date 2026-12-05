@@ -32,8 +32,12 @@ class WachbuchPdf
             ->first(['o.obj_id', 'o.objektname', 'o.adresse', 'o.plz', 'o.stadt', 'o.ansprechpartner', 'o.kontakt_telefon', 'k.kundenname']);
         abort_unless($o, 404);
 
-        $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)
-            ->when($blattId !== null, fn ($q) => $q->where('id', $blattId))->orderBy('geoeffnet_am')->get();
+        if ($blattId === null) {
+            [$blaetter, $eintraege] = WachbuchTagesbericht::protokoll($objId, $datum);
+        } else {
+            $blaetter = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)->where('datum', $datum)->where('id', $blattId)->get();
+            $eintraege = collect(WachbuchService::eintraege($blaetter->pluck('id')->all()));
+        }
         abort_if($blattId !== null && $blaetter->isEmpty(), 404);
         $einsaetze = Qm::t('einsaetze')->whereIn('einsatz_id', $blaetter->pluck('einsatz_id')->filter())->get(['einsatz_id', 'ist_start', 'ist_ende'])->keyBy('einsatz_id');
         $users = Qm::userNames();
@@ -52,7 +56,6 @@ class WachbuchPdf
         ]);
         $blattName = $blattInfos->pluck('name', 'id');
 
-        $eintraege = collect(WachbuchService::eintraege($blaetter->pluck('id')->all()));
         $nrMap = $eintraege->pluck('nr', 'id');
         if ($kunde) $eintraege = $eintraege->whereIn('art', self::KUNDE_ARTEN);
         $eintraege = $eintraege->map(function ($e) use ($kunde, $blattName, $nrMap) {

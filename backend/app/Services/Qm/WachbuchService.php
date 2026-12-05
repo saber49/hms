@@ -164,9 +164,9 @@ class WachbuchService
             $nr = (int) $b->letzte_nr + 1;
             // Whole seconds: MySQL TIMESTAMP rounds fractions, the hash must match the stored value.
             $now = Carbon::now()->startOfSecond();
-            $erfasst = !empty($e['erfasst_am']) ? Carbon::parse($e['erfasst_am']) : null;
+            $erfasst = !empty($e['erfasst_am']) ? Carbon::parse($e['erfasst_am'])->utc() : null;
             // Device time more than 2 minutes in the past = recorded offline.
-            $nachgereicht = ($erfasst && $erfasst->lt($now->copy()->subMinutes(2)))
+            $nachgereicht = (empty($ctx['auto']) && $erfasst && $erfasst->lt($now->copy()->subMinutes(2)))
                 || (!empty($b->objektbuch_tag) && substr((string) $b->objektbuch_tag, 0, 10) < Qm::wachbuchTag());
             $row = [
                 'blatt_id'     => $b->id,
@@ -333,7 +333,8 @@ class WachbuchService
             $text = 'Dienstbeginn ' . $real->copy()->setTimezone('Europe/Berlin')->format('H:i')
                 . ($plan ? ' (Plan ' . $plan . ($abw ? ', ' . ($abw > 0 ? '+' : '') . $abw . ' min' : '') . ')' : '');
             $ctx = ['quelle' => $quelle, 'dienst_nr' => $dienstNr, 'erfasst_von' => $name, 'auto' => true];
-            self::append($blatt, ['art' => 'dienstbeginn', 'text' => $text, 'details' => ['plan' => $plan, 'abweichung_min' => $abw]], $ctx);
+            self::append($blatt, ['art' => 'dienstbeginn', 'text' => $text, 'erfasst_am' => $real->toIso8601String(),
+                'details' => ['plan' => $plan, 'abweichung_min' => $abw]], $ctx);
 
             // Handover note of the previous shift on this Objekt.
             $vorher = Qm::t('qm_wb_blaetter')->where('obj_id', $e->obj_id)->where('id', '!=', $blatt->id)
@@ -362,7 +363,10 @@ class WachbuchService
             if ($uebergabe !== '') {
                 self::append($blatt, ['art' => 'uebergabe', 'text' => mb_substr($uebergabe, 0, 2000), 'details' => ['an' => 'folgeschicht']], $ctx);
             }
-            self::append($blatt, ['art' => 'dienstende', 'text' => 'Dienstende ' . $real->copy()->setTimezone('Europe/Berlin')->format('H:i')], $ctx);
+            $details = $quelle === 'system' && self::uebergabeVorDienstendeFehlt($einsatzId, $dienstNr, (string) $blatt->obj_id)
+                ? ['uebergabe_fehlt' => true] : [];
+            self::append($blatt, ['art' => 'dienstende', 'text' => 'Dienstende ' . $real->copy()->setTimezone('Europe/Berlin')->format('H:i'),
+                'details' => $details, 'erfasst_am' => $real->toIso8601String()], $ctx);
             Qm::t('qm_wb_blaetter')->where('id', $blatt->id)->update([
                 'geschlossen_am' => now(), 'hinweis_nachfolger' => $uebergabe !== '' ? mb_substr($uebergabe, 0, 2000) : null,
                 'updated_at' => now(),
@@ -371,6 +375,21 @@ class WachbuchService
         } catch (\Throwable $ex) {
             report($ex);
         }
+    }
+
+    public static function uebergabeVorDienstendeFehlt(string $einsatzId, string $dienstNr, string $objId): bool
+    {
+        if (!self::aktiv($objId) || !Qm::objektEinstellung($objId)->uebergabe_checkliste) return false;
+        if (!self::darfSchreiben($einsatzId, $dienstNr)) return false;
+        $blatt = Qm::t('qm_wb_blaetter')->where('obj_id', $objId)
+            ->where('einsatz_id', $einsatzId)->where('dienst_nr', $dienstNr)->value('id');
+        if (!$blatt) return true;
+        return !collect(self::eintraege([(int) $blatt]))->contains(function ($e) use ($dienstNr) {
+            $d = $e['details'];
+            return $e['art'] === 'uebergabe' && $e['dienst_nr'] === $dienstNr && !$e['auto'] && !$e['berichtigt_durch']
+                && ($d['vorgang'] ?? null) === 'uebergeben'
+                && is_bool($d['funk_ok'] ?? null) && is_bool($d['objekt_ok'] ?? null);
+        });
     }
 
     // ---------------------------------------------------------------
@@ -511,7 +530,9 @@ class WachbuchService
             }
             if (($det['vorgang'] ?? '') !== 'abmeldung' && $cfg->besuchszeit_ende) {
                 $event = Carbon::parse($d['erfasst_am'] ?? now())->setTimezone('Europe/Berlin');
-                $tag = substr((string) $blatt->datum, 0, 10);
+                $tag = !empty($blatt->einsatz_id)
+                    ? ($event->format('H:i') < Qm::tagBeginn() ? $event->copy()->subDay() : $event)->toDateString()
+                    : substr((string) $blatt->datum, 0, 10);
                 $beg = Carbon::parse($tag . ' ' . Qm::tagBeginn(), 'Europe/Berlin');
                 $grenze = Carbon::parse($tag . ' ' . $cfg->besuchszeit_ende, 'Europe/Berlin');
                 if ($grenze->lte($beg)) $grenze->addDay();

@@ -73,6 +73,8 @@ class PortalQmController extends Controller
     {
         $objId = (string) $request->query('obj_id');
         $datum = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $request->query('datum')) ? $request->query('datum') : Qm::wachbuchTag();
+        [$jahr, $monat, $tag] = array_map('intval', explode('-', $datum));
+        if (!checkdate($monat, $tag, $jahr)) return response()->json(['error' => 'Ungültiges Datum.'], 422);
         $cfg = Qm::objektEinstellung($objId);
         if (!in_array($objId, $request->attributes->get('kp_objekte') ?: [], true)
             || !WachbuchService::aktiv($objId)
