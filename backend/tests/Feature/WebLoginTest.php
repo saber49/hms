@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Mail\SystemMail;
 use App\Models\Tenant;
 use App\Services\TenantService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -35,6 +37,8 @@ class WebLoginTest extends TestCase
             $t->boolean('aktiv')->default(true);
         });
         (require database_path('migrations/2024_01_01_000002_create_central_users_table.php'))->up();
+        (require database_path('migrations/2026_05_19_000000_create_password_resets_table.php'))->up();
+        (require database_path('migrations/2026_05_20_000000_extend_password_resets_for_workers.php'))->up();
         $central->table('central_users', function (Blueprint $t) {
             $t->integer('tenant_id');
             $t->boolean('must_change_password')->default(false);
@@ -121,6 +125,67 @@ class WebLoginTest extends TestCase
         DB::connection('mysql')->table('tenants')->where('slug', 'alpha')->update(['aktiv' => false]);
         $this->signIn('client')->assertUnauthorized();
         $this->signIn('office')->assertUnauthorized();
+    }
+
+    public function test_office_session_requires_password_replacement_and_rechecks_account_status(): void
+    {
+        $token = $this->signIn('office')->assertOk()->json('token');
+        $headers = ['Authorization' => 'Bearer ' . $token];
+        $this->getJson('/api/auth/check', $headers)->assertOk()->assertJsonPath('user.must_change_password', true);
+        $this->getJson('/api/dashboard/overview', $headers)->assertForbidden()->assertJsonPath('code', 'password_change_required');
+        // A password change remains available even though this tenant has no active subscription.
+        $this->postJson('/api/auth/change-password', ['new_password' => 'a-private-new-password'], $headers)->assertOk();
+        $this->getJson('/api/auth/check', $headers)->assertOk()->assertJsonPath('user.must_change_password', false);
+        DB::connection('mysql')->table('central_users')->update(['aktiv' => false]);
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/auth/check', $headers)->assertUnauthorized()->assertJsonPath('authenticated', false);
+    }
+
+    public function test_password_reset_links_do_not_cross_portals_and_worker_reset_revokes_only_own_sessions(): void
+    {
+        Mail::fake();
+        $email = 'worker@example.test';
+        DB::connection('mysql')->table('central_users')->update(['email' => $email]);
+        $workerToken = $this->signIn($email, self::PASSWORD, ['portal' => 'worker'])->assertOk()->json('token');
+        $otherToken = $this->signIn('other@example.test')->assertOk()->json('token');
+        $officeToken = $this->signIn($email, self::PASSWORD, ['portal' => 'office'])->assertOk()->json('token');
+
+        $plain = str_repeat('r', 64);
+        $central = DB::connection('mysql');
+        $central->table('password_resets')->insert([
+            ['email' => $email, 'subject' => 'worker', 'tenant_id' => 1,
+                'token_hash' => hash('sha256', $plain), 'created_at' => now(), 'expires_at' => now()->addHour()],
+            ['email' => $email, 'subject' => 'worker', 'tenant_id' => 2,
+                'token_hash' => hash('sha256', 'unrelated-reset'), 'created_at' => now(), 'expires_at' => now()->addHour()],
+        ]);
+        $this->postJson('/api/auth/forgot-password', ['email' => $email])->assertOk();
+        Mail::assertQueued(SystemMail::class, 1);
+        $this->assertDatabaseCount('password_resets', 3);
+        $payload = ['email' => $email, 'token' => $plain, 'password' => 'private-worker-pass', 'password_confirmation' => 'private-worker-pass'];
+        $this->postJson('/api/auth/reset-password', $payload)->assertUnprocessable();
+        $this->postJson('/api/worker-app/auth/reset-password', $payload)->assertOk();
+        $this->postJson('/api/worker-app/auth/reset-password', $payload)->assertUnprocessable();
+        $this->assertSame(1, $central->table('password_resets')->where('subject', 'central')->whereNull('consumed_at')->count());
+        $this->assertDatabaseHas('password_resets', ['subject' => 'worker', 'tenant_id' => 2, 'consumed_at' => null]);
+        $this->getJson('/api/worker-app/qm/wachbuch', ['Authorization' => 'Bearer ' . $workerToken])->assertUnauthorized();
+        $this->getJson('/api/worker-app/qm/wachbuch', ['Authorization' => 'Bearer ' . $otherToken])->assertForbidden()
+            ->assertJsonPath('code', 'password_change_required');
+        $this->getJson('/api/auth/check', ['Authorization' => 'Bearer ' . $officeToken])->assertOk();
+        $this->signIn($email, $payload['password'], ['portal' => 'worker'])->assertOk()->assertJsonPath('must_change_password', false);
+    }
+
+    public function test_worker_recovery_does_not_select_a_company_for_a_duplicate_email(): void
+    {
+        Mail::fake();
+        $this->inTenant('bravo', fn ($db) => $db->table('mitarbeiter')->update(['email' => 'worker@example.test']));
+        $this->postJson('/api/worker-app/auth/forgot-password', ['email' => 'worker@example.test'])->assertOk()->assertJsonPath('success', true);
+        $this->assertDatabaseCount('password_resets', 0);
+        Mail::assertNothingQueued();
+        $this->assertNull(TenantService::current());
+        $this->inTenant('bravo', fn ($db) => $db->table('mitarbeiter')->update(['aktiv' => false]));
+        $this->postJson('/api/worker-app/auth/forgot-password', ['email' => 'worker@example.test'])->assertOk();
+        $this->assertDatabaseHas('password_resets', ['subject' => 'worker', 'tenant_id' => 1]);
+        Mail::assertQueued(SystemMail::class, 1);
     }
 
     private function signIn(string $identifier, string $password = self::PASSWORD, array $scope = [])

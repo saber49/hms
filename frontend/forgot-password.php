@@ -27,13 +27,26 @@
 
         <div class="card">
             <h2>Passwort vergessen</h2>
-            <p class="lead">Geben Sie Ihre E-Mail-Adresse ein — wir senden Ihnen einen Link zum Zurücksetzen.</p>
+            <p class="lead" id="resetIntro">Wählen Sie Ihren Kontotyp, um Ihr Passwort zurückzusetzen.</p>
+
+            <div class="form-group">
+                <label for="resetPortal">Kontotyp</label>
+                <div class="input-wrapper">
+                    <i class="material-symbols-outlined">badge</i>
+                    <select id="resetPortal">
+                        <option value="office">Verwaltung</option>
+                        <option value="worker">Mitarbeiter</option>
+                        <option value="customer">Kunde</option>
+                        <option value="subcontractor">Nachunternehmer</option>
+                    </select>
+                </div>
+            </div>
 
             <div class="alert" id="alertBox"><i class="material-symbols-outlined">info</i><span id="alertText"></span></div>
 
             <form id="forgotForm" onsubmit="handleForgot(event)">
                 <div class="form-group">
-                    <label>E-Mail-Adresse</label>
+                    <label for="email">E-Mail-Adresse</label>
                     <div class="input-wrapper">
                         <i class="material-symbols-outlined">mail</i>
                         <input type="email" id="email" placeholder="ihre@firma.de" required autocomplete="email" autofocus>
@@ -46,7 +59,7 @@
                 </button>
             </form>
 
-            <a href="login.php" class="back-link"><i class="material-symbols-outlined">arrow_back</i> Zurück zur Anmeldung</a>
+            <a href="/login.php" class="back-link"><i class="material-symbols-outlined">arrow_back</i> Zurück zur Anmeldung</a>
         </div>
 
         <div class="footer">&copy; <?php echo date('Y'); ?> Clood-X</div>
@@ -54,6 +67,20 @@
 
     <script>
         const API_BASE = window.location.origin + '/api';
+        const portal = document.getElementById('resetPortal');
+        const form = document.getElementById('forgotForm');
+        const requested = new URLSearchParams(location.search).get('portal');
+        if (['office', 'worker', 'customer', 'subcontractor'].includes(requested)) portal.value = requested;
+
+        function showRecoveryMode() {
+            form.hidden = !['office', 'worker'].includes(portal.value);
+            document.getElementById('alertBox').classList.remove('visible', 'success', 'error');
+            document.getElementById('resetIntro').textContent = form.hidden
+                ? 'Bitte wenden Sie sich an Ihren Dienstleister, um Ihr Passwort zurücksetzen zu lassen.'
+                : 'Geben Sie Ihre E-Mail-Adresse ein. Falls sie eindeutig einem aktiven Konto zugeordnet ist, erhalten Sie einen Link. Andernfalls wenden Sie sich bitte an Ihren Administrator.';
+        }
+        portal.addEventListener('change', showRecoveryMode);
+        showRecoveryMode();
 
         async function handleForgot(e) {
             e.preventDefault();
@@ -61,13 +88,17 @@
             const alertBox = document.getElementById('alertBox');
             const alertTxt = document.getElementById('alertText');
             const emailEl  = document.getElementById('email');
+            const endpoint = portal.value === 'worker' ? '/worker-app/auth/forgot-password'
+                : portal.value === 'office' ? '/auth/forgot-password' : null;
+            if (!endpoint || btn.disabled) return;
 
             btn.disabled = true;
+            portal.disabled = true;
             btn.innerHTML = '<i class="material-symbols-outlined ms-spin">progress_activity</i> Senden...';
             alertBox.classList.remove('visible', 'success', 'error');
 
             try {
-                const res = await fetch(API_BASE + '/auth/forgot-password', {
+                const res = await fetch(API_BASE + endpoint, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                     body: JSON.stringify({ email: emailEl.value.trim() })
@@ -92,6 +123,7 @@
                 alertTxt.textContent = 'Verbindungsfehler. Bitte versuchen Sie es erneut.';
             } finally {
                 btn.disabled = false;
+                portal.disabled = false;
                 btn.innerHTML = '<i class="material-symbols-outlined">send</i> <span>Link senden</span>';
             }
         }

@@ -35,7 +35,7 @@ class WebLoginController extends Controller
             if ($candidate === false) {
                 return $this->answer([
                     'code' => 'login_scope_required',
-                    'error' => 'Bitte gib den Kontotyp oder die Firma aus deinem bisherigen Portal-Link an.',
+                    'error' => 'Dieser Anmeldename passt zu mehreren Konten. Bitte wähle deinen Kontotyp oder verwende eine andere Anmeldekennung.',
                 ], 409);
             }
             if (!$candidate) return $this->invalid();

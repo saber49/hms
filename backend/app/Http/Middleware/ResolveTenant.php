@@ -33,6 +33,10 @@ class ResolveTenant
             return response()->json(['error' => 'Firma nicht gefunden oder deaktiviert'], 403);
         }
 
+        if ($user->must_change_password && !$request->routeIs('auth.change-password')) {
+            return response()->json(['error' => 'Bitte zuerst das Passwort ändern.', 'code' => 'password_change_required'], 403);
+        }
+
         TenantService::switchToTenant($tenant);
 
         // Stash the authoritative tenant id so EnsureTenantBoundary can

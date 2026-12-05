@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Mail\SystemMail;
 use App\Models\Tenant;
 use App\Services\TenantService;
+use App\Support\TenantSchema;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,12 +28,8 @@ use Illuminate\Support\Str;
  *  - 60-minute single-use tokens.
  *  - On successful reset, all the worker's Sanctum tokens are revoked.
  *
- * Tenant resolution (mirrors WorkerAppAuthController::login):
- *  Scan every active tenant in id-order for the email and stop at the
- *  first hit. If the same email lives in several tenants (rare) we send
- *  the reset link to the lowest-id tenant where the worker is active,
- *  matching the login behaviour exactly so the worker always lands on
- *  the same account regardless of which flow they use.
+ * Without an unambiguous active account, return the same generic response
+ * but do not issue a link for an arbitrary company.
  */
 class WorkerPasswordResetController extends Controller
 {
@@ -53,7 +50,6 @@ class WorkerPasswordResetController extends Controller
                        . 'Link zum Zurücksetzen Ihres Passworts.',
         ]);
 
-        // Locate the matching worker (and tenant) the same way login does.
         [$tenant, $worker] = $this->resolveWorker($email);
         if (!$tenant || !$worker) {
             // Equalise timing so attackers can't infer existence.
@@ -154,42 +150,43 @@ class WorkerPasswordResetController extends Controller
 
         TenantService::switchToTenant($tenant);
 
-        $worker = DB::connection('tenant')->table('mitarbeiter')
-            ->where('email', $email)
-            ->where('app_zugang', 1)
-            ->first();
+        try {
+            $update = ['password_hash' => Hash::make($request->input('password'))];
+            if (TenantSchema::hasColumn('mitarbeiter', 'must_change_password')) $update['must_change_password'] = false;
+            $legacySessions = TenantSchema::hasColumn('worker_sessions', 'mitarbeiter_id');
+            $central = DB::connection('mysql');
+            $db = DB::connection('tenant');
 
-        if (!$worker) {
-            return response()->json(['error' => 'Konto nicht gefunden.'], 422);
+            $completed = $central->transaction(function () use ($central, $db, $tenant, $update, $legacySessions, $row, $email) {
+                return $db->transaction(function () use ($central, $db, $tenant, $update, $legacySessions, $row, $email) {
+                    $workers = $db->table('mitarbeiter')->where('email', $email)->where('aktiv', 1)
+                        ->where('app_zugang', 1)->limit(2)->lockForUpdate()->get();
+                    if ($workers->count() !== 1) return false;
+                    $worker = $workers->first();
+
+                    $claimed = $central->table('password_resets')->where('id', $row->id)
+                        ->whereNull('consumed_at')->where('expires_at', '>', now())->update(['consumed_at' => now()]);
+                    if (!$claimed) return false;
+
+                    $db->table('mitarbeiter')->where('id', $worker->id)->update($update);
+                    if ($legacySessions) {
+                        $db->table('worker_sessions')->where('mitarbeiter_id', $worker->id)->delete();
+                    }
+                    $central->table('personal_access_tokens')
+                        ->where('tokenable_type', 'worker')->where('tokenable_id', $worker->id)
+                        ->where('abilities->tenant_id', (int) $tenant->id)->delete();
+                    $central->table('password_resets')
+                        ->where('subject', 'worker')->where('tenant_id', $tenant->id)->where('email', $email)
+                        ->where('id', '!=', $row->id)->whereNull('consumed_at')->delete();
+                    return true;
+                });
+            });
+        } finally {
+            TenantService::reset();
         }
-
-        $newHash = Hash::make($request->input('password'));
-
-        DB::transaction(function () use ($tenant, $worker, $newHash, $row, $email) {
-            // 1. Update worker password
-            DB::connection('tenant')->table('mitarbeiter')
-                ->where('id', $worker->id)
-                ->update(['password_hash' => $newHash]);
-
-            // 2. Revoke all worker app sessions (worker_sessions table)
-            try {
-                DB::connection('tenant')->table('worker_sessions')
-                    ->where('mitarbeiter_id', $worker->id)
-                    ->delete();
-            } catch (\Throwable $e) { /* table may not exist on some tenants */ }
-
-            // 3. Mark consumed; purge any other live tokens for this email+tenant
-            DB::connection('mysql')->table('password_resets')
-                ->where('id', $row->id)
-                ->update(['consumed_at' => now()]);
-            DB::connection('mysql')->table('password_resets')
-                ->where('subject', 'worker')
-                ->where('tenant_id', $tenant->id)
-                ->where('email', $email)
-                ->where('id', '!=', $row->id)
-                ->whereNull('consumed_at')
-                ->delete();
-        });
+        if (!$completed) {
+            return response()->json(['error' => 'Der Link ist ungültig oder abgelaufen.'], 422);
+        }
 
         return response()->json([
             'success' => true,
@@ -198,25 +195,31 @@ class WorkerPasswordResetController extends Controller
     }
 
     /**
-     * Find the matching (tenant, worker) for a given email. Scans every
-     * active tenant in id-order and returns the first hit. Returns
-     * [null, null] when no tenant has the email enabled for app_zugang.
+     * Resolve only a unique, enabled worker across active tenants.
      */
     private function resolveWorker(string $email): array
     {
-        $tenants = Tenant::where('aktiv', true)->orderBy('id')->get();
-        foreach ($tenants as $tenant) {
-            try {
+        $match = [null, null];
+        try {
+            foreach (Tenant::where('aktiv', true)->orderBy('id')->get() as $tenant) {
                 TenantService::switchToTenant($tenant);
-                $worker = DB::connection('tenant')->table('mitarbeiter')
+                if (!TenantSchema::hasColumn('mitarbeiter', 'app_zugang')) continue;
+                $workers = DB::connection('tenant')->table('mitarbeiter')
                     ->where('email', $email)
+                    ->where('aktiv', 1)
                     ->where('app_zugang', 1)
-                    ->first();
-                if ($worker) {
-                    return [$tenant, $worker];
+                    ->limit(2)->get();
+                foreach ($workers as $worker) {
+                    if ($match[0] !== null) return [null, null];
+                    $match = [$tenant, $worker];
                 }
-            } catch (\Throwable $e) { /* skip broken tenants */ }
+            }
+            return $match;
+        } catch (\Throwable $e) {
+            Log::warning('Worker password reset lookup unavailable', ['type' => $e::class]);
+            return [null, null];
+        } finally {
+            TenantService::reset();
         }
-        return [null, null];
     }
 }

@@ -119,6 +119,9 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/auth/check', [AuthController::class, 'check']);
     Route::post('/resend-verification', [RegistrationController::class, 'resendVerification'])
         ->middleware('throttle:5,1');
+    Route::post('/auth/change-password', [AuthController::class, 'changePassword'])
+        ->middleware([\App\Http\Middleware\EnsureEmailVerified::class, \App\Http\Middleware\ResolveTenant::class, 'tenant.boundary', 'demo.readonly'])
+        ->name('auth.change-password');
 
     // Realtime (Reverb WebSocket): channel authorization for Echo
     // (POST socket_id + channel_name → signed pusher-style response)
@@ -136,9 +139,6 @@ Route::middleware(['auth:sanctum'])->group(function () {
 });
 
 Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureEmailVerified::class, \App\Http\Middleware\ResolveTenant::class, 'tenant.boundary', 'subscription.active', 'demo.readonly'])->group(function () {
-
-    // Auth
-    Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
 
     // Signed link to a stored file (tenant + permission checked in FileAccess).
     Route::get('/files/link', [DownloadController::class, 'link'])->middleware('throttle:120,1');

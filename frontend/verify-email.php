@@ -54,7 +54,7 @@
             $('stateIcon').className = 'state-icon ' + cls;
             $('stateIcon').innerHTML = '<i class="material-symbols-outlined">' + icon + '</i>';
             $('title').textContent = title;
-            $('lead').innerHTML = lead;
+            $('lead').textContent = lead;
         }
         function showAlert(type, msg) {
             const a = $('alertBox');
@@ -63,10 +63,10 @@
         }
 
         // Patch the cached user so the app shell stops redirecting back here.
-        function markVerifiedLocally() {
+        function markVerifiedLocally(verifiedEmail) {
             try {
                 const u = JSON.parse(localStorage.getItem('hms_user') || '{}');
-                if (u && typeof u === 'object') {
+                if (typeof verifiedEmail === 'string' && u?.email?.toLowerCase() === verifiedEmail.toLowerCase()) {
                     u.email_verified = true;
                     localStorage.setItem('hms_user', JSON.stringify(u));
                 }
@@ -87,7 +87,7 @@
                 });
                 const data = await res.json();
                 if (res.ok && (data.success || data.message)) {
-                    markVerifiedLocally();
+                    markVerifiedLocally(data.email);
                     setState('check_circle', 'ok', 'E-Mail bestätigt!',
                         'Ihr Konto ist jetzt aktiv. Sie können sich anmelden und loslegen.');
                     const loggedIn = !!localStorage.getItem('hms_token');
@@ -97,7 +97,7 @@
                 } else {
                     setState('cancel', 'err', 'Link ungültig oder abgelaufen',
                         (data.error || 'Dieser Bestätigungslink ist nicht mehr gültig.') +
-                        '<br>Bitte fordern Sie unten einen neuen Link an.');
+                        ' Bitte fordern Sie unten einen neuen Link an.');
                     renderResend();
                 }
             } catch (e) {
@@ -111,7 +111,7 @@
         function renderPending() {
             const target = email || (JSON.parse(localStorage.getItem('hms_user') || '{}').email) || 'Ihre E-Mail-Adresse';
             setState('mail', 'info', 'Bitte bestätigen Sie Ihre E-Mail',
-                'Wir haben einen Bestätigungslink an <strong>' + target + '</strong> gesendet. ' +
+                'Wir haben einen Bestätigungslink an ' + target + ' gesendet. ' +
                 'Öffnen Sie die E-Mail und klicken Sie auf den Button, um Ihr Konto zu aktivieren.');
             renderResend();
         }

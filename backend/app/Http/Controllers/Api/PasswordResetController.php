@@ -77,11 +77,13 @@ class PasswordResetController extends Controller
 
         // Wipe any older reset rows for this email — only one live link at a time.
         DB::connection('mysql')->table('password_resets')
+            ->where('subject', 'central')
             ->where('email', $email)
             ->delete();
 
         DB::connection('mysql')->table('password_resets')->insert([
             'email'      => $email,
+            'subject'    => 'central',
             'token_hash' => $tokenHash,
             'ip_address' => $request->ip(),
             'created_at' => $now,
@@ -132,6 +134,7 @@ class PasswordResetController extends Controller
         $tokenHash  = hash('sha256', $plainToken);
 
         $row = DB::connection('mysql')->table('password_resets')
+            ->where('subject', 'central')
             ->where('email', $email)
             ->where('token_hash', $tokenHash)
             ->whereNull('consumed_at')
@@ -158,9 +161,13 @@ class PasswordResetController extends Controller
 
         $newHash = Hash::make($request->input('password'));
 
-        DB::transaction(function () use ($user, $newHash, $row) {
+        $completed = DB::connection('mysql')->transaction(function () use ($user, $newHash, $row) {
+            $claimed = DB::connection('mysql')->table('password_resets')->where('id', $row->id)
+                ->whereNull('consumed_at')->where('expires_at', '>', now())->update(['consumed_at' => now()]);
+            if (!$claimed) return false;
+
             // 1. Update central password
-            $user->update(['password' => $newHash]);
+            $user->update(['password' => $newHash, 'must_change_password' => false]);
 
             // 2. Mirror to tenant.users (legacy table) so chat/audit stays in sync
             try {
@@ -182,17 +189,17 @@ class PasswordResetController extends Controller
             //    token now has to log in again.
             $user->tokens()->delete();
 
-            // 4. Mark this token consumed; purge any other live tokens for
-            //    the same email so they can't be used either.
+            // Retire only other office reset links, never worker links.
             DB::connection('mysql')->table('password_resets')
-                ->where('id', $row->id)
-                ->update(['consumed_at' => now()]);
-            DB::connection('mysql')->table('password_resets')
-                ->where('email', $user->email)
+                ->where('subject', 'central')->where('email', $user->email)
                 ->where('id', '!=', $row->id)
                 ->whereNull('consumed_at')
                 ->delete();
+            return true;
         });
+        if (!$completed) {
+            return response()->json(['error' => 'Der Link ist ungültig oder abgelaufen.'], 422);
+        }
 
         return response()->json([
             'success' => true,

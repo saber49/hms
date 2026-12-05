@@ -99,7 +99,7 @@ $workerLogin = $workerLogin ?? false;
                 </button>
 
                 <div style="text-align:center;margin-top:18px">
-                    <a href="<?= $workerLogin ? '/worker/forgot-password.php' : '/forgot-password.php' ?>" style="color: var(--md-sys-color-primary,var(--md-sys-color-primary));text-decoration: none;font-size: 0.85rem;font-weight: 500">
+                    <a id="forgotLink" href="<?= $workerLogin ? '/worker/forgot-password.php' : '/forgot-password.php' ?>" style="color: var(--md-sys-color-primary,var(--md-sys-color-primary));text-decoration: none;font-size: 0.85rem;font-weight: 500">
                         Passwort vergessen?
                     </a>
                 </div>
@@ -139,38 +139,38 @@ $workerLogin = $workerLogin ?? false;
 
         let storedUser = {};
         try {
-            storedUser = JSON.parse(localStorage.getItem('hms_user') || '{}');
+            storedUser = JSON.parse(localStorage.getItem('hms_user') || '{}') || {};
         } catch (e) {}
         if (storedUser.username === 'demo-viewer') {
             localStorage.removeItem('hms_token');
             localStorage.removeItem('hms_user');
             localStorage.removeItem('hms_tenant');
-            storedUser = {};
         }
 
         const params = new URLSearchParams(location.search);
         const loginScope = document.getElementById('loginScope');
         const loginPortal = document.getElementById('loginPortal');
-        const portalHint = params.get('portal') || '';
+        const rawPortal = params.get('portal');
+        const portalHint = ['office', 'worker', 'customer', 'subcontractor'].includes(rawPortal) ? rawPortal : '';
         const companyHint = params.get('tenant_slug') || '';
         const tenantScope = /^[a-z0-9][a-z0-9_-]{0,99}$/.test(companyHint) ? companyHint : null;
         const workerLogin = <?= $workerLogin ? 'true' : 'false' ?>;
-        if (workerLogin && localStorage.getItem('w_token')) location.replace('/worker/');
-        if (['office', 'worker', 'customer', 'subcontractor'].includes(portalHint)) loginPortal.value = portalHint;
-        // A scoped login link can be used even when an office tab is signed in.
-        if (!workerLogin && !loginPortal.value && !tenantScope && !params.has('new') && localStorage.getItem('hms_token')) {
-            const tenant = JSON.parse(localStorage.getItem('hms_tenant') || '{}');
-            const slugPrefix = tenant.slug ? '/' + tenant.slug : '';
-            if (storedUser.email_verified === false) {
-                window.location.href = '/verify-email.php';
-            } else if (storedUser.must_change_password === true) {
-                window.location.href = '/change-password.php';
-            } else if (tenant.onboarding_completed === false) {
-                window.location.href = slugPrefix + '/onboarding.html';
-            } else {
-                window.location.href = slugPrefix + '/';
-            }
+        const forgotLink = document.getElementById('forgotLink');
+        function updateRecoveryLink() {
+            const portal = loginPortal.value || (workerLogin ? 'worker' : '');
+            forgotLink.href = workerLogin && portal === 'worker' ? '/worker/forgot-password.php'
+                : '/forgot-password.php' + (portal ? '?portal=' + portal : '');
         }
+        loginPortal.value = portalHint;
+        loginPortal.addEventListener('change', updateRecoveryLink);
+        updateRecoveryLink();
+        document.getElementById('login').addEventListener('input', () => {
+            if (loginScope.hidden) return;
+            loginScope.hidden = true;
+            loginPortal.value = portalHint;
+            updateRecoveryLink();
+            document.getElementById('errorMsg').classList.remove('visible');
+        });
 
         function openPortal(data) {
             const target = new URL(data.redirect, location.origin);
@@ -196,6 +196,8 @@ $workerLogin = $workerLogin ?? false;
                 case 'worker':
                     localStorage.removeItem('w_is_admin');
                     localStorage.removeItem('w_ob_label');
+                    if (data.must_change_password === true) localStorage.setItem('w_must_change_pw', '1');
+                    else localStorage.removeItem('w_must_change_pw');
                     localStorage.setItem('w_user', JSON.stringify(data.user));
                     localStorage.setItem('w_token', data.token);
                     break;
@@ -207,7 +209,9 @@ $workerLogin = $workerLogin ?? false;
 
         async function handleLogin(e) {
             e.preventDefault();
+            if (window.top !== window.self) return;
             const btn = document.getElementById('btnLogin');
+            if (btn.disabled) return;
             const errorDiv = document.getElementById('errorMsg');
             const errorText = document.getElementById('errorText');
 
@@ -215,9 +219,11 @@ $workerLogin = $workerLogin ?? false;
             btn.innerHTML = '<i class="material-symbols-outlined ms-spin">progress_activity</i> Anmelden...';
             errorDiv.classList.remove('visible');
 
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 15000);
             try {
                 const res = await fetch(API_BASE + '/web-login', {
-                    method: 'POST', cache: 'no-store',
+                    method: 'POST', cache: 'no-store', signal: controller.signal,
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                     body: JSON.stringify({
                         login: document.getElementById('login').value.trim(),
@@ -227,7 +233,7 @@ $workerLogin = $workerLogin ?? false;
                     })
                 });
 
-                const data = await res.json();
+                const data = await res.json().catch(() => ({}));
 
                 if (res.ok && data.token) {
                     openPortal(data);
@@ -252,6 +258,8 @@ $workerLogin = $workerLogin ?? false;
                 errorDiv.classList.add('visible');
                 btn.disabled = false;
                 btn.innerHTML = '<i class="material-symbols-outlined">login</i> Anmelden';
+            } finally {
+                clearTimeout(timeout);
             }
         }
     </script>

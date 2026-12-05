@@ -196,8 +196,9 @@ class AuthController extends Controller
     public function check(Request $request)
     {
         $user = $request->user();
-        if (!$user) {
-            return response()->json(['authenticated' => false]);
+        $tenant = $user?->tenant;
+        if (!$user?->aktiv || !$tenant?->aktiv) {
+            return response()->json(['authenticated' => false], 401);
         }
 
         return response()->json([
@@ -213,7 +214,7 @@ class AuthController extends Controller
                 'email_verified' => $user->isVerified(),
                 'must_change_password' => (bool) $user->must_change_password,
             ],
-            'tenant' => self::buildTenantPayload($user->tenant, $user),
+            'tenant' => self::buildTenantPayload($tenant, $user),
         ]);
     }
 

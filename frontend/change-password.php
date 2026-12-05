@@ -158,7 +158,11 @@
                 });
 
                 if (res.status === 401) {
-                    // Token expired/invalid — back to login.
+                    if (localStorage.getItem('hms_token') === token) {
+                        localStorage.removeItem('hms_token');
+                        localStorage.removeItem('hms_user');
+                        localStorage.removeItem('hms_tenant');
+                    }
                     window.location.href = 'login.php';
                     return;
                 }
